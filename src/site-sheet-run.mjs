@@ -10,6 +10,8 @@ import {attendanceSheetWorkbook,checkAttendanceSheet,sheetReadRange} from '../sh
 import {otherBookSheet,sheetDayLines,sheetDaySheets,selectDayLines} from '../shared/site-sheet-days.mjs';
 import {batchChoices,cardAttendances,cardSheets,cardSummary,judgeCards,logBookCounts,selectCards,sheetMarks} from '../shared/trip-card-attendance.mjs';
 import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
+import {resultSheet} from '../shared/site-sheet-saved.mjs';
+import {fixesSheet} from '../shared/site-sheet-fix.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
 import {sheetApi,todayIst} from './attendance-sheet-run.mjs';
 
@@ -21,11 +23,15 @@ export function limitSheet(sheet,from,to){
 }
 
 // Reads Pulse-II once for the dates of the sheet. Returns {range, attendance, master}.
-export async function readSiteSheetData({sheet,site,session,today=todayIst(),read=sheetApi}){
+// 6 Dec 2026: the attendance is asked for this site and the sheet's people only (shared/site-sheet-cut.mjs), not the
+// register of every site of the login; a saved check of a login of all sites took minutes to open.
+// fresh: the read right after an OTP change. The server then neither gives the answer it finished seconds ago nor joins a
+// read still running: both were read before the change.
+export async function readSiteSheetData({sheet,site,session,today=todayIst(),read=sheetApi,fresh=false}){
  const range=sheetReadRange(sheet,today);
  if(!range)throw Error('No date of this sheet can be compared: Pulse-II holds attendance from 01-11-2026 up to today.');
  const [attendance,master]=await Promise.all([
-  read('/api/reports/manpower/attendance?'+new URLSearchParams({from:range.from,to:range.to,view:'attendance'}),session),
+  read('/api/reports/manpower/attendance-sheet/duties',session,{method:'POST',body:JSON.stringify({site,from:range.from,to:range.to,ids:sheet.people.map(person=>person.id),...(fresh?{fresh:true}:{})})}),
   read('/api/reports/manpower/attendance-sheet/people',session,{method:'POST',body:JSON.stringify({site,ids:sheet.people.map(person=>person.id)})}),
  ]);
  return {range,attendance,master};
@@ -78,10 +84,13 @@ export function siteSheetView({sheet,data,site,from='',to='',logBook='',batch=''
 
 // The Excel of a selection: the site's own sheet coloured, the trip cards that need attention and the OK ones, the date by
 // shift sheets, then the corrections, who is not in the sheet and the summary.
-export function siteSheetWorkbook(view,{fileName='',build=buildXlsxSheetsWorkbook,checkedAt=formatDisplayDateTime(new Date())}={}){
+export function siteSheetWorkbook(view,{fileName='',build=buildXlsxSheetsWorkbook,checkedAt=formatDisplayDateTime(new Date()),resultFirst=false,sortedLines={},decisions={},fixes={}}={}){
  const {result}=view,book=attendanceSheetWorkbook(result,{fileName,checkedAt});
  const choice=[view.logBook||'All log books',view.batch?'batch '+view.batch:''].filter(Boolean).join(' · ');
- const sheets=[book.sheets[0],...cardSheets(view.judged,{title:result.site+' · '+choice,withSheet:true}),...sheetDaySheets(result,view.lines),...(view.sheetBook?[otherBookSheet(result)]:[]),...book.sheets.slice(1)];
+ // resultFirst (owner, 5 Dec 2026): the RESULT sheet opens the workbook, the verdict before the nine sheets of detail.
+ const detail=[book.sheets[0],...cardSheets(view.judged,{title:result.site+' · '+choice,withSheet:true}),...sheetDaySheets(result,view.lines),...(view.sheetBook?[otherBookSheet(result)]:[]),...book.sheets.slice(1),...(fixesSheet(result,fixes)?[fixesSheet(result,fixes)]:[])];
+ // With RESULT first, every other sheet gets a line at the top that goes back to it.
+ const sheets=resultFirst?[resultSheet(view,{sortedLines,decisions,fixes,fileName,checkedAt}),...detail.map(sheet=>({...sheet,backTo:'RESULT'}))]:detail;
  const siteSlug=result.site.replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,''),compared=result.dates.compared;
  const tag=[view.logBook,view.batch].filter(Boolean).join('-').replace(/[^A-Za-z0-9]+/g,'-');
  return {title:book.title,blob:build(book.title,sheets),

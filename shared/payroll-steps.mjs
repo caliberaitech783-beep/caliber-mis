@@ -43,7 +43,7 @@ export function personDays(person,month){
  const driver=person?.category===DRIVER,days=person?.days||{};
  return monthDays(month).map(date=>{
   const day=days[date]||{},mark=text(day.mark),info=markInfo(mark);
-  return {date,weekday:weekdayOf(date),mark:mark?info?.show||mark:'',markLabel:info?.label||'',note:text(day.note),opens:driver&&CARD_MARKS.has(mark)};
+  return {date,weekday:weekdayOf(date),mark:mark?info?.show||mark:'',markLabel:info?.label||'',note:text(day.note),opens:driver&&CARD_MARKS.has(mark)&&!day.onDuty};
  });
 }
 export const personHead=person=>({number:text(person?.number),employeeId:text(person?.employeeId),name:text(person?.name),designation:text(person?.designation),
@@ -52,7 +52,7 @@ export const MARK_LEGEND=MARKS.filter(mark=>mark.mark!=='?').map(mark=>`${mark.s
 
 // ---- The salary sheets ----
 // The steps that undo an RHR pass or a Director's approval: what was passed before them does not stand any more.
-const RESETS=new Set(['sent-back','reopened']);
+const RESETS=new Set(['sent-back','reopened','re-run-reopened']);
 const who=row=>text(row?.by);
 // runs: the live sheets of the site (salary.monthRuns); saved: {calcNo,savedBy,savedAt,employees} of mis_salary_runs;
 // trail: {calcNo,action,by,at} of mis_salary_trail; holds: {calcNo} of the holds that stand; files: {calcNo,fileNo,
@@ -82,7 +82,7 @@ export function sheetHistory({run=null,trail=[]}){
 
 // ---- The people ----
 export const PEOPLE_LISTS=Object.freeze({people:'People',"with-scheme":'With scheme','not-on-master':'Not on the salary master','no-bank':'No bank details'});
-const SCHEME_NAME={HPC:'HPC',FIX:'Non-HPC',FIXED:'Non-HPC',NONE:'Not set'};
+const SCHEME_NAME={HPC:'HPC',FIX:'Non-HPC',FIXED:'Non-HPC',SITE:'Site Staff',NONE:'Not set'};
 // lines: the salary master's glance of the site (salary.masterGlance: no bank detail, only whether it is there).
 export function peopleLines(lines,list){
  const wanted=list==='with-scheme'?line=>!line.problem:list==='not-on-master'?line=>Boolean(line.problem):list==='no-bank'?line=>!line.problem&&Boolean(line.bankProblem):()=>true;

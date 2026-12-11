@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 // Payroll Dashboard (owner, 2 Dec 2026): a page of its own, Sr No wise. Sr 1 · Salary status, site-wise is the table
 // of his photo read live: one line per site with the days locked and waiting, the roster, the salary sheets and the
 // salary master's counts (shared/payroll-dashboard.mjs).
@@ -52,7 +53,7 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
  }
  // The rows of a read; none when the table is not made yet (a payroll screen nobody has opened on this server).
  const rowsOf=async(sql,params=[])=>{
-  try{return (await pool.query(sql,params)).rows;}
+  try{return (await activeBookReader(pool).query(sql,params)).rows;}
   catch(error){if(error?.code==='42P01'||/relation .* does not exist/i.test(String(error?.message)))return null;throw error;}
  };
  // The site's dates the attendance register holds ("siteKey|date"), by the register's own rule (lockedSiteDays: every
@@ -121,7 +122,7 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
   if(!one.runs.length)return [];
   const numbers=one.runs.map(run=>run.calcNo),at=[one.siteKey,one.month,numbers];
   const saved=await rowsOf('SELECT calc_no AS "calcNo",COALESCE(NULLIF(saved_name,\'\'),saved_by) AS "savedBy",saved_at AS "savedAt",jsonb_array_length(lines) AS employees FROM mis_salary_runs WHERE site_key=$1 AND month=$2 AND calc_no=ANY($3::text[])',at)||[];
-  const trail=await rowsOf('SELECT calc_no AS "calcNo",action,COALESCE(NULLIF(by_name,\'\'),by_login) AS by,at FROM mis_salary_trail WHERE site_key=$1 AND month=$2 AND calc_no=ANY($3::text[]) AND action=ANY($4::text[])',[...at,['rhr-passed','approved','sent-back','reopened']])||[];
+  const trail=await rowsOf('SELECT calc_no AS "calcNo",action,COALESCE(NULLIF(by_name,\'\'),by_login) AS by,at FROM mis_salary_trail WHERE site_key=$1 AND month=$2 AND calc_no=ANY($3::text[]) AND action=ANY($4::text[])',[...at,['rhr-passed','approved','sent-back','reopened','re-run-reopened']])||[];
   const holds=await rowsOf('SELECT calc_no AS "calcNo" FROM mis_salary_holds WHERE site_key=$1 AND month=$2 AND calc_no=ANY($3::text[]) AND ended_at IS NULL',at)||[];
   const files=await rowsOf('SELECT calc_no AS "calcNo",file_no AS "fileNo",exported_at AS "exportedAt",COALESCE(NULLIF(exported_name,\'\'),exported_by) AS "exportedBy" FROM mis_salary_bank_files WHERE site_key=$1 AND month=$2 AND calc_no=ANY($3::text[]) AND kind=\'main\'',at)||[];
   return sheetLines({site:one.site,month:one.month,liveLock:one.roster?.lockedAt||null,runs:one.runs,saved,trail,holds,files});
@@ -275,7 +276,11 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
   return {site:name,siteKey,month,monthLabel:monthLabel(month),group,groupLabel:EXCEPTION_GROUPS.find(one=>one.key===group)?.label||'',
    lines:all.lines.filter(line=>line.siteKey===siteKey&&(!group||groupOfKind(line.kind)===group)).map(({siteKey:_,...line})=>line)};
  }
- return {status,site,day,dayPeople,cards,exceptions,exceptionsOf,rosterPeople:rosterPeopleOf,person,sheet};
+ // Sr 4 · Trip Card OT vs Final Roster (owner, 9 Dec 2026: "i need this report to be in dashboard in HR"): the sites whose
+ // salary the login may see, and one site's differences (roster.otDifference, shared/ot-roster-difference.mjs). Reads only.
+ async function otSites({user}){const roles=await salary.rolesFor(user);return {sites:SITES.filter(name=>roles(name).view)};}
+ async function otDifference({site:asked,month,user}){month_(month);const name=await siteOf(asked,user);return roster.otDifference({site:name,month});}
+ return {status,site,day,dayPeople,cards,exceptions,exceptionsOf,rosterPeople:rosterPeopleOf,person,sheet,otSites,otDifference};
 }
 
 export function registerPayrollDashboard(app,{dashboard,requireSession,isAdministrator=session=>isMisAdministrator(session)}){
@@ -291,5 +296,7 @@ export function registerPayrollDashboard(app,{dashboard,requireSession,isAdminis
  app.get('/api/payroll-dashboard/person',requireSession,wrap(async(req,res)=>{res.json(await dashboard.person({site:text(req.query.site),month:text(req.query.month),employee:text(req.query.employee),user:user(req)}));}));
  app.get('/api/payroll-dashboard/sheet',requireSession,wrap(async(req,res)=>{res.json(await dashboard.sheet({site:text(req.query.site),month:text(req.query.month),calc:text(req.query.calc),user:user(req)}));}));
  app.get('/api/payroll-dashboard/exceptions',requireSession,wrap(async(req,res)=>{res.json(await dashboard.exceptions({month:text(req.query.month),user:user(req)}));}));
+ app.get('/api/payroll-dashboard/ot-difference/sites',requireSession,wrap(async(req,res)=>{res.json(await dashboard.otSites({user:user(req)}));}));
+ app.get('/api/payroll-dashboard/ot-difference',requireSession,wrap(async(req,res)=>{res.json(await dashboard.otDifference({site:text(req.query.site),month:text(req.query.month),user:user(req)}));}));
  app.get('/api/payroll-dashboard/exceptions/site',requireSession,wrap(async(req,res)=>{res.json(await dashboard.exceptionsOf({site:text(req.query.site),month:text(req.query.month),group:text(req.query.group),user:user(req)}));}));
 }

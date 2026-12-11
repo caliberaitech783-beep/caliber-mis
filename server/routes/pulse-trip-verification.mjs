@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {parseRequestTimelineTimestamp} from '../../shared/request-timeline.mjs';
 import {validTripCardImageDataUrl} from '../../shared/request-workflow.mjs';
@@ -92,7 +93,7 @@ export function createTripVerification({pool,pulse,enabled=true}){
     try{
      await client.query('BEGIN');
      // Lock both the job and card: editing/deleting the saved card waits for this decision.
-     const row=(await client.query(`SELECT j.*,l.id,l.book_no,l.book_type,l.data,l.created_by FROM mis_pulse_trip_verifications j
+     const row=(await activeBookReader(client).query(`SELECT j.*,l.id,l.book_no,l.book_type,l.data,l.created_by FROM mis_pulse_trip_verifications j
       JOIN mis_log_books l ON l.id=j.logbook_id WHERE j.status='pending' AND j.next_attempt_at<=NOW() AND l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$
       ORDER BY j.next_attempt_at,j.logbook_id LIMIT 1 FOR UPDATE OF j,l SKIP LOCKED`)).rows[0];
      if(!row){await client.query('COMMIT');break;}
@@ -140,14 +141,14 @@ export function registerTripVerification(app,{pool,pulse,requireSession,requireA
    FROM mis_pulse_trip_verifications j JOIN mis_log_books l ON l.id=j.logbook_id
    WHERE l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$`;
   if(id){
-   const {rows}=await pool.query(fields+' AND j.logbook_id=$1',[id]);
+   const {rows}=await activeBookReader(pool).query(fields+' AND j.logbook_id=$1',[id]);
    const jobs=rows.filter(row=>siteAllowed(scope,row.site));
    return res.set('Cache-Control','no-store').json({...service.status(),jobs,counts:{}});
   }
   const sites=await readScopedSites(pool,scope);
-  const jobs=(await pool.query(fields+` AND ($1::text[] IS NULL OR l.site=ANY($1::text[]))
+  const jobs=(await activeBookReader(pool).query(fields+` AND ($1::text[] IS NULL OR l.site=ANY($1::text[]))
    ORDER BY j.updated_at DESC,j.logbook_id DESC LIMIT 100`,[sites])).rows;
-  const counts=(await pool.query(`SELECT j.status,COUNT(*)::int AS count FROM mis_pulse_trip_verifications j JOIN mis_log_books l ON l.id=j.logbook_id
+  const counts=(await activeBookReader(pool).query(`SELECT j.status,COUNT(*)::int AS count FROM mis_pulse_trip_verifications j JOIN mis_log_books l ON l.id=j.logbook_id
    WHERE l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$ AND ($1::text[] IS NULL OR l.site=ANY($1::text[])) GROUP BY j.status`,[sites])).rows;
   res.set('Cache-Control','no-store').json({...service.status(),jobs,counts:Object.fromEntries(counts.map(r=>[r.status,r.count]))});
  }catch(error){next(error)}});
@@ -155,7 +156,7 @@ export function registerTripVerification(app,{pool,pulse,requireSession,requireA
   if(!/^\d+$/.test(req.params.id))return res.status(400).json({error:'Invalid saved card.'});
   const client=await pool.connect();try{
    await client.query('BEGIN');
-   const record=(await client.query('SELECT site FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ FOR UPDATE',[req.params.id])).rows[0];
+   const record=(await activeBookReader(client).query('SELECT site FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ FOR UPDATE',[req.params.id])).rows[0];
    if(!record){await client.query('ROLLBACK');return res.status(404).json({error:'Saved card unavailable.'});}
    requireLogBookSite(await getSiteScope(req.session),record.site);
    await client.query("UPDATE mis_pulse_trip_verifications SET status='pending',reason='MIS requested a recheck',next_attempt_at=NOW(),updated_at=NOW() WHERE logbook_id=$1 AND status<>'verified'",[req.params.id]);

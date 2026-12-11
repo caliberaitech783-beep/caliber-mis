@@ -1,3 +1,5 @@
+import {activeBookReader} from './active-log-books.mjs';
+import {gapSummary} from './meter-gap.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {displaySiteName} from './region-scope.mjs';
 import {vlbRecordShift} from './vlb-batch-format.mjs';
@@ -35,7 +37,7 @@ export function meterCards(records){
  return (records||[]).filter(r=>r?.data?.bookDate).map(r=>{const d=r.data;return {
   id:String(r.id),bookNo:r.book_no,date:d.bookDate,shift:vlbRecordShift(d),site:displaySiteName(d.location),canonicalSite:canonicalSiteName(d.location),
   door:text(d.door),assetId:text(r.asset_id??d.assetId),driver:text(d.employeeName),driverId:text(d.caliberId||d.employeeId),
-  openingKmr:num(d.openingKmr),closingKmr:num(d.closingKmr),openingHmr:num(d.openingHmr),closingHmr:num(d.closingHmr),source:d.scanCardId?'Scan':'Manual'};});
+  openingKmr:num(d.openingKmr),closingKmr:num(d.closingKmr),openingHmr:num(d.openingHmr),closingHmr:num(d.closingHmr),source:d.scanCardId?'Scan':'Manual',gapReason:gapSummary(d.meterGaps),position:Number(d.shiftCardOrder?.position)||0};});
 }
 
 export function buildMeterContinuityReport({records=[],from='',to='',kmTolerance=DEFAULT_TOLERANCE.kmTolerance,hourTolerance=DEFAULT_TOLERANCE.hourTolerance,assets=[]}={}){
@@ -48,7 +50,7 @@ export function buildMeterContinuityReport({records=[],from='',to='',kmTolerance
  }
  const rows=[];
  for(const cards of groups.values()){
-  cards.sort((a,b)=>a.date.localeCompare(b.date)||shiftRank(a.shift)-shiftRank(b.shift)||a.id.localeCompare(b.id,undefined,{numeric:true}));
+  cards.sort((a,b)=>a.date.localeCompare(b.date)||shiftRank(a.shift)-shiftRank(b.shift)||(a.position&&b.position?a.position-b.position:0)||a.id.localeCompare(b.id,undefined,{numeric:true}));
   cards.forEach((card,i)=>{
    if(from&&card.date<from||to&&card.date>to)return;
    const prev=i>0?cards[i-1]:null;
@@ -57,7 +59,7 @@ export function buildMeterContinuityReport({records=[],from='',to='',kmTolerance
    const kmClass=prev?classify(kmGap,kmTolerance):'no-previous',hourClass=prev?classify(hourGap,hourTolerance):'no-previous';
    const status=prev?worst(kmClass,hourClass):'no-previous';
    rows.push({id:card.id,date:card.date,shift:card.shift,site:card.site,door:card.door,driver:card.driver,driverId:card.driverId,source:card.source,bookNo:card.bookNo,
-    previousBookNo:prev?.bookNo||'',previousDate:prev?.date||'',previousShift:prev?.shift||'',previousClosingKmr:prev?.closingKmr??null,openingKmr:card.openingKmr,kmGap,kmClass,
+    gapReason:card.gapReason||'',previousBookNo:prev?.bookNo||'',previousDate:prev?.date||'',previousShift:prev?.shift||'',previousClosingKmr:prev?.closingKmr??null,openingKmr:card.openingKmr,kmGap,kmClass,
     previousClosingHmr:prev?.closingHmr??null,openingHmr:card.openingHmr,hourGap,hourClass,status,statusLabel:CLASS_LABELS[status]});
   });
  }
@@ -98,9 +100,9 @@ export function registerMeterContinuityReport(app,{pool,protect,ensureBooks}){
    if((Date.parse(to)-Date.parse(from))/86400000>92)throw invalid('Choose a range of at most 92 days.');
    requireLogBookSite(req.logBookScope,site);await ensureBooks();
    const tolerance=normalizeTolerance(req.query);
-   const sites=(await pool.query("SELECT DISTINCT site FROM mis_log_books WHERE book_type='vehicle' AND deleted_at IS NULL AND book_date>=$1",[OPERATIONAL_START])).rows.map(r=>r.site).filter(s=>canonicalSiteName(s)===canonicalSiteName(site));
+   const sites=(await activeBookReader(pool).query("SELECT DISTINCT site FROM mis_log_books WHERE book_type='vehicle' AND deleted_at IS NULL AND book_date>=$1",[OPERATIONAL_START])).rows.map(r=>r.site).filter(s=>canonicalSiteName(s)===canonicalSiteName(site));
    // Reach back a week so the first cards in the range still find their previous card.
-   const records=sites.length?(await pool.query(`SELECT id,book_no,asset_id,data-'manualAttachments' AS data FROM mis_log_books WHERE book_type='vehicle' AND deleted_at IS NULL AND site=ANY($1::text[]) AND book_date BETWEEN $2 AND $3 ORDER BY book_date,id LIMIT 60001`,[sites,shiftDate(from,-7)<OPERATIONAL_START?OPERATIONAL_START:shiftDate(from,-7),to])).rows:[];
+   const records=sites.length?(await activeBookReader(pool).query(`SELECT id,book_no,asset_id,data-'manualAttachments' AS data FROM mis_log_books WHERE book_type='vehicle' AND deleted_at IS NULL AND site=ANY($1::text[]) AND book_date BETWEEN $2 AND $3 ORDER BY book_date,id LIMIT 60001`,[sites,shiftDate(from,-7)<OPERATIONAL_START?OPERATIONAL_START:shiftDate(from,-7),to])).rows:[];
    if(records.length>60000)throw invalid('Too many cards for one report. Choose a shorter range.');
    const assets=await withEquipmentAliases(pool,(await pool.query("SELECT id,record_data FROM master_records WHERE master_name='Equipment master'")).rows.map(r=>({...r.record_data,id:String(r.id)})));
    const report=buildMeterContinuityReport({records,from,to,...tolerance,assets});

@@ -1,0 +1,15 @@
+/* Performers · Marks out of 100 (owner, 10 Dec 2026). The tables draw in the step look by themselves; only the marks
+   boxes, the rank and the date boxes of Step 2 are styled here. The colours are fixed so they read the same by day and night. */
+.pm-marks,.pm-count,.pm-rank{display:inline-block;min-width:34px;padding:2px 8px;border-radius:6px;font-weight:700;text-align:center;color:#fff;font-variant-numeric:tabular-nums}
+.pm-rank{min-width:28px;border-radius:999px}
+.pm-m90{background:#15803d}
+.pm-m75{background:#0f766e}
+.pm-m60{background:#c2410c}
+.pm-m0{background:#b91c1c}
+/* The date boxes of Step 2 stand on their own light card, like the Shift Chart commentary, so they read the same at night. */
+.pm-dates{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 16px;margin:10px 0 12px;padding:12px 14px;border:1px solid #d9cdf0;border-left:5px solid #6d3fc4;border-radius:10px;background:#faf7ff;color:#1c1530;color-scheme:light}
+.pm-dates label{display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:13px;color:#1c1530}
+.pm-report .pm-dates input[type=date]{min-height:38px;padding:6px 10px;border:1px solid #b9b3c9;border-radius:8px;font:inherit;background:#fff!important;color:#1c1530!important;color-scheme:light}
+.pm-report .pm-dates button{background:#fff;color:#2b1a57;border:1px solid #b9b3c9}
+.pm-dates-note{flex:1 1 320px;font-size:13px;line-height:1.45;color:#3d3358}
+@media print{.pm-dates{display:none}}

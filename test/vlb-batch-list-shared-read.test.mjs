@@ -51,7 +51,7 @@ test('the batch list uses the shared read, cleared by every batch action, and hi
  // caller is still limited to its own sites by siteAllowed.
  assert.match(routes,/const sharedBatchRows=createSharedRead\(\{ttlMs:listCacheMs\}\)/);
  assert.match(routes,/const rows=await sharedBatchRows\(\(\)=>withoutRowSecurityRequest\(/);
- assert.match(routes,/const batches=rows\.filter\(b=>siteAllowed\(req\.logBookScope,b\.site\)\)/);
+ assert.match(routes,/const visibleRows=rows\.filter\(b=>siteAllowed\(req\.logBookScope,b\.site\)\)/);
  assert.match(routes,/app\.use\('\/api\/vlb-batches'.*res\.on\('finish',\(\)=>sharedBatchRows\.clear\(\)\)/);
  const board=readFileSync(new URL('../src/vlb-create-batch.jsx',import.meta.url),'utf8');
  assert.match(board,/setInterval\(\(\)=>\{if\(!entryMode&&document\.visibilityState!=='hidden'\)void load\(\)\},15000\)/);
@@ -63,8 +63,9 @@ test('the batch list uses the shared read, cleared by every batch action, and hi
 
 test('a 10 s refresh never cancels a batch list read in flight, and entry pickers skip the details and preview',()=>{
  const board=readFileSync(new URL('../src/vlb-create-batch.jsx',import.meta.url),'utf8');
- // The list effect restarts only with the session; a refresh asks through listLoad instead.
- assert.match(board,/clearInterval\(timer\);if\(listLoad\.current===load\)listLoad\.current=null\};\r?\n \},\[session\.token\]\);/);
+ // Session, entry mode or tab switches the list source; refreshes reuse it.
+ assert.match(board,/read\(entryMode\?'\/api\/vlb-batches\?view=entry-picker':'\/api\/vlb-batches\?list='/);
+ assert.match(board,/clearInterval\(timer\);if\(listLoad\.current===load\)listLoad\.current=null\};\r?\n \},\[session\.token,entryMode,batchTab\]\);/);
  assert.match(board,/useEffect\(\(\)=>\{if\(refresh\)void listLoad\.current\?\.\(\)\},\[refresh\]\)/);
  assert.match(board,/if\(pending\)\{again=true;return\}pending=true;/);
  assert.match(board,/if\(!viewed\?\.id\|\|entryMode\)return;const controller/);

@@ -6,7 +6,7 @@ import {validVlbCardCounts} from '../shared/vlb-card-counts.mjs';
 
 test('119 scanned cards plus two manual records count as 121 everywhere, without counting raw scans or retained deletions',async t=>{
  const db=new PGlite();t.after(()=>db.close());
- await db.exec('CREATE TABLE mis_log_books(id INT PRIMARY KEY,book_type TEXT,book_date DATE,deleted_at TIMESTAMPTZ);CREATE TABLE mis_vlb_batch_entries(batch_id TEXT,logbook_id INT PRIMARY KEY,snapshot JSONB)');
+ await db.exec('CREATE TABLE mis_log_books(id INT PRIMARY KEY,book_type TEXT,book_date DATE,deleted_at TIMESTAMPTZ,data JSONB);CREATE TABLE mis_vlb_batch_entries(batch_id TEXT,logbook_id INT PRIMARY KEY,snapshot JSONB)');
  const batch='current';
  for(let id=1;id<=125;id++){
   await db.query("INSERT INTO mis_log_books VALUES($1,'vehicle','2026-11-01',NULL)",[id]);

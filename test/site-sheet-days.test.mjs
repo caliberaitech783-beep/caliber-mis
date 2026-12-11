@@ -55,8 +55,9 @@ test('the date by shift boxes count each way, and the totals count people-days a
  const lines=sheetDayLines(result());
  assert.deepEqual(dayShiftRows(lines).map(r=>[r.date,r.shift,r.total,r.card,r.noCard,r.away]),[
   [iso(1),'A',1,1,0,0],[iso(2),'A',1,0,0,1],[iso(2),'B',1,1,0,0],[iso(2),'C',1,1,0,0],[iso(3),UNKNOWN_SHIFT,1,0,1,0]]);
- assert.deepEqual(kindTotals(lines),{card:{lines:3,people:2},noCard:{lines:1,people:1},away:{lines:1,people:1},uncounted:{lines:0,people:0}});
- assert.deepEqual(DAY_KINDS.map(k=>k.label),['Trip card present, sheet not P','Sheet P, no trip card','Sheet P, trip card at another site','Sheet P, trip card saved but not counted']);
+ assert.deepEqual(kindTotals(lines),{card:{lines:3,people:2},noCard:{lines:1,people:1},away:{lines:1,people:1},uncounted:{lines:0,people:0},vtc:{lines:0,people:0}});
+ // The fifth way (owner, 6 Dec 2026: "yes v is vtc") is tested in site-sheet-vtc.test.mjs.
+ assert.deepEqual(DAY_KINDS.map(k=>k.label),['Trip card present, sheet not P','Sheet P, no trip card','Sheet P, trip card at another site','Sheet P, trip card saved but not counted','Sheet VTC, no VTC Training entry']);
 });
 
 test('one person day by day: the mark beside Pulse-II for every date of the sheet',()=>{
@@ -84,7 +85,7 @@ test('the run reads Pulse-II once and puts the new sheets after the site sheet',
  const read=async(url,session,options)=>{calls.push([url,session.token,options?.method||'GET']);
   return url.includes('/people')?{site:SITE,people:PEOPLE,sitePeople:[]}:{otDuties:LINES,attendanceEquipment:[],lockedDays:LOCKED};};
  const done=await runSiteSheetCheck({sheet:parseAttendanceSheet(SHEET),fileName:'site.xlsx',site:SITE,session:{token:'T'},today:iso(23),read,build:(title,sheets)=>({title,sheets})});
- assert.deepEqual(calls,[['/api/reports/manpower/attendance?from=2026-11-01&to=2026-11-03&view=attendance','T','GET'],['/api/reports/manpower/attendance-sheet/people','T','POST']]);
+ assert.deepEqual(calls,[['/api/reports/manpower/attendance-sheet/duties','T','POST'],['/api/reports/manpower/attendance-sheet/people','T','POST']]);
  assert.deepEqual(done.blob.sheets.map(s=>s.name),['Attendance check','Needs attention','OK cards','Date x shift','Trip card, sheet not P','Sheet P, no trip card','Corrections','Not in sheet','Summary']);
  assert.equal(done.name,'Site-sheet-vs-trip-card-Sasti-OC-2026-11-01-to-2026-11-03.xlsx');
  assert.equal(done.lines.length,5);
@@ -100,7 +101,7 @@ test('the tab sits just beside Attendance Month-wise; Attendance Sheet Mismatch 
  assert.match(screen,/:siteSheet\?<SiteSheetTripCard session=\{session\} ReportSection=\{ReportSection\}\/>:<AttendanceSheetMismatch session=\{session\} ReportSection=\{ReportSection\}\/>/);
  assert.match(screen,/sheetCheck=reportId==='attendance-sheet'\|\|siteSheet\|\|tripBio/,'neither upload tab starts the Manpower read');
  const page=read('../src/site-sheet-trip-card.jsx');
- assert.match(page,/accept="\.xlsx,\.xlsm,\.xlk"/);assert.match(page,/Nothing is changed in Pulse-II/);
+ assert.match(page,/accept="\.xlsx,\.xlsm,\.xlk"/);assert.match(page,/A check changes nothing in Pulse-II: a ticked line of Step 3 is made Present or Absent only with the OTP/);
  for(const step of ["'Step 1 · '","'Step 2 · '","'Step 3 · '","'Step 4 · '"])assert.ok(page.includes(step),step);
  assert.match(page,/<DateShiftGrid /);
 });
@@ -128,7 +129,7 @@ test('Select by: Date to date, Batch wise or Batch + dates (owner, 24 Nov 2026)'
  assert.deepEqual(selectionOf(chosen),selectionOf({...chosen,by:'dates'}),'Date to date is the first choice');
  const read=name=>fs.readFileSync(new URL(name,import.meta.url),'utf8');
  assert.match(read('../src/site-sheet-trip-card.jsx'),/ways=\{SELECT_BY\}/);
- assert.match(read('../src/site-sheet-trip-card.jsx'),/siteSheetView\(\{sheet:tab\.file\.sheet,data:tab\.run\.done\.data,site:tab\.run\.done\.site,\.\.\.selectionOf\(tab\.filter\),sheetBook:sheetBookOf\(book\)\}\)/,'each log book tab is seen through its own choice');
+ assert.match(read('../src/site-sheet-trip-card.jsx'),/siteSheetView\(\{sheet:sheetOfTab\(tab\),data:tab\.run\.done\.data,site:tab\.run\.done\.site,\.\.\.selectionOf\(tab\.filter\),sheetBook:sheetBookOf\(book\)\}\)/,'each log book tab is seen through its own choice');
  const bar=read('../src/trip-card-verdict.jsx');
  assert.match(bar,/\{by!=='dates'&&<label>Batch/,'Date to date hides the batch');
  assert.equal(bar.split("{by!=='batch'&&<label>").length,3,'Batch wise hides From and To');

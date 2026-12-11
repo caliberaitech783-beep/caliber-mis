@@ -3,7 +3,7 @@ import {canonicalSiteName} from './site-location.mjs';
 import {cardWorkingHmr,shareCardOperator,elbCardsNeedDuplicateReview} from './log-book-shared-shift.mjs';
 import {bookShiftCode,selectedMasterShift,CARD_SHIFTS,normalizeCardShift} from './trip-card-rules.mjs';
 import {equipmentDoorNumber} from './equipment-door.mjs';
-import {assetBookKind} from './equipment-kind.mjs';
+import {assetBookKind,isLoadingMachine} from './equipment-kind.mjs';
 import {fleetDoorKey} from './scan-fleet-door.mjs';
 import {cardShiftHourLimit} from './site-shift-hours.mjs';
 import {newRulesApplyOn} from './duty-date-rules.mjs';
@@ -84,13 +84,13 @@ export function buildProductionReport({filters,records=[],assets=[],shifts=[],ba
  };
  const atSite=assets.filter(a=>sameSite(a.currentLocation||a.site||a.location,f.site)&&!a.sourceMissing&&text(a.status).toLowerCase()!=='inactive');
  // Include fleet rows, but distinguish an absent card from an explicit zero-trip card.
- for(const a of atSite)if(assetBookKind(a)==='vehicle')createRow(rowGroups,a);else createRow(machineGroups,a);
+ for(const a of atSite)if(assetBookKind(a)==='vehicle'&&!isLoadingMachine(a))createRow(rowGroups,a);else createRow(machineGroups,a);
  const shiftCards=new Map(),machineIndex=new Map();
- for(const a of assets.filter(a=>assetBookKind(a)==='equipment'&&(atSite.includes(a)||equipment.some(r=>String(r.asset_id||r.data.assetId)===String(a.id))))){
+ for(const a of assets.filter(a=>isLoadingMachine(a)&&(atSite.includes(a)||equipment.some(r=>String(r.asset_id||r.data.assetId)===String(a.id))))){
   for(const alias of unique([door(a),a.equipmentName,...(Array.isArray(a.cardAliases)?a.cardAliases:[])].map(fleetDoorKey))){if(!machineIndex.has(alias))machineIndex.set(alias,[]);machineIndex.get(alias).push(a);}
  }
  const machineFor=t=>{
-  if(t.equipmentId){const a=assetMap.get(String(t.equipmentId));if(a&&assetBookKind(a)==='equipment'&&(atSite.includes(a)||equipment.some(r=>String(r.asset_id||r.data.assetId)===String(a.id))))return a;return null;}
+  if(t.equipmentId){const a=assetMap.get(String(t.equipmentId));if(a&&isLoadingMachine(a)&&(atSite.includes(a)||equipment.some(r=>String(r.asset_id||r.data.assetId)===String(a.id))))return a;return null;}
   const matches=machineIndex.get(fleetDoorKey(t.equipmentName))||[];return matches.length===1?matches[0]:null;
  };
  const driver=d=>d.employeeId?`${text(d.employeeName)||'Name missing'} (${text(d.caliberId)||d.employeeId})`:'Unresolved driver / operator';

@@ -322,7 +322,7 @@ test('roles: the people of a site, the named RHR and Directors counted once, Fin
  const roles=siteRoles({approvers:APPROVERS,finance:FINANCE,site:'Majri OC'});
  assert.deepEqual(roles.siteHr,['site.hr']);
  assert.deepEqual(roles.officeHr,['office.hr']);
- assert.deepEqual(roles.rhr,['rhr.wcl','vinodpinjarkar','viratsing','rohitkarade']);
+ assert.deepEqual(roles.rhr,['rhr.wcl','vinodpinjarkar','viratsingh','rohitkarade']);
  assert.deepEqual(roles.director,['mohitchadda','manishchadda','rahulchadda'],'a Level 4 approver who is also named is one Director');
  assert.deepEqual(roles.finance,['finance.wcl']);
  assert.deepEqual(roles.approval,{siteHr:['site.hr'],officeHr:['office.hr'],rhr:['rhr.wcl'],director:['mohitchadda']},'the levels of Attendance Approval alone');
@@ -347,7 +347,7 @@ test('who may see: administrators, Directors and RHR, each for their own sites',
  assert.deepEqual(see('rhr.wcl'),['Sasti OC','Majri OC']);
  assert.deepEqual(see('director.ncl'),['Jayant OC']);
  assert.deepEqual(see('MohitChadda'),SITES,'a named Director');
- assert.deepEqual(see('viratsing'),SITES,'a named RHR');
+ assert.deepEqual(see('viratsingh'),SITES,'a named RHR');
  assert.deepEqual(see('office.hr'),[],'Level 2 does not see the tracker');
  assert.deepEqual(see('site.hr'),[]);
  assert.deepEqual(see(''),[]);
@@ -399,7 +399,7 @@ test('plain words for a payroll request and for a trail entry',()=>{
  assert.equal(requestWords('POST','/api/salary/save'),'Save the salary calculation');
  assert.equal(requestWords('post','/api/final-roster/lock/'),'Lock the roster for salary');
  assert.equal(requestWords('POST','/api/attendance-approval/act'),'Approve or send back a day');
- assert.equal(requestWords('DELETE','/api/final-roster/holidays/14'),'Remove a public holiday');
+ assert.equal(requestWords('DELETE','/api/final-roster/holidays/14'),'Ask for the OTP to remove a public holiday');
  assert.equal(requestWords('GET','/api/salary/something-new'),'GET /api/salary/something-new');
  assert.equal(trailWords('approved','salary'),'Approved by the Director');
  assert.equal(trailWords('approved','day'),'Approved a day');

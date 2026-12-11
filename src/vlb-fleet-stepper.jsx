@@ -3,11 +3,13 @@ import {manualEntryShiftIssue} from '../shared/duty-shift.mjs';
 import {newRulesApplyOn} from '../shared/duty-date-rules.mjs';
 import React,{useState,useEffect} from 'react';
 import PreviousElbEntries from './previous-elb-entries.jsx';
+import PreviousReadings,{usePreviousReadings,useOpeningFromPrevious,useGapReasons} from './previous-readings.jsx';
 import WorkOrderJobSelect from './work-order-job-select.jsx';
 import {activeWorkOrders} from '../shared/trip-card-rules.mjs';
 import SmartSelect from './smart-select.jsx';
 import {matchesSmartSearch} from '../shared/smart-search.mjs';
 import {splitEquipmentOperatorHmr} from '../shared/surface-miner-hmr.mjs';
+import {RELIEF_CARD_HINT,secondOperatorOf} from '../shared/one-elb-card-per-person.mjs';
 import {employeeAtLocation} from '../shared/log-book-access.mjs';
 import ActionsTable from './actions-table.jsx';
 import {SortableHeader,sortRowsBlanksLast,nextSort} from './sortable-table.jsx';
@@ -124,6 +126,11 @@ export default function VlbFleetStepper({session,batch,options,onChanged,onDismi
   return -1;
  };
  const update=(key,value)=>{setForm(current=>({...current,[key]:value}));setDirty(true);setError('')};
+ // A machine's new ELB card opens at the closing HMR of its previous card (shared/previous-readings.mjs).
+ const previousReadings=usePreviousReadings({token:session.token,kind:'equipment',assetId:row?.assetId,bookDate:batch?.report_date,location:batch?.site,shift:batch?.shift,enabled:Boolean(row)&&(!row.saved_at||Boolean(reliefRequestKey))});
+ useOpeningFromPrevious(previousReadings,form,(key,value)=>setForm(current=>({...current,[key]:value})));
+ const gapReasons=useGapReasons(session.token);
+ const openingDiffers=Boolean(previousReadings.previous.openingHmr)&&String(form.openingHmr??'').trim()!==''&&Math.round(Number(form.openingHmr)*1000)!==Math.round(Number(previousReadings.previous.openingHmr.value)*1000);
  const next=async()=>{
   if(!row||busy||pulseLoading||!pulse||row.saved_at&&!canEditSaved&&!additional)return;
   if(operatorSplit?.error){setError(operatorSplit.error);return}
@@ -180,7 +187,11 @@ export default function VlbFleetStepper({session,batch,options,onChanged,onDismi
  const workingStatus=true;
  const operatorRequired=Number(row.trips)>0||fleetHours(form.openingHmr,form.closingHmr)!==0;
  const hours=fleetHours(form.openingHmr,form.closingHmr);
- const operatorSplit=form.secondOperatorId?splitEquipmentOperatorHmr(form):null;
+ const sharedOperators=!additional&&row.logbook?.operatorSplit?.mode==='shared';
+ const operatorSplit=form.secondOperatorId&&!sharedOperators?splitEquipmentOperatorHmr(form):null;
+ // One person, one ELB card (owner, 4 Dec 2026; shared/one-elb-card-per-person.mjs): only an old card that already holds a
+ // second operator shows him; a new second operator takes a relief card.
+ const oldSecond=additional?null:secondOperatorOf(row.logbook||{});
  const scheduledHours=pulse?.shiftStart&&pulse?.shiftEnd
   ?(Date.parse(pulse.shiftEnd)-Date.parse(pulse.shiftStart))/3600000
   :lookupShiftHours;
@@ -197,6 +208,7 @@ export default function VlbFleetStepper({session,batch,options,onChanged,onDismi
    <button type="button" id="elb-working-tab" role="tab" aria-selected={activeTab==='working'} aria-controls="elb-working-panel" onClick={()=>setActiveTab('working')}>Working</button>
    <button type="button" id="elb-breakdown-tab" role="tab" aria-selected={activeTab==='breakdowns'} aria-controls="elb-breakdown-panel" onClick={()=>setActiveTab('breakdowns')}>Breakdown details{pulse?' ('+(pulse.breakdowns?.length||0)+')':''}</button>
    <button type="button" id="elb-previous-tab" role="tab" aria-selected={activeTab==='previous'} aria-controls="elb-previous-panel" onClick={()=>setActiveTab('previous')}>Previous ELB entries</button>
+   <button type="button" id="elb-readings-tab" role="tab" aria-selected={activeTab==='readings'} aria-controls="elb-readings-panel" onClick={()=>setActiveTab('readings')}>Previous readings{openingDiffers?' (check opening)':''}</button>
   </nav>
   <p className="logbook-message">{batch.site} · {batch.report_date} · {batch.shift} · {row.door}</p>
   <div className="logbook-fields"><label className="logbook-field"><span>Shift *</span><SmartSelect aria-label="Manual ELB Shift" required disabled={busy||additional} value={manualShift||''} onChange={event=>{const manualShift=event.target.value;setForm(current=>({...current,manualShift,shiftHours:['day','night'].includes(manualShift)||manualShift==='batch'&&['D','N'].includes(batch.shift)?12:current.shiftHours}));setDirty(true);setError('');}}><option value="">Select shift</option><option value="batch">Batch shift · {batch.shift}</option>{dayOpen&&<option value="day">Day (12 Hrs)</option>}{nightOpen&&<option value="night">Night (12 Hrs)</option>}</SmartSelect></label><label className="logbook-field"><span>Shift Hrs *</span><SmartSelect aria-label="Manual ELB Shift Hrs" required disabled={busy||jayantSite||additional} value={jayantSite?lookupShiftHours:shiftHours===''||shiftHours==null?'':Number(shiftHours)} onChange={event=>update('shiftHours',event.target.value===''?'':Number(event.target.value))}>{jayantSite?<option value={lookupShiftHours}>{lookupShiftHours} Hrs</option>:eightOnly?<option value={8}>8 Hrs</option>:<><option value="">Select hours</option><option value={8} disabled={twelveHourShift}>8 Hrs</option><option value={12}>12 Hrs</option></>}</SmartSelect></label></div>{shiftIssue&&<p className="logbook-message" role="note">{shiftIssue}</p>}<p className="vlb-fleet-pulse-status" role="status">{pulseLoading?'Fetching breakdown hours from Pulse…':pulse?'Pulse breakdown hours loaded.':''}</p>
@@ -204,18 +216,19 @@ export default function VlbFleetStepper({session,batch,options,onChanged,onDismi
   <div id="elb-working-panel" role="tabpanel" aria-labelledby="elb-working-tab" hidden={activeTab!=='working'}>
   <section className="logbook-section"><div className="logbook-fields vlb-fleet-fields" onKeyDown={focusNextElbField}>
    {workingStatus&&<label className="logbook-field"><span>Caliber ID{operatorRequired?' *':''}</span><SmartSelect data-elb-entry="operator" value={form.employeeId} disabled={busy} required={operatorRequired} onChange={e=>update('employeeId',e.target.value)}><option value="">Select Caliber ID</option>{employees.map(e=><option key={e.id} value={String(e.id)}>{(e.caliberId||e.employeeCode||'')+' · '+(e.name||e.employee||'')}</option>)}</SmartSelect></label>}
-   <label className="logbook-field"><span>Opening HMR{workingStatus?' *':''}</span><input data-elb-entry="opening-hmr" type="number" inputMode="decimal" step="0.01" min="0" value={form.openingHmr} disabled={busy} onChange={e=>update('openingHmr',e.target.value)}/></label>
+   <label className="logbook-field"><span>Opening HMR{workingStatus?' *':''}</span><input data-elb-entry="opening-hmr" type="number" inputMode="decimal" step="0.01" min="0" value={form.openingHmr} disabled={busy} onChange={e=>update('openingHmr',e.target.value)}/>{openingDiffers&&<small role="alert">Previous card closed at {previousReadings.previous.openingHmr.value} ({previousReadings.previous.openingHmr.bookNo}). <button type="button" disabled={busy} onClick={()=>update('openingHmr',String(previousReadings.previous.openingHmr.value))}>Use {previousReadings.previous.openingHmr.value}</button></small>}</label>
    <label className="logbook-field"><span>Closing HMR{workingStatus?' *':''}</span><input data-elb-entry="closing-hmr" type="number" inputMode="decimal" step="0.01" min="0" value={form.closingHmr} disabled={busy} onChange={e=>update('closingHmr',e.target.value)}/><small>{hours===null?'Hours: closing − opening HMR':'Hours: '+hours}</small></label>
-   <label className="logbook-field"><span>Second operator (optional)</span>
+   {oldSecond?<label className="logbook-field"><span>{sharedOperators?'Second operator':'Second operator (old entry)'}</span>
     <SmartSelect data-elb-entry="second-operator" value={form.secondOperatorId||''} disabled={busy} onChange={event=>{
      const secondOperatorId=event.target.value;
      setForm(current=>({...current,secondOperatorId,handoverHmr:secondOperatorId?current.handoverHmr:''}));
      setDirty(true);setError('');
     }}>
      <option value="">Single operator</option>
-     {employees.map(employee=><option key={employee.id} value={String(employee.id)}>{(employee.caliberId||employee.employeeCode||'')+' · '+(employee.name||employee.employee||'')}</option>)}
+     <option value={oldSecond.id}>{[oldSecond.caliberId,oldSecond.name].filter(Boolean).join(' · ')||'Saved second operator'}</option>
     </SmartSelect>
-   </label>
+    <small>{sharedOperators?'Both operators share this card’s hours. Choose Single operator to remove the second operator.':'Saved before one person, one ELB card. Keep him, or choose Single operator and give him a relief card.'}</small>
+   </label>:!additional&&<p className="logbook-message" data-elb-entry="relief-hint">{RELIEF_CARD_HINT}</p>}
    {operatorSplit&&<label className="logbook-field"><span>Handover HMR *</span>
     <input data-elb-entry="handover-hmr" type="number" inputMode="decimal" step="0.01" min="0" required value={form.handoverHmr||''} disabled={busy} onChange={event=>update('handoverHmr',event.target.value)}/>
     <small>Enter the meter reading when the second operator takes over.</small>
@@ -236,6 +249,9 @@ export default function VlbFleetStepper({session,batch,options,onChanged,onDismi
    {pulse&&(pulse.breakdowns||[]).length>0&&<><div className="logbook-table-wrap"><ActionsTable className="logbook-table" exportTitle={['Pulse breakdowns',row.door,batch.site,batch.report_date,batch.shift].filter(Boolean).join(' · ')} printTitle={['Pulse breakdowns',row.door,batch.site,batch.report_date,batch.shift].filter(Boolean).join(' · ')} preserveColumnOrder recordDateFilter={false}><thead><tr>{breakdownColumns.map(([key,label])=><SortableHeader key={key} label={label} sortKey={key} sort={breakdownSort} onSort={changeBreakdownSort} filterIcon={false}/>)}</tr></thead><tbody>{sortRowsBlanksLast(pulse.breakdowns,breakdownSort,breakdownValue).map((event,i)=><tr key={(event.reference||'event')+':'+i}><td>{event.reference||'—'}</td><td>{event.description}</td><td>{new Date(event.start).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td><td>{event.end?new Date(event.end).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'Ongoing'}</td><td>{event.status}</td><td>{Number(event.hours).toFixed(3)}</td></tr>)}</tbody></ActionsTable></div></>}
    {pulse&&<p><small>Only time within this shift is counted. Overlapping events are counted once in the total. Source: pulse.cmll.in · Updated {new Date(pulse.fetchedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</small> <button type="button" disabled={busy||pulseLoading} onClick={()=>setPulseTick(n=>n+1)}>Refresh Pulse</button></p>}
   </section>
+  <div id="elb-readings-panel" role="tabpanel" aria-labelledby="elb-readings-tab" hidden={activeTab!=='readings'}>
+   {activeTab==='readings'&&(previousReadings.key||previousReadings.loading||previousReadings.error?<PreviousReadings result={previousReadings} meters={[{label:'HMR',opening:'openingHmr',closing:'closingHmr'}]} values={form} onUse={update} door={row.door} disabled={busy} gap={{kind:'equipment',reasons:gapReasons.reasons,value:form.meterGapReasons,onChange:value=>update('meterGapReasons',value)}}/>:<section className="logbook-section"><p>Previous readings are shown for a machine whose ELB is not saved yet.</p></section>)}
+  </div>
   <section id="elb-previous-panel" role="tabpanel" aria-labelledby="elb-previous-tab" hidden={activeTab!=='previous'} className="logbook-section">
    {activeTab==='previous'&&<PreviousElbEntries key={lookupKey} session={session} batch={batch} assetId={row.assetId} canDelete={canDeleteElb} onDeleted={async record=>{
     setBusy(true);setError('');

@@ -20,10 +20,10 @@ const shown=v=>blank(v)?'—':v;
 // The OT & Multiple Duties colours, then blue for present with 0 trips.
 // Dark and light yellow: duties at two different sites (owner, 28 Nov 2026), not OT for HR.
 const COLOURS=[['red','Red','Back-to-back shifts, or all three shifts'],['orange','Orange','Shift A and Shift C with a gap'],['yellow','Dark yellow','Back-to-back shifts at two sites (not OT for HR)'],['lightyellow','Light yellow','Shift A and Shift C at two sites (not OT for HR)'],['review','Brown','Shift pattern needs review'],['zero','Blue','Present with 0 trips'],['training','Purple','VTC Training (present)'],['od','Teal','On Duty, OD (present)']];
-export const CODE_LEGEND=[['P1 / P2 / P3','Present in Shift A / B / C (saved card)','present'],['P1+3','Two duties in one day; colour as in OT & Multiple Duties','double'],['A','Absent: no card anywhere, every batch of the day locked','absent'],['?','Not locked: a batch of the day is open, reopened, not created or the shift has not ended. Nothing of that day is counted until every shift is locked','pending'],['TR','Worked at another site that day','away']];
+export const CODE_LEGEND=[['P1 / P2 / P3','Present in Shift A / B / C (saved card)','present'],['P1+3','Two duties in one day; colour as in OT & Multiple Duties','double'],['A','Absent: no card anywhere, every batch of the day locked','absent'],['?','Not locked: a batch of the day is open, reopened, not created or the shift has not ended. Nothing of that day is counted until every shift is locked','pending'],['TR','Worked at another site that day','away'],['PH-P','Public holiday not worked, paid: present the day before or after (Rule 2, as Salary Processing pays it)','holiday-paid'],['PH','Public holiday not worked, not paid: absent the days before and after (Rule 3)','holiday']];
 const cols=list=>list.map(([key,label,value])=>({key,label,value:value||(r=>shown(r[key]))}));
 // The hover text of a day's code: each duty's shift, door, hours and trips, then the colour's reason.
-const tip=c=>c.kind==='present'?c.lines.map(l=>shiftName(l.shift)+' · '+[l.doors,l.equipment,l.logBook].filter(Boolean).join(' · ')+(blank(l.hours)?'':' · '+l.hours+' h')+(blank(l.trips)?'':' · '+l.trips+' trips')).join('\n')+(c.lines[0]?.flagLabel&&c.flag!=='normal'?'\n'+[...new Set(c.lines.map(l=>l.flagLabel))].join('; '):''):c.kind==='away'?'Worked at '+c.where:c.kind==='absent'?'Absent: no saved card, day locked':c.kind==='pending'?'Pending: a batch of this day is open, not created or not ended':'';
+const tip=c=>c.kind==='present'?c.lines.map(l=>shiftName(l.shift)+' · '+[l.doors,l.equipment,l.logBook].filter(Boolean).join(' · ')+(blank(l.hours)?'':' · '+l.hours+' h')+(blank(l.trips)?'':' · '+l.trips+' trips')).join('\n')+(c.lines[0]?.flagLabel&&c.flag!=='normal'?'\n'+[...new Set(c.lines.map(l=>l.flagLabel))].join('; '):''):c.kind==='away'?'Worked at '+c.where:c.kind==='absent'?'Absent: no saved card, day locked':c.kind==='pending'?'Pending: a batch of this day is open, not created or not ended':c.kind==='holiday-paid'?c.holiday+': not worked, paid · present on '+c.paidBy:c.kind==='holiday'?c.holiday+': not worked, not paid (absent the days before and after)':'';
 // Batch-wise Step 4 lists red first, then orange, brown, blue and normal duties, then by name.
 const FLAG_ORDER={red:0,orange:1,yellow:2,lightyellow:3,review:4,zero:5,training:6,od:7};
 const flagOrder=f=>FLAG_ORDER[f]??8;
@@ -39,10 +39,10 @@ function batchPersonValue(p={},key){
 // HMR hours is keyed 'hmrHours', not 'hours': the shared table sorts any 'hours' column high to low by default
 // (duration-sort.mjs), which put a person's duties out of date order on live (17 Nov 2026).
 const HMR=['hmrHours','HMR hours',r=>shown(r.hours)];
-const DUTY_COLUMNS=[['date','Date',r=>shortDate(r.date)],['shift','Shift',r=>shiftName(r.shift)],['logBook','Log book'],['doors','Door / equipment'],['equipment','Equipment'],HMR,['trips','Trips'],['km','KM'],['flagLabel','Colour / reason'],['books','Saved cards']];
+const DUTY_COLUMNS=[['date','Date',r=>shortDate(r.date)],['shift','Shift',r=>shiftName(r.shift)],['logBook','Log book'],['doors','Door / equipment'],['equipment','Equipment'],HMR,['trips','Trips'],['km','KM'],['flagLabel','Colour / reason'],['remarks','Remark'],['books','Saved cards']];
 // A person's duties at the site in these dates: month-wise Step 4 and batch-wise Step 5 (owner, 16 Nov 2026: in line).
 const personDuties=({ReportSection,step,person,site,query})=><ReportSection quickSort key={'ar-person-'+query+'-'+site.siteKey+'-'+person.employeeKey} title={'Step '+step+' · '+person.caliberCode+' · '+person.employeeName+' · duties at '+site.site} category="attendance-person"
- description={[person.category,person.duties+(person.duties===1?' duty':' duties'),person.present+' days present',person.absent+' absent',person.attendance+' attendance'].filter(Boolean).join(' · ')}
+ description={[person.category,person.duties+(person.duties===1?' duty':' duties'),person.present+' days present',person.phPaid?person.phPaid+' PH paid ('+person.payable+' days with PH)':'',person.absent+' absent',person.attendance+' attendance'].filter(Boolean).join(' · ')}
  rows={[...person.lines].sort((a,b)=>a.date.localeCompare(b.date)||a.shift.localeCompare(b.shift))} columns={cols(DUTY_COLUMNS)} rowKey={r=>r.id} rowClassName={r=>'mp-duty-'+r.flag} showSearch={false} recordDateFilter={false} emptyMessage="No duty in these dates."/>;
 
 function Legend(){
@@ -50,7 +50,7 @@ function Legend(){
   {COLOURS.filter(([id])=>['red','orange','yellow','lightyellow','training','od'].includes(id)).map(([id,name,meaning])=><span key={id} className={'ar-legend-item ar-present ar-flag-'+id}><b>{name}</b> {meaning}</span>)}</div>;
 }
 
-export default function AttendanceRegister({report,filters,mode='attendance-batch',ReportSection,sites=[],query=''}){
+export default function AttendanceRegister({report,filters,mode='attendance-batch',ReportSection,sites=[],query='',holidays=null}){
  const [siteKey,setSiteKey]=useState(''),[pick,setPick]=useState({date:'',shift:''}),[personKey,setPersonKey]=useState('');
  // The equipment category opened ('*' for all of them): batch-wise Step 3, month-wise Step 2; kept after the other state.
  const [equipment,setEquipment]=useState('');
@@ -62,7 +62,7 @@ export default function AttendanceRegister({report,filters,mode='attendance-batc
  const [registerSort,setRegisterSort]=useState({key:'',direction:'asc'});
  const changeRegisterSort=key=>setRegisterSort(current=>nextSort(current,key));
  const today=todayIst();
- const model=useMemo(()=>buildAttendanceRegister({duties:report.otDuties||[],presence:report.attendanceEquipment||[],shifts:report.attendanceShifts||[],sites,from:filters.from,to:filters.to,today,lockedDays:report.lockedDays}),[report,sites,filters.from,filters.to,today]);
+ const model=useMemo(()=>buildAttendanceRegister({duties:report.otDuties||[],presence:report.attendanceEquipment||[],shifts:report.attendanceShifts||[],sites,from:filters.from,to:filters.to,today,lockedDays:report.lockedDays,holidays:holidays?.holidays||[],joinings:holidays?.joinings||[]}),[report,sites,filters.from,filters.to,today,holidays]);
  const month=mode==='attendance-month';
  const allowed=new Set(sites.map(s=>s.siteKey));
  const siteRows=model.siteRows.filter(s=>!sites.length||allowed.has(s.siteKey));
@@ -183,7 +183,7 @@ export default function AttendanceRegister({report,filters,mode='attendance-batc
 
  function monthSteps(){
   const days=model.days;
-  const totals=[['duties','Duties'],...model.shiftCodes.map(code=>[code,shiftName(code).replace('Shift ','S')]),['double','Double'],['present','Days present'],['absent','A'],['pending','?'],['away','TR'],['attendance','Att. %'],['hmrHours','HMR hours'],['trips','Trips'],['km','KM']];
+  const totals=[['duties','Duties'],...model.shiftCodes.map(code=>[code,shiftName(code).replace('Shift ','S')]),['double','Double'],['present','Days present'],['phPaid','PH paid'],['payable','Days + PH'],['absent','A'],['pending','?'],['away','TR'],['attendance','Att. %'],['hmrHours','HMR hours'],['trips','Trips'],['km','KM']];
   const valueOf=(p,key)=>model.shiftCodes.includes(key)?p.shiftCounts[key]:key==='hmrHours'?p.hours:p[key];
   const listedPeople=sortRows(people,registerSort,valueOf,false);
   const registerHead=(key,label,className)=><SortableHeader key={key} scope="col" className={className} label={label} sortKey={key} sort={registerSort} onSort={changeRegisterSort} filterIcon={false}/>;
@@ -201,7 +201,7 @@ export default function AttendanceRegister({report,filters,mode='attendance-batc
    isTotalRow={r=>r.id==='*'} onRowClick={r=>{setEquipment(equipment===r.id?'':r.id);setPersonKey('');}} rowClassName={r=>(r.id==='*'?'mp-att-total':'')+(r.id===equipment?' report-row-picked':'')} emptyMessage="No saved duty at this site in these dates."/>;
   if(!equipment)return <>{step2}<p className="mp-notice">Press a category above, or All categories, for its month-wise register.</p></>;
   const step3=<ReportSection quickSort key={'ar-month-'+query+'-'+open+'-'+equipment} title={'Step 3 · '+site.site+' · '+equipmentLabel+' · month-wise register · '+dateLabel} category="attendance-month"
-   description={many(people.length,'person')+' · Press a name for that person’s duties. Hover a day for the shift, door, hours and trips. Sundays are shaded.'}
+   description={many(people.length,'person')+' · Press a name for that person’s duties. Hover a day for the shift, door, hours and trips. Sundays are shaded. Days + PH = days present + public holidays paid (PH-P), as Salary Processing pays them.'+(holidays&&!holidays.hrRead?' HR Pulse’s Holiday Master could not be read just now'+(holidays.error?' ('+holidays.error+')':'')+': only Pulse-II’s holidays are shown.':'')}
    rows={listedPeople} columns={exportColumns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}>
    {people.length?<div className="ar-grid-wrap" role="group" aria-label="Month-wise register">
     <table className="ar-grid">

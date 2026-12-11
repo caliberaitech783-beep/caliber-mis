@@ -17,7 +17,7 @@ import {FleetPopulationReport} from './fleet-population.jsx';
 import {ATTENDANCE_PAGES,AttendanceComparison,BiometricIntegration} from './attendance-management.jsx';
 import {operationReports} from './operations-report-model.mjs';
 import EquipmentAliasAdminPanel,{EquipmentAliasCell,EquipmentAliasRevokeDialog,useEquipmentAliases} from './equipment-alias-admin.jsx';
-import {misPageAllowed} from '../shared/mis-application-access.mjs';
+import {misPageAllowed,canAskTripException} from '../shared/mis-application-access.mjs';
 import {useMisSharedSignIn,MisSharedLogin} from './mis-shared-signin.jsx';
 import {isCaliberOneSignOut} from './caliber-one-sign-out.mjs';
 import {useAccountSecurity,AccountSecurityGate} from './account-security.jsx';
@@ -39,9 +39,11 @@ import {assignedUserRoles,ACCOUNT_PRIVILEGES,accountPrivileges} from "../shared/
 import { siteReportHtml } from "./site-report.mjs";
 import { isIdleVehicleRequest } from "../shared/request-idle.mjs";
 import { requestStatusLabel, requestStatusSortRank } from "./request-status.mjs";
-import { openSmartPrint, printFitScale, printPageSize, setSmartPrintExporter, setSmartPrintPrinterSource, smartPrintReportParts } from "./smart-print.mjs";
+import { openSmartPrint, printFitScale, printFont, printFontScale, printPageSize, setSmartPrintExporter, setSmartPrintPrinterSource, smartPrintReportParts } from "./smart-print.mjs";
 import { saveOutcomeMessage } from "./save-as.mjs";
 import { downloadBlob } from "./download-history.mjs";
+import { expectDownload, notePrint, setOutputLog, watchOutputs } from "./print-download-log.mjs";
+import { OUTPUT_LOG_PATH } from "../shared/print-download-log.mjs";
 import DownloadHistoryButton from "./download-history.jsx";
 import { registerSmartPrintMenu } from "./table-smart-print.jsx";
 import { registerActionsTable } from "./actions-table.jsx";
@@ -63,7 +65,7 @@ import { describeDateRange, encodeDateRange, looksLikeDateColumn, matchesDateRan
 import { cellMatchesFilterValues, describeFilterValues, filterValueSelected, parseFilterValues, toggleFilterValue } from "./multi-value-filter.mjs";
 import { recordCountLine, withSerialColumn, SERIAL_COLUMN_KEY, SERIAL_COLUMN_LABEL, serialTone, isSerialColumn, SERIAL_XLSX_STYLES, SERIAL_TONE_COLOURS } from "../shared/serial-column.mjs";
 import { XLSX_PAGE_SETUP, xlsxCellText, xlsxColumnWidth, xlsxFooter, xlsxHeadingHeight, xlsxHeadingText, xlsxNumericColumns, xlsxPlainNumber, xlsxTableRows } from "../shared/xlsx-layout.mjs";
-import {canViewUserSessions,isSessionViewOnlyUser} from "../shared/user-session-access.mjs";
+import {canForceCloseUserSessions,canMessageUsers,canViewUserSessions,isSessionViewOnlyUser} from "../shared/user-session-access.mjs";
 import {canViewBdAgeingReport} from "../shared/bd-ageing-report.mjs";
 import BdAgeingReport from "./bd-ageing-report.jsx";
 import { notificationParts, notificationSiteOptions, filterNotificationsBySite, notificationCategory, notificationCategoryOptions, filterNotificationsByCategory } from "./lib/notification-text.mjs";
@@ -91,13 +93,17 @@ import { filterRecordsByDate } from "./record-date-range.mjs";
 import { primaryRecordDateColumn } from "./record-date-range.mjs";
 import RecordDateRange from "./record-date-range.jsx";
 import { isDurationColumn, compareDurationValues, defaultDurationSort } from "./duration-sort.mjs";
-import { sortCollator, useSortableRows, SortableHeader, sortRowsBlanksLast } from "./sortable-table.jsx";
+import { sortCollator, useSortableRows, SortableHeader, sortRowsBlanksLast, sortLevels, sortLevelsLabel, SORT_LEVEL_MAX } from "./sortable-table.jsx";
 import { closedTimeAfterStartedColumns, ensureJobReferenceVisibleKeys } from "./table-actions-model.mjs";
 import UserProfile from "./user-profile.jsx";
 import TelegramGate from "./telegram-gate.jsx";
 import ApproverTelegramNotice from "./approver-telegram-notice.jsx";
+import ReportLinkOpener from "./report-link.jsx";
+import { keepReportLink } from "./report-link.mjs";
 import DiagnosticsPage from "./diagnostics-page.jsx";
 import SpeedTestPage from "./speed-test-page.jsx";
+import {menuCatalogue,usageTarget,usageKey} from "../shared/tab-usage.mjs";
+import {trackInnerTabs} from "./tab-usage-inner.mjs";
 import { PurgeDataPage, RetentionRulesPage } from "./data-housekeeping-page.jsx";
 import StorageManagementPage from "./storage-management-page.jsx";
 import TicketResolutionNotices from "./ticket-resolution-notices.jsx";
@@ -208,6 +214,7 @@ import {userPermissionOptions,retainedHiddenPermissions} from "./user-permission
 import {maintenanceMetersRequired} from "../shared/maintenance-meter-required.mjs";
 import {profileHeaderDesignation, profileHeaderName} from "./profile-designation.mjs";
 import {auditDeviceDetails} from "../shared/device-details.mjs";
+import {auditDetailsText} from "../shared/audit-details.mjs";
 import {readApiJson} from "./api-response.mjs";
 import {fetchWithTransientRetry,isNetworkFailure,isTransientStatus} from "./api-transient-retry.mjs";
 import {requestWriteConnectionMessage,requestWriteOutcomeConfirmed} from "./request-write-recovery.mjs";
@@ -234,8 +241,10 @@ const CaliberRecheck=createLazyFeature(()=>import("./caliber-recheck.jsx"),undef
 const CaliberPunchRecheck=createLazyFeature(()=>import("./caliber-punch-recheck.jsx"),undefined,{loadingLabel:"Loading Caliber Punch Re-check…"});
 const MachineCategoryRecheck=createLazyFeature(()=>import("./machine-category-recheck.jsx"),undefined,{loadingLabel:"Loading Machine Category Re-check…"});
 const MachineRoster=createLazyFeature(()=>import("./machine-roster.jsx"),undefined,{loadingLabel:"Loading Machine Roster…"});
+const TripExceptionTime=createLazyFeature(()=>import("./trip-exception-time.jsx"),undefined,{loadingLabel:"Loading Trip Exception Time…"});
 const FinalRoster=createLazyFeature(()=>import("./final-roster.jsx"),undefined,{loadingLabel:"Loading Final Attendance Roster…"});
 const SalaryProcessing=createLazyFeature(()=>import("./salary-processing.jsx"),undefined,{loadingLabel:"Loading Salary Processing…"});
+const TabUsage=createLazyFeature(()=>import("./tab-usage.jsx"),undefined,{loadingLabel:"Loading Tab Usage…"});
 const PayrollDashboard=createLazyFeature(()=>import("./payroll-dashboard.jsx"),undefined,{loadingLabel:"Loading Payroll Dashboard…"});
 const SalaryTracker=createLazyFeature(()=>import("./salary-tracker.jsx"),undefined,{loadingLabel:"Loading Salary Tracker…"});
 const SalaryAdjustments=createLazyFeature(()=>import("./salary-adjustments.jsx"),undefined,{loadingLabel:"Loading Other Income & Deductions…"});
@@ -431,6 +440,9 @@ import { useSignInLocationGate, SignInLocationScreen } from "./sign-in-location-
 
 const vehicles = [];
 const breakdowns = [];
+// A report link (/?report=<code>; owner, 7 Dec 2026: "SIGN-IN") opens only for a signed-in login. Its code leaves the
+// address here, before anything else reads or changes the address, and is kept in this tab through the sign-in.
+keepReportLink();
 const storedSession = (() => {
   try {
     return JSON.parse(
@@ -443,6 +455,9 @@ const storedSession = (() => {
   }
 })();
 let authToken = storedSession?.token || "";
+// An MIS login (every login Pulse-II's own sign-in page starts) is refused two addresses of the older Pulse screen, so the
+// screen does not ask them for it: the activity note below and /api/me/profile (7 Dec 2026).
+let currentMisLogin = storedSession?.permissions?.separateMisCredentials === true;
 let currentEmployeeName = storedSession?.name || "";
 // Browser failures reach the server log; see client-error-report.mjs.
 configureClientErrorReporting({ getToken: () => authToken });
@@ -479,12 +494,28 @@ const clientDeviceId = (() => {
 })();
 const clearStoredSession = () => {
   authToken = "";
+  currentMisLogin = false;
   currentEmployeeName = "";
   localStorage.removeItem("nerveCenterSession");
   sessionStorage.removeItem("nerveCenterSession");
 };
+// The page on screen: it names the Audit Trail line of a print of the page itself (Ctrl+P, a form's own Print).
+let pageOnScreen = "";
+// A print or a download of a report goes to the Audit Trail (owner, 7 Dec 2026: "Yes, record them";
+// src/print-download-log.mjs): a print at once, a download when its file is handed to the browser, with the report's
+// title and what the screen says of it. Any other download is seen at its hand-over, by its file's name.
+const recordReportOutput = ({action = "", targetReference = "", reason = ""} = {}) => {
+  if (action === "Print report") notePrint({title: targetReference, what: reason});
+  else if (action === "Download Excel report") expectDownload({file: exportFileName(targetReference, "xlsx"), title: targetReference, what: reason});
+  else if (action === "Download PDF report") expectDownload({file: exportFileName(targetReference, "pdf"), title: targetReference, what: reason});
+};
+// The server keeps no line of the page note for any login: an "Activity" event is dropped before it is written
+// (auditEventHidden in server.mjs). For an MIS login the request was only refused, once at every page opened;
+// a tab's opening is counted by /api/tab-usage instead.
 const recordUserActivity = ({module = "Application", action = "Use application", targetReference = "", reason = ""} = {}) => {
-  if (!authToken) return;
+  if (module === "Navigation") pageOnScreen = targetReference;
+  if (module === "Reports") { recordReportOutput({action, targetReference, reason}); return; }
+  if (!authToken || currentMisLogin) return;
   void fetch("/api/user-activity", {
     method: "POST",
     keepalive: true,
@@ -492,6 +523,15 @@ const recordUserActivity = ({module = "Application", action = "Use application",
     body: JSON.stringify({module, action, targetReference, reason}),
   }).catch(() => {});
 };
+// Every login, MIS or not, tells the server what it printed or saved; signed out, nothing is sent.
+setOutputLog({
+  sender: (body) => {
+    if (!authToken) return;
+    void fetch(OUTPUT_LOG_PATH, {method: "POST", keepalive: true, headers: {"Content-Type": "application/json", Authorization: `Bearer ${authToken}`}, body: JSON.stringify(body)}).catch(() => {});
+  },
+  pageName: () => pageOnScreen,
+});
+if (typeof window !== "undefined") watchOutputs(window);
 // An authenticated 401 means this specific token is no longer valid (for
 // example after a password change), so return to sign-in instead of surfacing
 // it as an unrelated save error. Ordinary UI deployments preserve sessions.
@@ -761,6 +801,7 @@ function Login({ onLogin, theme, toggleTheme }) {
   }, []);
   const saveSession = (data) => {
     authToken = data.token;
+    currentMisLogin = data.permissions?.separateMisCredentials === true;
     currentEmployeeName = data.name;
     const session = JSON.stringify({
       token: data.token,
@@ -3442,9 +3483,8 @@ function FilterableHeader({
   width = 0,
   onResize = null,
   className = "",
-  // One click on any heading sorts it: low to high, high to low, then the opening order
-  // (owner, 30 Nov 2026; Step tables since 19 Nov). The filter opens from its own small icon.
-  // quickSort: a Step table, which has no filter, so no icon either.
+  // Every data heading opens its filter and sort menu (owner, 8 Dec 2026).
+  // Accept legacy flags while keeping the same menu on Step and duration columns.
   quickSort = false,
   labelText = "",
 }) {
@@ -3490,8 +3530,8 @@ function FilterableHeader({
     // Date columns open only From / To pickers that filter the column by day.
     dateColumn = looksLikeDateColumn(values),
     dateRange = parseDateRange(filterValue) || { from: "", to: "" },
-    // A time-taken or date-sort column only sorted in its menu, so it has no filter to open.
-    hasFilter = !quickSort && !durationSortOnly && !dateSortOnly && Boolean(onFilterChange),
+    // Step, date and duration columns use the same heading menu.
+    hasFilter = Boolean(onFilterChange),
     headingName = labelText || (typeof label === "string" ? label : sortKey);
   useEffect(() => {
     if (!open) setValueSearch("");
@@ -3518,29 +3558,24 @@ function FilterableHeader({
       window.removeEventListener("scroll", positionPopover, true);
     };
   }, [open]);
+  useEffect(()=>{
+    if(!open)return undefined;
+    const close=event=>{if(event.key==='Escape'){onToggle(sortKey);triggerRef.current?.focus();}};
+    document.addEventListener('keydown',close);return()=>document.removeEventListener('keydown',close);
+  },[open,onToggle,sortKey]);
   return (
     <th className={`column-filter-header ${open ? "open" : ""} ${hasFilter ? "has-filter" : ""} ${wrapHeader ? "report-wrap-header" : ""} ${fitHeader ? "report-fit-header" : ""} ${width ? "column-resized" : ""} ${className}`} style={columnWidthStyle(width)} aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}>
       <button
-        className={`sort-header ${active ? "active" : ""} ${filterValue ? "filtered" : ""}`}
-        onClick={(event) => { event.stopPropagation(); onSort(sortKey); }}
-        type="button"
-        title={`Sort by ${headingName}`}
-      >
-        <span>{headingLines ? <>{headingLines[0]}<br />{headingLines[1]}</> : label}</span><Icon aria-hidden="true" />
-      </button>
-      {hasFilter && <button
         ref={triggerRef}
-        className={`column-filter-trigger ${filterValue ? "filtered" : ""}`}
-        onClick={(event) => { event.stopPropagation(); onToggle(sortKey); }}
+        className={`sort-header ${active ? "active" : ""} ${filterValue ? "filtered" : ""}`}
+        onClick={(event) => { event.stopPropagation(); if(hasFilter)onToggle(sortKey);else onSort(sortKey); }}
         type="button"
-        title={`Filter ${headingName}`}
-        aria-label={`Filter ${headingName}`}
-        aria-expanded={open}
-        aria-haspopup="dialog"
+        title={`${hasFilter ? "Filter and sort" : "Sort by"} ${headingName}`}
+        aria-haspopup={hasFilter ? "dialog" : undefined}
+        aria-expanded={hasFilter ? open : undefined}
       >
-        <ListFilter aria-hidden="true" />
-        {filterValue && <i className="column-filter-dot" aria-label="Filtered" />}
-      </button>}
+        <span>{headingLines ? <>{headingLines[0]}<br />{headingLines[1]}</> : label}</span><Icon aria-hidden="true" />{filterValue && <i className="column-filter-dot" aria-label="Filtered" />}
+      </button>
       {onResize && <span className={`column-resize-handle ${resizing ? "dragging" : ""}`} role="separator" aria-orientation="vertical" aria-label={`Change the width of ${typeof label === "string" ? label : "this column"}`} title="Drag to make this column wider or narrower. Double-click to fit it again." tabIndex={0} onPointerDown={startResize} onDoubleClick={(event) => { event.stopPropagation(); onResize(null); }} onClick={(event) => event.stopPropagation()} onKeyDown={nudgeWidth} />}
       {open && hasFilter && createPortal(
         <div className="column-filter-popover column-filter-popover-portal" style={popoverPosition} role="dialog" aria-label={`${label} filter`} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}><div className="mis-popup-close-bar"><button type="button" className="mis-popup-close" onClick={() => onToggle(sortKey)}  aria-label="Close window">× Close</button></div>
@@ -3550,14 +3585,16 @@ function FilterableHeader({
               <X aria-hidden="true" />
             </button>
           </div>
-          {dateColumn ? <div className="column-filter-range" role="group" aria-label={`${label} date range`}>
-            <label><span>From</span><DateInput autoFocus value={dateRange.from} max={dateRange.to || undefined} onChange={(event) => onFilterChange(encodeDateRange(event.target.value, dateRange.to))} /></label>
-            <label><span>To</span><DateInput value={dateRange.to} min={dateRange.from || undefined} onChange={(event) => onFilterChange(encodeDateRange(dateRange.from, event.target.value))} /></label>
-          </div> : <><div className="column-filter-sort" aria-label={`Sort ${label}`}>
+          <div className="column-filter-sort" aria-label={`Sort ${label}`}>
             <button type="button" className={active && sort.direction === "asc" ? "active" : ""} onClick={() => onSort(sortKey, "asc")} title="Sort ascending"><ArrowUp /></button>
             <button type="button" className={active && sort.direction === "desc" ? "active" : ""} onClick={() => onSort(sortKey, "desc")} title="Sort descending"><ArrowDown /></button>
             <button type="button" onClick={() => onFilterChange("")} title="Clear this filter"><X /></button>
           </div>
+
+          {dateColumn ? <div className="column-filter-range" role="group" aria-label={`${label} date range`}>
+            <label><span>From</span><DateInput autoFocus value={dateRange.from} max={dateRange.to || undefined} onChange={(event) => onFilterChange(encodeDateRange(event.target.value, dateRange.to))} /></label>
+            <label><span>To</span><DateInput value={dateRange.to} min={dateRange.from || undefined} onChange={(event) => onFilterChange(encodeDateRange(dateRange.from, event.target.value))} /></label>
+          </div> : <>
           <label className="column-filter-search">
             <Search aria-hidden="true" />
             <input data-smart-search autoFocus value={valueSearch} onChange={(event) => setValueSearch(event.target.value)} placeholder="Filter..." />
@@ -3815,7 +3852,10 @@ function buildXlsxSheetsWorkbook(title, sheets = []) {
     usedNames.add(unique.toLowerCase());
     return unique;
   };
-  const worksheets = sheets.map(({ name, title: sheetTitle, columns = [], rows: exportRows = [], headerRows, highlightedRows = new Set(), fills, cellFills, headerFills, plainSerial = false, freezeColumns = 0 }, sheetIndex) => {
+  // Every sheet is named before any is written, so a link can point at a later sheet (RESULT of Site Sheet vs Trip Card).
+  const names = sheets.map((sheet, index) => sheetName(sheet?.name, index));
+  const sheetAt = (target, self) => sheets.findIndex((other, at) => at !== self && other?.name === target);
+  const worksheets = sheets.map(({ name, title: sheetTitle, columns = [], rows: exportRows = [], headerRows, highlightedRows = new Set(), fills, cellFills, headerFills, plainSerial = false, freezeColumns = 0, links, backTo }, sheetIndex) => {
     const serial = withSerialColumn(columns, exportRows);
     // The sheet's own column number of each written column (-1 for a Sr. No. column added here).
     const ownColumn = serial.columns.map((column) => columns.indexOf(column));
@@ -3828,6 +3868,9 @@ function buildXlsxSheetsWorkbook(title, sheets = []) {
       return label;
     });
     const summaryRows = headerRows?.length ? headerRows.map(row=>Array.isArray(row)?row:[row]) : [[sheetTitle || title || "Caliber Pulse-II report"], [recordCountLine(exportRows.length, formatDisplayDateTime(new Date()))]];
+    // backTo: one more line above the headings that opens the sheet named (only when the workbook has it).
+    const backIndex = backTo ? sheetAt(backTo, sheetIndex) : -1;
+    if (backIndex >= 0) summaryRows.push([`<< Back to ${names[backIndex]} (click here)`]);
     const firstDataRow = summaryRows.length + 1;
     const bodyRows = xlsxTableRows(serial.rows, labels.length);
     const worksheetRows = [...summaryRows, labels, ...bodyRows];
@@ -3846,6 +3889,15 @@ function buildXlsxSheetsWorkbook(title, sheets = []) {
         return number !== null ? `<c r="${reference}" s="${cellStyle}"><v>${number}</v></c>` : `<c r="${reference}" s="${cellStyle}" t="inlineStr"><is><t xml:space="preserve">${escapeXlsxText(xlsxCellText(cell))}</t></is></c>`;
       }).join("")}</row>`;
     }).join("");
+    // links: [{row, column, sheet}] makes a cell of the table open another sheet of this workbook (row and column as
+    // the sheet gave them). A link to a sheet the workbook does not hold is left out; the cell stays plain text.
+    const sheetLinks = [
+      ...(backIndex >= 0 ? [{ ref: `A${summaryRows.length}`, at: backIndex }] : []),
+      ...(Array.isArray(links) ? links : []).map((link) => ({ column: ownColumn.indexOf(link?.column), row: link?.row, at: sheetAt(link?.sheet, sheetIndex) }))
+        .filter((link) => link.at >= 0 && link.column >= 0 && Number.isInteger(link.row) && link.row >= 0 && link.row < bodyRows.length)
+        .map((link) => ({ ref: excelCellReference(link.column, firstDataRow + link.row), at: link.at })),
+    ];
+    const hyperlinks = sheetLinks.length ? `<hyperlinks>${sheetLinks.map((link) => `<hyperlink ref="${link.ref}" location="${escapeXlsxText("'" + names[link.at].replaceAll("'", "''") + "'!A1")}" display="${escapeXlsxText(names[link.at])}"/>`).join("")}</hyperlinks>` : "";
     const widths = columnWidths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join("");
     const lastCell = excelCellReference(Math.max(0, labels.length - 1), Math.max(summaryRows.length, worksheetRows.length - 1));
     const filterRange = `A${firstDataRow}:${excelCellReference(Math.max(0, labels.length - 1), Math.max(summaryRows.length, worksheetRows.length - 1))}`;
@@ -3854,7 +3906,7 @@ function buildXlsxSheetsWorkbook(title, sheets = []) {
     // carry a second autoFilter over the same range: Excel then refuses to open the file at all.
     // SpreadsheetML requires autoFilter before mergeCells. Excel repairs (and may
     // discard) the complete worksheet when these otherwise valid elements are reversed.
-    return { name: sheetName(name, sheetIndex), part: `xl/worksheets/sheet${sheetIndex + 1}.xml`, tableRange: filterRange, printLastCell: lastCell, printHeaderRows: firstDataRow, tableLabels: labels, content: `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${lastCell}"/><sheetViews><sheetView workbookViewId="0">${freezeColumns > 0 && freezeColumns < labels.length ? `<pane xSplit="${freezeColumns}" ySplit="${firstDataRow}" topLeftCell="${excelCellReference(freezeColumns, firstDataRow)}" activePane="bottomRight" state="frozen"/>` : `<pane ySplit="${firstDataRow}" topLeftCell="A${firstDataRow+1}" activePane="bottomLeft" state="frozen"/>`}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${widths}</cols><sheetData>${sheetData}</sheetData>${labels.length > 1 ? `<mergeCells count="${summaryRows.length}">${summaryRows.map((_,i)=>`<mergeCell ref="A${i+1}:${mergedTo}${i+1}"/>`).join('')}</mergeCells>` : ""}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>${XLSX_PAGE_SETUP}${xlsxFooter(sheetTitle || title)}<tableParts count="1"><tablePart r:id="rId1"/></tableParts></worksheet>` };
+    return { name: names[sheetIndex], part: `xl/worksheets/sheet${sheetIndex + 1}.xml`, tableRange: filterRange, printLastCell: lastCell, printHeaderRows: firstDataRow, tableLabels: labels, content: `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${lastCell}"/><sheetViews><sheetView workbookViewId="0">${freezeColumns > 0 && freezeColumns < labels.length ? `<pane xSplit="${freezeColumns}" ySplit="${firstDataRow}" topLeftCell="${excelCellReference(freezeColumns, firstDataRow)}" activePane="bottomRight" state="frozen"/>` : `<pane ySplit="${firstDataRow}" topLeftCell="A${firstDataRow+1}" activePane="bottomLeft" state="frozen"/>`}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${widths}</cols><sheetData>${sheetData}</sheetData>${labels.length > 1 ? `<mergeCells count="${summaryRows.length}">${summaryRows.map((_,i)=>`<mergeCell ref="A${i+1}:${mergedTo}${i+1}"/>`).join('')}</mergeCells>` : ""}${hyperlinks}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>${XLSX_PAGE_SETUP}${xlsxFooter(sheetTitle || title)}<tableParts count="1"><tablePart r:id="rId1"/></tableParts></worksheet>` };
   });
   const workbookTitle = escapeXlsxText(title || "Caliber Pulse-II report");
   return zipStoredFiles([
@@ -3884,7 +3936,7 @@ function buildXlsxWorkbook(title, columns, exportRows, highlightedRows = new Set
 function printTableReport(report) {
   void printReportDirect(report).then((sent) => { if (!sent) printTableReportInBrowser(report); });
 }
-async function printReportDirect({ title, columns = [], rows = [], highlightRow, appendices = [], pageSize, printOptions = {} }, buildPdf = null) {
+async function printReportDirect({ title, columns = [], rows = [], highlightRow, appendices = [], pageSize, printOptions = {}, font = "" }, buildPdf = null) {
   try {
     if (!(await printHelperAvailable({ token: () => authToken }))) {
       // A PC that never used the helper prints through the browser. Where it has been used, never fall back silently.
@@ -3894,7 +3946,7 @@ async function printReportDirect({ title, columns = [], rows = [], highlightRow,
         ? "The print helper (QZ Tray) is not running on this PC, so the paper size cannot be set automatically.\n\nStart \"QZ Tray\" from the Windows Start menu, wait for its icon near the clock, then click OK to try again."
         : `The print helper (QZ Tray) did not accept the connection: ${failure || "no answer"}.\n\nIf QZ Tray asked for permission, click Allow (not Block), then click OK to try again.`;
       return window.confirm(`${reason}\n\nClick Cancel to use the browser print window instead and choose the Paper size there.`)
-        ? printReportDirect({ title, columns, rows, highlightRow, appendices, pageSize, printOptions }, buildPdf) : false;
+        ? printReportDirect({ title, columns, rows, highlightRow, appendices, pageSize, printOptions, font }, buildPdf) : false;
     }
     const page = printPageSize(pageSize);
     // A dashboard brings a PDF of itself as it is on screen; every other report is the server-built table.
@@ -3914,8 +3966,8 @@ async function printReportDirect({ title, columns = [], rows = [], highlightRow,
         body: JSON.stringify(appendixTables.length ? {
           title: reportPdfHeading(title, rows, columns),
           tables: [{ title: "Report", columns: columns.map((column) => ({ label: column.label, ...(column.tone ? {tone: column.tone} : {}) })), rows: exportRows, highlights }, ...appendixTables],
-          pageSize: page.name,
-        } : { title: reportPdfHeading(title, rows, columns), columns: columns.map((column) => ({ label: column.label, ...(column.tone ? {tone: column.tone} : {}) })), rows: exportRows, highlights, pageSize: page.name }),
+          pageSize: page.name, font: printFont(font).value,
+        } : { title: reportPdfHeading(title, rows, columns), columns: columns.map((column) => ({ label: column.label, ...(column.tone ? {tone: column.tone} : {}) })), rows: exportRows, highlights, pageSize: page.name, font: printFont(font).value }),
       });
       if (!response.ok) {
         const details = await response.json().catch(() => ({}));
@@ -3950,7 +4002,10 @@ function printDashboardReport({ dashboard, section = null, title, pageSize, prin
     .then(async (sent) => { if (!sent) await (await loadCapture()).printDashboard(dashboard, title, section); })
     .catch((error) => alert(error?.message || "The dashboard could not be printed."));
 }
-function printTableReportInBrowser({ title, columns = [], rows = [], highlightRow, reportGrouping, appendices = [], pageSize }) {
+function printTableReportInBrowser({ title, columns = [], rows = [], highlightRow, reportGrouping, appendices = [], pageSize, font = "" }) {
+  // Text size (owner, 6 Dec 2026): Big and Extra big enlarge the table's text; the fit-to-page scale below is then
+  // measured on the bigger text, with the columns held inside the page so the text wraps instead of shrinking back.
+  const fontScale = printFontScale(font), bigText = fontScale > 1 ? `table{font-size:${10 * fontScale}px;table-layout:fixed}th{font-size:${9 * fontScale}px}td,th{overflow-wrap:anywhere}td>.cell{max-width:none;min-width:0}` : "";
   // The page (A3 landscape since 16 Nov 2026: "all in A3 view") sets the fit-to-page scale and the @page size, so the
   // print window opens on A3 by itself. A printer without A3 paper shrinks the A3 page onto its own paper.
   // Headings and cells wrap inside their column; the heading row is navy with white text, as in Excel and the PDF.
@@ -3988,7 +4043,7 @@ function printTableReportInBrowser({ title, columns = [], rows = [], highlightRo
     return;
   }
   printDocument.open();
-  printDocument.write(`<!doctype html><html><head><title>${escapeExportHtml(title)}</title><style>body{font-family:Arial,sans-serif;color:#17233c;margin:12mm}h1{font-size:20px;margin:0 0 6px;padding:10px 14px;border-radius:6px;background:#10284c;color:#fff}h2{font-size:16px;margin:0 0 5px}p{color:#65758b;font-size:12px;margin:0 0 18px}table{border-collapse:collapse;width:100%;font-size:10px}th,td{padding:8px;border:1px solid #000;text-align:left;vertical-align:top}th{background:#10284c;color:#fff;font-weight:700;font-size:9px;text-transform:uppercase;white-space:normal}tr:nth-child(even){background:#f2f2f2}tr.highlight-row td{background:#f8caca}.site-print-table{margin:16px 0;table-layout:fixed}.site-print-table td{overflow-wrap:anywhere;white-space:pre-wrap}.site-print-table tr{break-inside:avoid}.site-print-title th{background:#eee8f6;color:#522e90;font-size:12px;text-transform:none}.site-print-summary{margin:12px 0 16px;font-size:11px;line-height:1.5;color:#17233c}.print-appendix{break-before:page;page-break-before:always;padding-top:2mm}.print-appendix table{table-layout:auto}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}td,th{overflow-wrap:break-word}td{white-space:pre-wrap}td>.cell{max-width:70mm;min-width:12mm}tr{break-inside:avoid}html,body{height:auto}body>:last-child{margin-bottom:0}.paper-warning{display:none;margin:6px 0 10px;padding:8px 10px;border:2px solid #c62828;border-radius:4px;color:#c62828;font-size:13px;font-weight:700}@media print{@page{size:${page.name} landscape;margin:0}body{margin:12mm}thead{display:table-header-group}}@media print and (${page.name === "A3" ? "max-width" : "min-width"}:350mm){.paper-warning{display:block}}</style></head><body><h1>${escapeExportHtml(title)}</h1><div class="paper-warning">Paper size does not match: this report was prepared for ${page.name}. In this print window open More settings and set Paper size to ${page.name}. This notice disappears once it matches.</div><p>${exportRows.length.toLocaleString("en-IN")} record${exportRows.length === 1 ? "" : "s"} · Generated ${escapeExportHtml(formatDisplayDateTime(new Date()))}</p>${groupedReport || `<table><thead><tr>${headings}</tr></thead><tbody>${body}</tbody></table>`}${appendixHtml}</body></html>`);
+  printDocument.write(`<!doctype html><html><head><title>${escapeExportHtml(title)}</title><style>body{font-family:Arial,sans-serif;color:#17233c;margin:12mm}h1{font-size:20px;margin:0 0 6px;padding:10px 14px;border-radius:6px;background:#10284c;color:#fff}h2{font-size:16px;margin:0 0 5px}p{color:#65758b;font-size:12px;margin:0 0 18px}table{border-collapse:collapse;width:100%;font-size:10px}th,td{padding:8px;border:1px solid #000;text-align:left;vertical-align:top}th{background:#10284c;color:#fff;font-weight:700;font-size:9px;text-transform:uppercase;white-space:normal}tr:nth-child(even){background:#f2f2f2}tr.highlight-row td{background:#f8caca}.site-print-table{margin:16px 0;table-layout:fixed}.site-print-table td{overflow-wrap:anywhere;white-space:pre-wrap}.site-print-table tr{break-inside:avoid}.site-print-title th{background:#eee8f6;color:#522e90;font-size:12px;text-transform:none}.site-print-summary{margin:12px 0 16px;font-size:11px;line-height:1.5;color:#17233c}.print-appendix{break-before:page;page-break-before:always;padding-top:2mm}.print-appendix table{table-layout:auto}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}td,th{overflow-wrap:break-word}td{white-space:pre-wrap}td>.cell{max-width:70mm;min-width:12mm}tr{break-inside:avoid}html,body{height:auto}body>:last-child{margin-bottom:0}.paper-warning{display:none;margin:6px 0 10px;padding:8px 10px;border:2px solid #c62828;border-radius:4px;color:#c62828;font-size:13px;font-weight:700}${bigText}@media print{@page{size:${page.name} landscape;margin:0}body{margin:12mm}thead{display:table-header-group}}@media print and (${page.name === "A3" ? "max-width" : "min-width"}:350mm){.paper-warning{display:block}}</style></head><body><h1>${escapeExportHtml(title)}</h1><div class="paper-warning">Paper size does not match: this report was prepared for ${page.name}. In this print window open More settings and set Paper size to ${page.name}. This notice disappears once it matches.</div><p>${exportRows.length.toLocaleString("en-IN")} record${exportRows.length === 1 ? "" : "s"} · Generated ${escapeExportHtml(formatDisplayDateTime(new Date()))}</p>${groupedReport || `<table><thead><tr>${headings}</tr></thead><tbody>${body}</tbody></table>`}${appendixHtml}</body></html>`);
   printDocument.close();
   window.setTimeout(() => {
     frame.contentWindow?.focus();
@@ -4004,7 +4059,7 @@ function printTableReportInBrowser({ title, columns = [], rows = [], highlightRo
   }, 150);
 }
 // Smart Print exports: exactly the chosen columns, their order and the table's filtered rows, as PDF or Excel.
-async function exportSmartPrintSelection({ format, title, sourceTitle=title, columns = [], rows = [], highlightRow, appendices = [] }) {
+async function exportSmartPrintSelection({ format, title, sourceTitle=title, columns = [], rows = [], highlightRow, appendices = [], font = "" }) {
   const pending=format==='pdf'?pendingPdfRows(sourceTitle,rows):{rows,summary:null};
   rows=pending.rows;
   const exportRows = rows.map((row) => columns.map((column) => exportCellText(column.value?.(row))));
@@ -4027,8 +4082,8 @@ async function exportSmartPrintSelection({ format, title, sourceTitle=title, col
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
     body: JSON.stringify(appendixTables.length ? {
       title: reportPdfHeading(title, rows, columns),
-      tables: [{ title: "Report", columns: columns.map((column) => ({ label: column.label, ...(column.tone ? {tone: column.tone} : {}) })), rows: exportRows, highlights: [...highlightedRows] }, ...appendixTables],
-    } : { title: reportPdfHeading(title, rows, columns), columns: columns.map((column) => ({ label: column.label, ...(column.tone ? {tone: column.tone} : {}) })), rows: exportRows, highlights: [...highlightedRows] }),
+      tables: [{ title: "Report", columns: columns.map((column) => ({ label: column.label, ...(column.tone ? {tone: column.tone} : {}) })), rows: exportRows, highlights: [...highlightedRows] }, ...appendixTables], font: printFont(font).value,
+    } : { title: reportPdfHeading(title, rows, columns), columns: columns.map((column) => ({ label: column.label, ...(column.tone ? {tone: column.tone} : {}) })), rows: exportRows, highlights: [...highlightedRows], font: printFont(font).value }),
   });
   if (!response.ok) {
     const details = await response.json().catch(() => ({}));
@@ -4245,17 +4300,26 @@ function ReportColumnSelector({ columns = [], visibleColumnKeys = [], layoutStor
     reportPortalTarget(),
   );
 }
-function ReportSortDialog({ columns = [], sort = {}, onApply, onClose }) {
-  const [columnKey, setColumnKey] = useState(sort.key || columns[0]?.key || "");
-  const [direction, setDirection] = useState(sort.direction || "asc");
-  const selectedColumn = columns.find(column => column.key === columnKey);
-  const duration = isDurationColumn(selectedColumn?.label, columnKey);
+// Owner, 6 Dec 2026: the sort box takes up to three columns, "sort first by ..., then by ..., then by ...", each in its
+// own direction. A table that sorts itself outside (multi false) keeps one column.
+function ReportSortDialog({ columns = [], sort = {}, onApply, onClose, multi = true }) {
+  const [levels, setLevels] = useState(() => {
+    const current = sortLevels(sort).filter((level) => columns.some((column) => column.key === level.key)).slice(0, multi ? SORT_LEVEL_MAX : 1);
+    return current.length ? current : [{ key: columns[0]?.key || "", direction: "asc" }];
+  });
+  const setLevel = (index, patch) => setLevels((list) => list.map((level, at) => at === index ? { ...level, ...patch } : level));
+  const freeColumns = (index) => columns.filter((column) => !levels.some((level, at) => at !== index && level.key === column.key));
+  const nextFree = columns.find((column) => !levels.some((level) => level.key === column.key));
+  const labelOf = (key) => { const label = columns.find((column) => column.key === key)?.label; return typeof label === "string" ? label : key; };
   return createPortal(
     <div className="report-action-dialog-backdrop" onPointerDown={onClose}>
       <section className="report-sort-dialog" role="dialog" aria-modal="true" aria-labelledby="report-sort-title" onPointerDown={(event) => event.stopPropagation()}>
         <header className="mis-popup-close-header"><button type="button" className="modal-back-button" onClick={onClose} aria-label="Back" title="Back"><span aria-hidden="true">←</span></button><h2 id="report-sort-title">Sort Report</h2><button type="button" onClick={onClose} aria-label="Close sort dialog" title="Close" className="mis-popup-close">× Close</button></header>
-        <div><label><span>Column</span><SmartSelect value={columnKey} onChange={(event) => setColumnKey(event.target.value)}>{columns.map((column) => <option key={column.key} value={column.key}>{column.label}</option>)}</SmartSelect></label><label><span>Direction</span><SmartSelect value={direction} onChange={(event) => setDirection(event.target.value)}><option value="asc">{duration ? "Lowest to highest time taken" : "Ascending"}</option><option value="desc">{duration ? "Highest to lowest time taken" : "Descending"}</option></SmartSelect></label></div>
-        <footer><button type="button" onClick={onClose}>Cancel</button><button type="button" className="primary" disabled={!columnKey} onClick={() => onApply(columnKey, direction)}>Apply</button></footer>
+        {levels.map((level, index) => { const duration = isDurationColumn(columns.find((column) => column.key === level.key)?.label, level.key); return (
+          <div key={index} className="report-sort-level"><label><span>{index === 0 ? (multi ? "Sort first by" : "Column") : "Then by"}</span><SmartSelect value={level.key} onChange={(event) => setLevel(index, { key: event.target.value })}>{freeColumns(index).map((column) => <option key={column.key} value={column.key}>{column.label}</option>)}</SmartSelect></label><label><span>Direction</span><SmartSelect value={level.direction} onChange={(event) => setLevel(index, { direction: event.target.value })}><option value="asc">{duration ? "Lowest to highest time taken" : "Ascending (A→Z, smallest, oldest first)"}</option><option value="desc">{duration ? "Highest to lowest time taken" : "Descending (Z→A, largest, newest first)"}</option></SmartSelect></label>{index > 0 && <button type="button" className="report-sort-level-remove" onClick={() => setLevels((list) => list.filter((_, at) => at !== index))} aria-label={`Remove ${labelOf(level.key)} from the sort`} title="Remove this column from the sort">×</button>}</div>
+        ); })}
+        {multi && levels.length < SORT_LEVEL_MAX && nextFree && <p className="report-sort-add"><button type="button" onClick={() => setLevels((list) => [...list, { key: nextFree.key, direction: "asc" }])}>+ Then sort by another column</button><span>Lines that are the same in the column above are put in order by the next one. Up to {SORT_LEVEL_MAX} columns.</span></p>}
+        <footer><button type="button" onClick={onClose}>Cancel</button><button type="button" className="primary" disabled={!levels[0]?.key} onClick={() => onApply(levels[0].key, levels[0].direction, levels.slice(1))}>Apply</button></footer>
       </section>
     </div>,
     reportPortalTarget(),
@@ -4452,7 +4516,7 @@ function ReportTable({ onRowClick = null, columns = [], visibleColumnKeys = [], 
   const pagedRows = sortedRows.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
   const firstVisibleRow = sortedRows.length ? currentPage * pageSize + 1 : 0;
   const lastVisibleRow = Math.min((currentPage + 1) * pageSize, sortedRows.length);
-  useEffect(() => { setPage(0); }, [query, columnFilters, sort.key, sort.direction, pageSize, rows.length]);
+  useEffect(() => { setPage(0); }, [query, columnFilters, sort.key, sort.direction, (sort.then || []).length, pageSize, rows.length]);
   useEffect(() => {
     if (!openFilter) return undefined;
     const closeFilter = (event) => {
@@ -4469,7 +4533,7 @@ function ReportTable({ onRowClick = null, columns = [], visibleColumnKeys = [], 
     onVisibleColumnsChange?.(ensureJobReferenceVisibleKeys(view.visible.length ? view.visible : allColumnKeys, columns));
     setColumnFilters({...view.filters, ...(recordDateFilter !== false && !recordDateFilter && dateColumn && view.dateRange ? {[dateColumn.key]: view.dateRange} : {})});
     if (recordDateFilter) recordDateFilter.onChange(view.dateRange || "");
-    changeSort(view.sort.key, view.sort.direction);
+    changeSort(view.sort.key, view.sort.direction, view.sort.then);
     if (view.pageSize) setPageSize(view.pageSize);
     setPage(0);
   };
@@ -4546,13 +4610,22 @@ function ReportTable({ onRowClick = null, columns = [], visibleColumnKeys = [], 
   return (
     <>
       {stepLook ? null : toolbarTarget ? createPortal(reportTableToolbar, toolbarTarget) : toolbarPortal ? null : reportTableToolbar}
+      {/* Owner, 6 Dec 2026: a step has no Actions menu, so its custom sort (first, then, then) opens from a Sort button
+          beside Smart Print. The headings still sort on one click. */}
+      {stepLook && toolbarTarget && displayedColumns.length > 1 && sortedRows.length > 1 && createPortal(<StepSortButton sort={sort} columns={columns} onOpen={() => setSortDialogOpen(true)} />, toolbarTarget)}
       {isTotalRow ? <div className="report-totals-scroll" tabIndex={0} role="region" aria-label={reportTitle}>{table}</div> : table}
       {(!stepLook || pageCount > 1) && <div className="report-table-pagination"><span>{firstVisibleRow}-{lastVisibleRow} of {sortedRows.length.toLocaleString("en-IN")}</span><div><button type="button" onClick={() => setPage((current) => Math.max(0, current - 1))} disabled={currentPage === 0} aria-label="Previous report page" title="Previous page"><ChevronLeft /></button><b>{currentPage + 1} / {pageCount}</b><button type="button" onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))} disabled={currentPage >= pageCount - 1} aria-label="Next report page" title="Next page"><ChevronRight /></button></div></div>}
       <TableParameterFilter columns={columns} rows={detailRows} filters={columnFilters} onFilterChange={updateColumnFilter} onClearFilters={() => setColumnFilters({})} open={filterDialogOpen} onOpenChange={setFilterDialogOpen} hideTrigger dialogMode />
       {columnDialogOpen && <ReportColumnSelector columns={columns} visibleColumnKeys={displayedColumns.map((column) => column.key)} layoutStore={layoutStore} onApply={(keys) => { onVisibleColumnsChange?.(ensureJobReferenceVisibleKeys(keys, columns)); setColumnDialogOpen(false); }} onClose={() => setColumnDialogOpen(false)} />}
-      {sortDialogOpen && <ReportSortDialog columns={displayedColumns} sort={sort} onApply={(key, direction) => { changeSort(key, direction); setSortDialogOpen(false); }} onClose={() => setSortDialogOpen(false)} />}
+      {sortDialogOpen && <ReportSortDialog columns={displayedColumns} sort={sort} onApply={(key, direction, then) => { changeSort(key, direction, then); setSortDialogOpen(false); }} onClose={() => setSortDialogOpen(false)} />}
     </>
   );
+}
+// The Sort button of a report step: it opens the sort box and says when two or three columns are in force.
+function StepSortButton({ sort, columns = [], onOpen }) {
+  const count = sortLevels(sort).length, custom = count > 1;
+  const labelOf = (key) => { const label = columns.find((column) => column.key === key)?.label; return typeof label === "string" ? label : key; };
+  return <button type="button" className={`step-custom-sort${custom ? " active" : ""}`} onClick={onOpen} title={custom ? `Sorted by ${sortLevelsLabel(sort, labelOf)}` : "Sort by two or three columns: first by one, then by another"}><ArrowUpDown aria-hidden="true" /><span>{custom ? `Sort · ${count} columns` : "Sort"}</span></button>;
 }
 // Owner, 17 Nov 2026: Sr. No. 1-5 red, 6-10 orange, 11 onwards green; only the number is coloured (shared/serial-column.mjs).
 function SerialCell({ serial }) {
@@ -6729,7 +6802,7 @@ function PurgeWindowFields({ mode, setMode, days, setDays, date, setDate, window
   </>;
 }
 
-// Audit Trail performance: the page shows hundreds of events in 26 columns.
+// Audit Trail performance: the page shows hundreds of events in 27 columns.
 // Each event's display values (formatted time, device details, change labels)
 // are computed once and cached, so cells, filters, sorting and header value
 // lists read them instead of recomputing them on every render.
@@ -6766,6 +6839,8 @@ function auditEventValues(event) {
       requestId: event.requestId,
       reason: event.reason,
       changes: event.changedFields?.length ? auditChangesLabel(event.changedFields) : "No field changes recorded",
+      // The safe details the action handed over, in words (shared/audit-details.mjs); none before 6 Dec 2026.
+      details: auditDetailsText(event.details, event.module),
       ipAddress: event.ipAddress || notRecorded,
       deviceId: event.deviceId || notRecorded,
       sessionId: event.sessionId || notRecorded,
@@ -6833,7 +6908,7 @@ function AuditTrailPage({ session }) {
     ["module", "Module"], ["action", "Action"], ["target", "Target / record"], ["sourceLocation", "Source location"], ["destinationLocation", "Destination location"],
     ["workCompleted", "Work completed"], ["workPending", "Work pending"], ["outcome", "Outcome"], ["statusCode", "HTTP status"],
     ["requestMethod", "Method"], ["requestPath", "Endpoint"], ["durationMs", "Duration"], ["errorCode", "Error code"], ["requestId", "Request ID"],
-    ["reason", "Reason / details"], ["changes", "Changes"], ["ipAddress", "IP address"], ["deviceId", "App Device ID"],
+    ["reason", "Reason / details"], ["changes", "Changes"], ["details", "Details"], ["ipAddress", "IP address"], ["deviceId", "App Device ID"],
     ["deviceType", "Device type"], ["platform", "Platform"], ["browser", "Browser"], ["sessionId", "Session ID"],
   ];
   const filterColumns = columns.map(([key, label]) => ({key, label, value:(event) => valueFor(event, key)}));
@@ -6905,7 +6980,7 @@ function AuditTrailPage({ session }) {
           <td>{event.module}</td><td><b>{event.action}</b></td><td>{valueFor(event,"target")}</td><td>{valueFor(event,"sourceLocation")}</td><td>{valueFor(event,"destinationLocation")}</td>
           <td className="audit-wrap-cell">{valueFor(event,"workCompleted")}</td><td className="audit-wrap-cell">{valueFor(event,"workPending")}</td><td><span className={`audit-outcome ${String(event.outcome).toLowerCase()}`}>{event.outcome}</span></td>
           <td>{valueFor(event,"statusCode")}</td><td><code>{event.requestMethod || "—"}</code></td><td className="audit-wrap-cell">{event.requestPath || "—"}</td><td>{valueFor(event,"durationMs")}</td><td><code>{event.errorCode || "—"}</code></td><td><code>{event.requestId || "—"}</code></td>
-          <td className="audit-wrap-cell">{event.reason || "—"}</td><td className="audit-wrap-cell" title={valueFor(event,"changes")}>{valueFor(event,"changes")}</td><td>{valueFor(event,"ipAddress")}</td><td><code>{valueFor(event,"deviceId")}</code></td>
+          <td className="audit-wrap-cell">{event.reason || "—"}</td><td className="audit-wrap-cell" title={valueFor(event,"changes")}>{valueFor(event,"changes")}</td><td className="audit-wrap-cell" title={valueFor(event,"details")}>{valueFor(event,"details")}</td><td>{valueFor(event,"ipAddress")}</td><td><code>{valueFor(event,"deviceId")}</code></td>
           <td><span className={`audit-device-badge ${valueFor(event,"deviceType").toLowerCase()}`}>{valueFor(event,"deviceType")}</span></td><td>{valueFor(event,"platform")}</td><td title={event.userAgent || ""}>{valueFor(event,"browser")}</td><td><code>{valueFor(event,"sessionId")}</code></td>
         </tr>) : <tr><td colSpan={columns.length} className="empty-state">{loading ? "Loading audit events..." : "No audit events found."}</td></tr>}</tbody>
       </ActionsTable>
@@ -7226,6 +7301,11 @@ function SessionMessageInbox({session}) {
 
 function UserSessionsPage({session}) {
   const viewOnly=isSessionViewOnlyUser(session)||Boolean(session?.permissions?.separateMisCredentials);
+  // Force close has its own rule (owner, 6 Dec 2026: "Yes, add it"): an MIS administrator gets the button. So have Message
+  // and Announce to all users (owner, 7 Dec 2026: "MIS administrators"). Request access and Delete old activity stay view
+  // only for every MIS login.
+  const canForceClose=canForceCloseUserSessions(session);
+  const canMessage=canMessageUsers(session);
   const [historyTarget,setHistoryTarget]=useState(null);
   const [announcing,setAnnouncing]=useState(false);
   const [sessions,setSessions]=useState([]);
@@ -7293,7 +7373,7 @@ function UserSessionsPage({session}) {
       && matchesSmartSearch(query,row.name,row.login,row.roleLabel,row.location,row.ipAddress,row.deviceId,device.type,device.platform,device.browser,row.application);
   });
   return <section className="panel pagepanel user-sessions-page">
-    <header><div><h1>User Sessions</h1></div><div className="user-session-header-actions">{!viewOnly&&<button type="button" className="primary" onClick={()=>setAnnouncing(true)}><MessageCircle /> Announce to all users</button>}<button type="button" className="secondary" onClick={()=>load()} disabled={loading}><RefreshCw /> {loading?'Refreshing...':'Refresh'}</button>{!viewOnly&&<button type="button" className="secondary danger" onClick={()=>setActivityPurgeOpen(true)} disabled={loading||activityPurging}><Trash2 /> Delete old activity</button>}</div></header>
+    <header><div><h1>User Sessions</h1></div><div className="user-session-header-actions">{canMessage&&<button type="button" className="primary" onClick={()=>setAnnouncing(true)}><MessageCircle /> Announce to all users</button>}<button type="button" className="secondary" onClick={()=>load()} disabled={loading}><RefreshCw /> {loading?'Refreshing...':'Refresh'}</button>{!viewOnly&&<button type="button" className="secondary danger" onClick={()=>setActivityPurgeOpen(true)} disabled={loading||activityPurging}><Trash2 /> Delete old activity</button>}</div></header>
     <div className="user-session-summary" aria-label="Session summary">
       <article><span className="user-session-kpi-icon online"><Activity /></span><div><small>Online now</small><b>{Number(summary.online||0).toLocaleString('en-IN')}</b><p>Active in the last 2 minutes</p></div></article>
       <article><span className="user-session-kpi-icon"><Monitor /></span><div><small>Active sessions</small><b>{Number(summary.active||0).toLocaleString('en-IN')}</b><p>No inactivity logout</p></div></article>
@@ -7303,7 +7383,7 @@ function UserSessionsPage({session}) {
     <div className="user-session-toolbar"><div className="user-session-search"><Search /><input data-smart-search type="search" placeholder="Search user, role, location, device or IP" value={query} onChange={(event)=>setQuery(event.target.value)} /></div><div className="user-session-status" role="group" aria-label="Session status filter">{['All','Online','Never logged in','Inactive'].map(option=><button type="button" key={option} className={status===option?'active':''} aria-pressed={status===option} onClick={()=>setStatus(option)}>{option}</button>)}</div>{status!=='Never logged in'&&<span className="user-session-visible"><b>{visible.length}</b> visible</span>}<div className="user-session-actions" ref={setActionsToolbarTarget} /></div>
     {error&&<div className="user-session-error" role="alert"><AlertTriangle /> <span>{error}</span><button type="button" onClick={()=>load()}>Retry</button></div>}
     {messageNotice&&<div className="user-session-sent" role="status"><CheckCircle2 /><span>{messageNotice}</span><button type="button" aria-label="Dismiss message confirmation" onClick={()=>setMessageNotice("")}><X /></button></div>}
-    {status==='Never logged in'?<UserLoginActivity token={session?.token||authToken} Table={ActionsTable} formatDate={formatTwelveHourDateTime} query={query} />:<div className="user-session-table-wrap" data-session-view={status}><ActionsTable className="user-session-table" exportTitle={`User Sessions · ${status}`} toolbarTarget={actionsToolbarTarget} toolbarPortal><thead><tr><th>User</th><th>Status</th><th>Message</th><th>Action</th><th>Role</th><th>Location</th><th>Assistance</th><th>Device</th><th>IP address</th><th>Signed in</th><th>Last activity</th><th>Session age</th></tr></thead><tbody>{visible.length?visible.map(row=>{const device=auditDeviceDetails(row.userAgent);const DeviceIcon=device.type==='Mobile'?Smartphone:Monitor;return <tr key={row.sessionId} className={row.current?'current-session':''}><td><div className="session-user-cell"><span><UserRound /></span><div><b>{row.name||'Unknown user'}</b><small>{row.login||'No login name'}{row.application==='Tender'?' · Tender':''}{row.current?' · Current session':''}</small></div></div></td><td><button type="button" className={`session-state ${row.online?'online':'inactive'}`} disabled={!row.login} aria-label={`View last 24 hours of login sessions for ${row.name||row.login}`} onClick={()=>setHistoryTarget(row)}><i />{row.online?'Online':'Inactive'}</button></td><td>{viewOnly?"View only":<button type="button" className="session-message-button" onClick={()=>setMessageTarget(row)} disabled={!row.online||row.current}><MessageCircle />{row.current?'Current':row.online?'Message':'Offline'}</button>}</td><td>{viewOnly?<span>View only</span>:row.current?<span className="current-session-label"><ShieldCheck /> Protected</span>:<button type="button" className="force-close-session" onClick={()=>forceClose(row)} disabled={closingId===row.sessionId}><LogOut />{closingId===row.sessionId?'Closing...':'Force close'}</button>}</td><td><b>{row.roleLabel||row.assignedRole||row.userType||'User'}</b><small>{row.userType||'Application user'}</small></td><td><span className="session-location"><MapPin />{row.location||'Not assigned'}</span></td><td>{row.application==='Tender'?<span>BDMS workspace only</span>:viewOnly?"View only":<RemoteAssistanceAction row={row} token={session?.token||authToken} onChanged={()=>load({quiet:true})} />}</td><td><div className="session-device"><DeviceIcon /><div><b>{device.type}</b><small>{device.platform} · {device.browser}</small><code>{row.deviceId||'Device ID unavailable'}</code></div></div></td><td><code>{row.ipAddress||'Unavailable'}</code></td><td>{formatTwelveHourDateTime(row.createdAt)}</td><td>{formatTwelveHourDateTime(row.lastSeenAt)}</td><td>{sessionAgeLabel(row.createdAt)}</td></tr>}):<tr><td colSpan="12" className="empty-state">{loading?'Loading user sessions...':'No sessions match this view.'}</td></tr>}</tbody></ActionsTable></div>}
+    {status==='Never logged in'?<UserLoginActivity token={session?.token||authToken} Table={ActionsTable} formatDate={formatTwelveHourDateTime} query={query} />:<div className="user-session-table-wrap" data-session-view={status}><ActionsTable className="user-session-table" exportTitle={`User Sessions · ${status}`} toolbarTarget={actionsToolbarTarget} toolbarPortal><thead><tr><th>User</th><th>Status</th><th>Message</th><th>Action</th><th>Role</th><th>Location</th><th>Assistance</th><th>Device</th><th>IP address</th><th>Signed in</th><th>Last activity</th><th>Session age</th></tr></thead><tbody>{visible.length?visible.map(row=>{const device=auditDeviceDetails(row.userAgent);const DeviceIcon=device.type==='Mobile'?Smartphone:Monitor;return <tr key={row.sessionId} className={row.current?'current-session':''}><td><div className="session-user-cell"><span><UserRound /></span><div><b>{row.name||'Unknown user'}</b><small>{row.login||'No login name'}{row.application==='Tender'?' · Tender':''}{row.current?' · Current session':''}</small></div></div></td><td><button type="button" className={`session-state ${row.online?'online':'inactive'}`} disabled={!row.login} aria-label={`View last 24 hours of login sessions for ${row.name||row.login}`} onClick={()=>setHistoryTarget(row)}><i />{row.online?'Online':'Inactive'}</button></td><td>{!canMessage?"View only":<button type="button" className="session-message-button" onClick={()=>setMessageTarget(row)} disabled={!row.online||row.current}><MessageCircle />{row.current?'Current':row.online?'Message':'Offline'}</button>}</td><td>{!canForceClose?<span>View only</span>:row.current?<span className="current-session-label"><ShieldCheck /> Protected</span>:<button type="button" className="force-close-session" onClick={()=>forceClose(row)} disabled={closingId===row.sessionId}><LogOut />{closingId===row.sessionId?'Closing...':'Force close'}</button>}</td><td><b>{row.roleLabel||row.assignedRole||row.userType||'User'}</b><small>{row.userType||'Application user'}</small></td><td><span className="session-location"><MapPin />{row.location||'Not assigned'}</span></td><td>{row.application==='Tender'?<span>BDMS workspace only</span>:viewOnly?"View only":<RemoteAssistanceAction row={row} token={session?.token||authToken} onChanged={()=>load({quiet:true})} />}</td><td><div className="session-device"><DeviceIcon /><div><b>{device.type}</b><small>{device.platform} · {device.browser}</small><code>{row.deviceId||'Device ID unavailable'}</code></div></div></td><td><code>{row.ipAddress||'Unavailable'}</code></td><td>{formatTwelveHourDateTime(row.createdAt)}</td><td>{formatTwelveHourDateTime(row.lastSeenAt)}</td><td>{sessionAgeLabel(row.createdAt)}</td></tr>}):<tr><td colSpan="12" className="empty-state">{loading?'Loading user sessions...':'No sessions match this view.'}</td></tr>}</tbody></ActionsTable></div>}
     <footer className="user-session-note"><ShieldCheck /><span>Remote assistance starts only after user approval, stays inside the Caliber Pulse-II tab, and ends automatically after the selected duration. Inactivity does not sign users out.</span></footer>
     {historyTarget&&<UserLoginHistory token={session?.token||authToken} row={historyTarget} Modal={Modal} Table={ActionsTable} formatDate={formatTwelveHourDateTime} deviceDetails={auditDeviceDetails} onClose={()=>setHistoryTarget(null)} />}
     {messageTarget&&<SessionMessageComposer row={messageTarget} session={session} onClose={()=>setMessageTarget(null)} onSent={(row)=>{setMessageTarget(null);setMessageNotice(`Message sent to ${row.name||row.login||'the active user'}.`);}} />}
@@ -11388,6 +11468,7 @@ function Normal({ logout, requests, requestsLoaded = true, requestsError = "", r
     return()=>{stop();loader.cancel();dashboardLoader.current=null;};
   },[session?.token,needsDedicatedDashboardFeed,section]);
   useEffect(() => {
+    if (session?.permissions?.separateMisCredentials) return undefined;
     let active = true;
     fetch("/api/me/profile", {headers: {Authorization: `Bearer ${session?.token || authToken}`}})
       .then((response) => (response.ok ? response.json() : Promise.reject()))
@@ -11573,11 +11654,15 @@ const AppBackgroundServices = React.memo(function AppBackgroundServices({ sessio
   return <>
     <SessionMessageInbox session={session} />
     {!session?.permissions?.separateMisCredentials&&<TelegramGate token={token} logout={logout} />}
-    <ReturnedCorrectionGate key={token} token={token} />
+    {/* An MIS login raises no request correction and takes no remote assistance: the server refuses both reads for it
+        (shared/mis-application-access.mjs), so its screen does not ask for them every 30 and 15 seconds (7 Dec 2026). */}
+    {!session?.permissions?.separateMisCredentials&&<ReturnedCorrectionGate key={token} token={token} />}
     <TicketResolutionNotices key={token} token={token} />
     <EquipmentMismatchNotice key={'equipment-mismatch-'+token} session={session} onOpen={()=>window.location.assign('/?page=equipment-deployment')} />
     <ApproverTelegramNotice key={'approver-telegram-'+token} session={session} />
-    <RemoteAssistanceAgent session={session} />
+    {/* A report Pulse-II sent as a link is asked for only here, with the signed-in session (owner, 7 Dec 2026: "SIGN-IN"). */}
+    <ReportLinkOpener key={'report-link-'+token} session={session} />
+    {!session?.permissions?.separateMisCredentials&&<RemoteAssistanceAgent session={session} />}
   </>;
 }, (previous, next) => previous.session === next.session);
 
@@ -11631,7 +11716,7 @@ function App() {
   },[canOpenHr]);
   useEffect(()=>{
     const receive=event=>{const value=event.detail;if(!value?.token)return;
-      authToken=value.token;currentEmployeeName=value.name;
+      authToken=value.token;currentMisLogin=value.permissions?.separateMisCredentials===true;currentEmployeeName=value.name;
       localStorage.setItem('nerveCenterSession',JSON.stringify(value));sessionStorage.removeItem('nerveCenterSession');
       const loginUrl=new URL(window.location.href);loginUrl.searchParams.delete('login');window.history.replaceState(null,'',loginUrl.pathname+loginUrl.search+loginUrl.hash);
       setSharedSignedOut(false);setActive(LOGIN_LANDING_PAGE);setSession(value);
@@ -11671,7 +11756,8 @@ function App() {
   const [profileLocation, setProfileLocation] = useState("");
   const [profileDesignationKey, setProfileDesignationKey] = useState("");
   useEffect(() => {
-    if (!session?.token) return undefined;
+    // The address is refused to an MIS login, and nothing its screen draws uses the answer (7 Dec 2026).
+    if (!session?.token || session?.permissions?.separateMisCredentials) return undefined;
     let activeRequest = true;
     fetch("/api/me/profile", {headers: {Authorization: `Bearer ${session.token}`}})
       .then((response) => response.ok ? response.json() : Promise.reject())
@@ -11731,6 +11817,8 @@ function App() {
     if(name==='Machine Category Re-check')return canOpenAdminPage('Caliber ID Re-check');
     // Machine Roster: the site-wise machine list, for the same people, read only.
     if(name==='Machine Roster')return canOpenAdminPage('Caliber ID Re-check');
+    // Trip Exception Time (spec 2026-12-03, 5.7): Vehicle Log Book, Trip Card Bulk Scan or Reports rights (a site MIS login) or a Pulse administrator, as the link and the routes (shared canAskTripException).
+    if(name==='Trip Exception Time')return canAskTripException(session,responsiveMobile?'mobile':'desktop');
     // Final Attendance Roster, for salary (owner, 28 Nov 2026): the same people, each for the sites of their login.
     if(name==='Final Attendance Roster')return canOpenAdminPage('Caliber ID Re-check');
     // Attendance approval (owner, 27 Nov 2026): every login; the page lists only the sites and levels given to it.
@@ -11746,7 +11834,7 @@ function App() {
     if(name==='Fleet reconciliation')return canOpenAdminPage('Dashboard');
     if(name==='Capacity master')return isMisAdministrator(session)&&canOpenAdminPage('Equipment master');
     if(name==='Batch reopening approvals')return correctionApprovalAccess;
-    if(['Full Backup','Database','Automation Centre'].includes(name))return isMisAdministrator(session);
+    if(['Full Backup','Database','Automation Centre','Tab Usage'].includes(name))return isMisAdministrator(session);
     if(name==='Scan Backup'||name==='Deletion')return isAdministrator&&(!session?.permissions?.separateMisCredentials||misPageAllowed(session,name,responsiveMobile?'mobile':'desktop'));
     if(session?.permissions?.separateMisCredentials)return misPageAllowed(session,name,responsiveMobile?"mobile":"desktop");
     if(['Trip Card Bulk Scan','Job Card Bulk Scan','LMV Scan','VLB Reports','ELB Reports'].includes(name))return isAdministrator;
@@ -11780,6 +11868,22 @@ function App() {
     const directMenuAccess = {Dashboard: "dashboardAccess", Tickets: "ticketAccess", Reports: "reportAccess"};
     return accessAllows(activeNavigationPermissions.tabAccess, name) && accessAllows(activeNavigationPermissions[directMenuAccess[name]], name);
   };
+  // The groups of the sidebar for whoever `canOpenAdminPage` allows. Tab Usage asks for them with every page allowed.
+  const erpMenuGroups = (canOpenAdminPage) => [
+          // Final Attendance Roster and Salary Processing moved to HR Pulse (owner, 30 Nov 2026: "final attendence roaster and salary
+          // processing should move from MIS to HR"): no sidebar entry here; HR Pulse › Payroll Management opens ?page= of them.
+          {name:'Masters',pages:[...['Users & employees','Employee master','A Form Master','Employee Current Location','Caliber ID Re-check','Caliber Punch Re-check','Machine Category Re-check','Equipment master','Machine Roster','Attendance approval','Capacity master','Region master','Shift Master'].filter(canOpenAdminPage).map(page=>page==='Users & employees'?{label:'Login Details',page}:page==='Attendance approval'?{label:'Attendance Approval (Trip Cards)',page}:page==='Region master'?{label:regionMasterTitle,page}:page==='Machine Roster'?{label:'Machine Roster (Trip Card)',page}:page),...['Work Order master','Financial Year master','Company master'].filter(canOpenAdminPage).map(page=>({label:page==='Work Order master'?'Work Contract master':page,page})),...(canOpenAdminPage('Pulse Master Sync')?[{label:'Sync all masters',page:'Pulse Master Sync'}]:[])]},
+          {name:'WhatsApp Integration',pages:whatsappNav.map(([name])=>name).filter(canOpenAdminPage)},
+          {name:'MIS',pages:[...(canOpenAdminPage('Batch reopening approvals')?[{label:'Batch reopening approvals',page:'Batch reopening approvals'}]:[]),{label:'Create Batch',page:'Create VLB Batch'},{label:'Vehicle Log Book (VLB)',page:'Vehicle Log Book Options',activePages:['Vehicle Log Book','Trip Card Bulk Scan','Saved VLB']},{label:'LMV Log Book (LMV)',page:'LMV Log Book',activePages:['LMV Manual','LMV Scan']},{label:'Drill Log Book (DLB)',page:'Drill Log Book'},{label:'Trip Exception Time',page:'Trip Exception Time'},{label:'Equipment Log Book (ELB)',page:'Equipment Log Book Options',activePages:['Equipment Log Book','Job Card Bulk Scan','Create VLB Batch']}].filter(item=>canOpenAdminPage(item.page))},
+          {name:'Reports',pages:[...['VLB Reports','ELB Reports','Fleet Capacity','Equipment Deployment'].filter(canOpenAdminPage),...(canOpenAdminPage('Reports')?[...new Set(operationReports.map(r=>r.group))].map(group=>({label:group,children:operationReports.filter(r=>r.group===group).map(r=>({label:r.title,page:'Reports',reportCategory:'operations-'+r.id}))})):[])],keepEmpty:canOpenAdminPage('Reports')},
+          {name:'Attendance Management',pages:['Biometric integration','Mismatch attendance'].filter(canOpenAdminPage)},
+          {name:'Attendance Regularization',pages:['Late come / early going','Miss punch'].filter(canOpenAdminPage)},
+          {name:'Deletion',direct:true,pages:canOpenAdminPage('Deletion')?['Deletion']:[]},
+          {name:'Backup',direct:true,pages:canOpenAdminPage('Scan Backup')?[{label:'Backup',page:'Scan Backup'}]:[]},
+          {name:'Tickets',direct:true,pages:canOpenAdminPage('Tickets')?['Tickets']:[]},
+          {name:'Telegram & WhatsApp',pages:[{label:'Telegram Integration',page:'Telegram Integration'},{label:'Telegram/WhatsApp Automation Centre',page:'Automation Centre'}].filter(entry=>canOpenAdminPage(entry.page))},
+          {name:'Admin',pages:MIS_ADMIN_PAGES.filter(canOpenAdminPage)},
+  ];
   const firstAccessibleAdminPage = () => {
     if(session?.assignedRole==='HR User')return "Dashboard";
     if(session?.assignedRole==='HR Manager')return "CD";
@@ -11833,6 +11937,24 @@ function App() {
     lastAuditedPage.current = active;
     recordUserActivity({module:"Navigation",action:"Open page",targetReference:active});
   }, [active,session?.token]);
+  // Tab Usage (owner, 6 Dec 2026): each opening of a tab, and of a report chosen inside Reports, is counted once.
+  const lastCountedTab = useRef("");
+  useEffect(() => {
+    // Only the Pulse-II menu shell is counted; the workspace of an ordinary user has no such tabs.
+    if (!session?.token || !active || (session.role !== "super" && !["HR User","HR Manager"].includes(session.assignedRole))) return;
+    const target = usageTarget(active, activeReportCategory), key = usageKey(target.page, target.sub);
+    if (key === lastCountedTab.current) return;
+    lastCountedTab.current = key;
+    void fetch("/api/tab-usage", {method:"POST",keepalive:true,headers:{"Content-Type":"application/json",Authorization:`Bearer ${session.token}`},body:JSON.stringify(target)}).catch(() => {});
+  }, [active,activeReportCategory,session?.token]);
+  // The subtabs inside the page on screen (owner, 6 Dec 2026): src/tab-usage-inner.mjs watches the screen for them.
+  const tabOnScreen = useRef(null);
+  tabOnScreen.current = session?.token && renderedActive && (session.role === "super" || ["HR User","HR Manager"].includes(session.assignedRole)) ? usageTarget(renderedActive, activeReportCategory) : null;
+  useEffect(() => {
+    if (!session?.token) return undefined;
+    const token = session.token;
+    return trackInnerTabs({target:()=>tabOnScreen.current,send:(target,inner)=>{void fetch("/api/tab-usage", {method:"POST",keepalive:true,headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:JSON.stringify({...target,inner})}).catch(() => {});}});
+  }, [session?.token]);
   const stepBack = useStepBack();
   // Clicking the page name in the header (Operations > <page>) opens that
   // page again from the start: drill-downs and steps close and the page is
@@ -12096,7 +12218,7 @@ function App() {
     <SalaryAdjustments session={session}/>
   ) : renderedActive === "Dashboard" ? (
     requestsLoaded ? <MisDashboard goto={selectMenu} gotoEquipment={gotoEquipment} gotoBreakdownFleet={gotoBreakdownFleet} requests={requests} requestsError={requestsError} requestsUpdatedAt={requestState.updatedAt} onRefreshRequests={loadRequests} theme={theme} session={session} ReportSection={ReportSection} printDashboard={printDashboardReport} /> : <RequestDataState error={requestsError} retry={loadRequests} />
-  ) : renderedActive==='Fleet reconciliation' ? (<details open className="scan-fleet-reconciliation"><summary>Site fleet · VLB / LMV / ELB, breakdown and idle details</summary><FleetReconciliation session={session}/></details>) : renderedActive==='Employee Current Location' ? (<EmployeeCurrentLocation session={session}/>) : renderedActive==='Employee master' ? (<EmployeeMaster session={session} ExportMenu={ExportMenu} PrintButton={PrintButton} parseCsv={parseCsv} ReportSection={ReportSection}/>) : renderedActive==='A Form Master' ? (<AFormMaster session={session}/>) : renderedActive==='Caliber ID Re-check' ? (<CaliberRecheck session={session} ReportSection={ReportSection}/>) : renderedActive==='Caliber Punch Re-check' ? (<CaliberPunchRecheck session={session} ReportSection={ReportSection}/>) : renderedActive==='Machine Category Re-check' ? (<MachineCategoryRecheck session={session} ReportSection={ReportSection}/>) : renderedActive==='Machine Roster' ? (<MachineRoster session={session} ReportSection={ReportSection}/>) : renderedActive==='Final Attendance Roster' ? (<FinalRoster session={session} ReportSection={ReportSection}/>) : renderedActive==='Salary Processing' ? (<SalaryProcessing session={session} ReportSection={ReportSection}/>) : renderedActive==='Payroll Dashboard' ? (<PayrollDashboard session={session} ReportSection={ReportSection}/>) : renderedActive==='Salary Tracker' ? (<SalaryTracker session={session} ReportSection={ReportSection}/>) :renderedActive==='Attendance approval' ? (<AttendanceApproval session={session} ReportSection={ReportSection}/>) : ['Work Order master','Financial Year master','Company master'].includes(renderedActive) ? (
+  ) : renderedActive==='Fleet reconciliation' ? (<details open className="scan-fleet-reconciliation"><summary>Site fleet · VLB / LMV / ELB, breakdown and idle details</summary><FleetReconciliation session={session}/></details>) : renderedActive==='Employee Current Location' ? (<EmployeeCurrentLocation session={session}/>) : renderedActive==='Employee master' ? (<EmployeeMaster session={session} ExportMenu={ExportMenu} PrintButton={PrintButton} parseCsv={parseCsv} ReportSection={ReportSection}/>) : renderedActive==='A Form Master' ? (<AFormMaster session={session}/>) : renderedActive==='Caliber ID Re-check' ? (<CaliberRecheck session={session} ReportSection={ReportSection}/>) : renderedActive==='Caliber Punch Re-check' ? (<CaliberPunchRecheck session={session} ReportSection={ReportSection}/>) : renderedActive==='Machine Category Re-check' ? (<MachineCategoryRecheck session={session} ReportSection={ReportSection}/>) : renderedActive==='Machine Roster' ? (<MachineRoster session={session} ReportSection={ReportSection}/>) : renderedActive==='Trip Exception Time' ? (<TripExceptionTime session={session} ReportSection={ReportSection}/>) : renderedActive==='Final Attendance Roster' ? (<FinalRoster session={session} ReportSection={ReportSection}/>) : renderedActive==='Salary Processing' ? (<SalaryProcessing session={session} ReportSection={ReportSection}/>) : renderedActive==='Payroll Dashboard' ? (<PayrollDashboard session={session} ReportSection={ReportSection}/>) : renderedActive==='Salary Tracker' ? (<SalaryTracker session={session} ReportSection={ReportSection}/>) :renderedActive==='Attendance approval' ? (<AttendanceApproval session={session} ReportSection={ReportSection}/>) : ['Work Order master','Financial Year master','Company master'].includes(renderedActive) ? (
     <ErpMasters key={renderedActive} name={renderedActive} session={session} ExportMenu={ExportMenu} PrintButton={PrintButton} parseCsv={parseCsv}/>
   ) : renderedActive==='Pulse Master Sync' ? (
     <><PulseMasterSync session={session} ReportSection={ReportSection}/><PendingInPulse session={session}/></>
@@ -12157,6 +12279,8 @@ function App() {
     <RecoveryGuide onNavigate={selectMenu} />
   ) : renderedActive === "Speed Test" ? (
     <SpeedTestPage token={authToken} />
+  ) : renderedActive === "Tab Usage" ? (
+    <TabUsage token={authToken} ReportSection={ReportSection} catalogue={menuCatalogue(erpMenuGroups(()=>true),navigationLabel)} />
   ) : renderedActive === "Diagnostics" ? (
     <DiagnosticsPage token={authToken} />
   ) : renderedActive === "Storage management" ? (
@@ -12248,21 +12372,7 @@ function App() {
         onAutoHide={()=>changeSidebarAuto(!sidebarAuto)}
         onPointerInside={inside=>{if(sidebarAuto&&(inside||document.activeElement?.getAttribute("aria-label")!=="Search menu"))setSidebarPeek(inside);}}
         onHide={()=>{if(sidebarAuto)setSidebarPeek(false);else changeSidebarHidden(true);requestAnimationFrame(()=>document.getElementById("erp-sidebar-toggle")?.focus());}}
-        groups={[
-          // Final Attendance Roster and Salary Processing moved to HR Pulse (owner, 30 Nov 2026: "final attendence roaster and salary
-          // processing should move from MIS to HR"): no sidebar entry here; HR Pulse › Payroll Management opens ?page= of them.
-          {name:'Masters',pages:[...['Users & employees','Employee master','A Form Master','Employee Current Location','Caliber ID Re-check','Caliber Punch Re-check','Machine Category Re-check','Equipment master','Machine Roster','Attendance approval','Capacity master','Region master','Shift Master'].filter(canOpenAdminPage).map(page=>page==='Users & employees'?{label:'Login Details',page}:page==='Attendance approval'?{label:'Attendance Approval (Trip Cards)',page}:page==='Region master'?{label:regionMasterTitle,page}:page==='Machine Roster'?{label:'Machine Roster (Trip Card)',page}:page),...['Work Order master','Financial Year master','Company master'].filter(canOpenAdminPage).map(page=>({label:page==='Work Order master'?'Work Contract master':page,page})),...(canOpenAdminPage('Pulse Master Sync')?[{label:'Sync all masters',page:'Pulse Master Sync'}]:[])]},
-          {name:'WhatsApp Integration',pages:whatsappNav.map(([name])=>name).filter(canOpenAdminPage)},
-          {name:'MIS',pages:[...(canOpenAdminPage('Batch reopening approvals')?[{label:'Batch reopening approvals',page:'Batch reopening approvals'}]:[]),{label:'Create Batch',page:'Create VLB Batch'},{label:'Vehicle Log Book (VLB)',page:'Vehicle Log Book Options',activePages:['Vehicle Log Book','Trip Card Bulk Scan','Saved VLB']},{label:'LMV Log Book (LMV)',page:'LMV Log Book',activePages:['LMV Manual','LMV Scan']},{label:'Drill Log Book (DLB)',page:'Drill Log Book'},{label:'Equipment Log Book (ELB)',page:'Equipment Log Book Options',activePages:['Equipment Log Book','Job Card Bulk Scan','Create VLB Batch']}].filter(item=>canOpenAdminPage(item.page))},
-          {name:'Reports',pages:[...['VLB Reports','ELB Reports','Fleet Capacity','Equipment Deployment'].filter(canOpenAdminPage),...(canOpenAdminPage('Reports')?[...new Set(operationReports.map(r=>r.group))].map(group=>({label:group,children:operationReports.filter(r=>r.group===group).map(r=>({label:r.title,page:'Reports',reportCategory:'operations-'+r.id}))})):[])],keepEmpty:canOpenAdminPage('Reports')},
-          {name:'Attendance Management',pages:['Biometric integration','Mismatch attendance'].filter(canOpenAdminPage)},
-          {name:'Attendance Regularization',pages:['Late come / early going','Miss punch'].filter(canOpenAdminPage)},
-          {name:'Deletion',direct:true,pages:canOpenAdminPage('Deletion')?['Deletion']:[]},
-          {name:'Backup',direct:true,pages:canOpenAdminPage('Scan Backup')?[{label:'Backup',page:'Scan Backup'}]:[]},
-          {name:'Tickets',direct:true,pages:canOpenAdminPage('Tickets')?['Tickets']:[]},
-          {name:'Telegram & WhatsApp',pages:[{label:'Telegram Integration',page:'Telegram Integration'},{label:'Telegram/WhatsApp Automation Centre',page:'Automation Centre'}].filter(entry=>canOpenAdminPage(entry.page))},
-          {name:'Admin',pages:MIS_ADMIN_PAGES.filter(canOpenAdminPage)},
-        ].filter(group=>group.pages.length||group.keepEmpty)}
+        groups={erpMenuGroups(canOpenAdminPage).filter(group=>group.pages.length||group.keepEmpty)}
         active={active}
         setActive={(x) => {
           const page = typeof x === "string" ? x : x?.page;

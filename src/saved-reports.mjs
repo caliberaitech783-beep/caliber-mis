@@ -33,12 +33,19 @@ export function defaultSavedReportName(title = "", date = new Date()) {
   return `${base} ${day}-${month}-${String(date.getFullYear()).slice(-2)}`;
 }
 
+// A custom sort keeps its second and third columns (`then`); a plain sort is saved as before.
+function serializeSort(sort = {}) {
+  const key = String(sort?.key || ""), direction = sort?.direction === "desc" ? "desc" : "asc";
+  const then = key && Array.isArray(sort?.then) ? sort.then.map((level) => ({ key: String(level?.key || ""), direction: level?.direction === "desc" ? "desc" : "asc" })).filter((level) => level.key && level.key !== key).slice(0, 2) : [];
+  return then.length ? { key, direction, then } : { key, direction };
+}
+
 /** The part of a table view worth saving. */
 export function serializeTableView({ visible = [], filters = {}, sort = {}, dateRange = "", pageSize = 0 } = {}) {
   return {
     visible: (Array.isArray(visible) ? visible : []).map(String),
     filters: Object.fromEntries(Object.entries(filters || {}).filter(([, value]) => String(value ?? "").trim()).map(([key, value]) => [key, String(value)])),
-    sort: { key: String(sort?.key || ""), direction: sort?.direction === "desc" ? "desc" : "asc" },
+    sort: serializeSort(sort),
     dateRange: String(dateRange || ""),
     ...(pageSize ? { pageSize: Number(pageSize) } : {}),
   };
@@ -51,7 +58,7 @@ export function sanitizeTableView(state = {}, columns = []) {
   return {
     visible: view.visible.filter((key) => known.has(key)),
     filters: Object.fromEntries(Object.entries(view.filters).filter(([key]) => known.has(key))),
-    sort: known.has(view.sort.key) ? view.sort : { key: "", direction: "asc" },
+    sort: known.has(view.sort.key) ? serializeSort({ ...view.sort, then: (view.sort.then || []).filter((level) => known.has(level.key)) }) : { key: "", direction: "asc" },
     dateRange: view.dateRange,
     pageSize: view.pageSize || 0,
   };

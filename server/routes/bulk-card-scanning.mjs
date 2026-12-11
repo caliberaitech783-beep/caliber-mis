@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {createSaveArchive} from '../services/scan-save-archive.mjs';
 import {scanHistoryCsv} from '../services/scan-history-csv.mjs';
 import {scanTripsOptional} from '../../shared/scan-trip-requirement.mjs';
@@ -17,7 +18,7 @@ import {createKeyedSerializer,uploadDuplicateLockKey} from '../services/scan-upl
 import {isDeletableScanCard} from '../../src/scan-card-deletion-selection.mjs';
 import {lockSavedVlbBatches,lockVlbBatchWrites,matchingVlbBatch,isOpenBatchForDeletion} from '../rules/vlb-batch-policy.mjs';
 import {twoStageEnabled,batchStage} from '../rules/vlb-two-stage.mjs';
-import {batchLocksPaused} from '../../shared/batch-lock-pause.mjs';
+import {batchStagesFree as batchLocksPaused} from '../../shared/batch-modules-together.mjs';
 import {requireScanEntrySpace} from '../../public/scan-entry-limit.mjs';
 import {SCAN_BATCH_NAMING_SCHEMA,createScanBatch} from '../rules/scan-batch-naming.mjs';
 import {SCAN_QUEUE_SCHEMA,SCAN_LEASE_SCHEMA,claimNextScanCard,requestScanBatch,queuedScanBatches,renewReadLeases,requeueExpiredReads,scanReadTiming,releaseReadLeases,beatScanEngine,removeScanEngine,pruneScanEngines,liveScanEngines,processLeaseOwner,scanDatabaseUnavailable,requeueAfterDatabaseFailure} from '../services/scan-extraction-queue.mjs';
@@ -62,7 +63,8 @@ import {randomUUID,randomInt,createHash,timingSafeEqual} from 'node:crypto';
 import {sendDeletionOtp} from '../services/deletion-whatsapp.mjs';
 import {deletionPhone} from '../rules/deletion-otp-routing.mjs';
 import {resolveLogBookData,insertLogBook,joinVlbCardSheet} from './log-book.mjs';
-import {paperShiftMismatch} from '../rules/scan-paper-shift.mjs';
+import {paperShiftMismatch,paperShiftWindow,tripTimesProveEntryShift,paperShiftKeptNote} from '../rules/scan-paper-shift.mjs';
+import {shiftWindowFor} from '../../shared/trip-exception-rules.mjs';
 import {findVlbSheetTarget} from '../rules/vlb-duplicate-card.mjs';
 import {formatTripCardSheet,parseTripCardSheet,savedCardSheets} from '../../shared/trip-card-sheet.mjs';
 import {responseReviewNeeded,recoveredTripNumberIssues} from '../../shared/scan-response-recovery.mjs';
@@ -122,7 +124,7 @@ const CARD_COLUMNS_WITHOUT_IMAGE='id,batch_id,ordinal,filename,image_hash,ocr_te
 export async function applyBatchContext(client,context,draft){
  const next=applyScanContext(context,draft);
  if(!context||context.logBookKind==='lmv'||!next||next===draft||next.shiftId||!next.cardShift)return next;
- const rows=(await client.query(MASTER_SQL,[['Shift Master']])).rows.map(r=>({...r.record_data,id:String(r.id)}));
+ const rows=(await activeBookReader(client).query(MASTER_SQL,[['Shift Master']])).rows.map(r=>({...r.record_data,id:String(r.id)}));
  const shift=rows.find(s=>canonicalSiteName(s.site||s.siteName)===canonicalSiteName(next.location)&&String(s.status||'').toLowerCase()!=='inactive'&&(!s.effectiveFrom||s.effectiveFrom<=context.bookDate)&&(!s.effectiveTo||s.effectiveTo>=context.bookDate)&&[s.shiftCode,s.shiftName,s.name].some(v=>bookShiftCode(v)&&bookShiftCode(v)===bookShiftCode(next.cardShift)));
  return shift?{...next,shiftId:shift.id}:next;
 }
@@ -155,7 +157,7 @@ function scanMastersForBook(masters,batch){
 async function laterSheetNote(client,original,input){
  const sheet=parseTripCardSheet(input?.tripCardSheet);if(!sheet||sheet.sheetTotal<2)return '';
  let held=[];
- if(original.kind==='logbook'&&original.bookNo)held=savedCardSheets((await client.query("SELECT data FROM mis_log_books WHERE book_no=$1 AND book_type='vehicle' AND deleted_at IS NULL LIMIT 1",[original.bookNo])).rows[0]?.data);
+ if(original.kind==='logbook'&&original.bookNo)held=savedCardSheets((await activeBookReader(client).query("SELECT data FROM mis_log_books WHERE book_no=$1 AND book_type='vehicle' AND deleted_at IS NULL LIMIT 1",[original.bookNo])).rows[0]?.data);
  else if(original.cardId){const row=(await client.query('SELECT draft FROM mis_scan_cards WHERE id=$1',[original.cardId])).rows[0];if(row)decodeStoredScanRow(row);held=[parseTripCardSheet(row?.draft?.tripCardSheet)].filter(Boolean);}
  if(held.some(row=>row.sheetNo===sheet.sheetNo||row.sheetTotal!==sheet.sheetTotal))return '';
  if(!held.length&&sheet.sheetNo===1)return '';
@@ -178,8 +180,13 @@ export async function checkScanCard(client,kind,card,input=card.draft,{enforceEm
  errors.push(...Object.values(recoveredTripNumberIssues(card.raw_fields,input)));
  if(responseReviewNeeded(card.raw_fields,input))errors.push('Check the flagged extraction response issues against the original scan and confirm the corrections.');
  if(kind==='vehicle'&&!lmv&&card.raw_fields?.shiftRuleVersion===1){const hours=CARD_SHIFTS[input.cardShift]?.hours;if(!hours)errors.push('Select one clearly marked Trip Card shift: I, II, III, Day or Night.');}
- {const marked=paperShiftMismatch(kind,lmv,context,card.raw_fields);if(marked)errors.push(marked);}
- if(kind==='vehicle'&&(input.machineNotationRuleVersion===1||card.raw_fields?.machineNotation?.version===1)){const readEquipment=async()=>{const rows=(await client.query(MASTER_SQL,[['Equipment master','Vehicle transfers']])).rows;return withEquipmentAliases(client,attachTransferHistory(scanEquipmentMasters(rows),rows.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data)));};const equipment=(knownMasters?.equipment||await readEquipment()).map(asset=>assetForSiteOnDate(asset,input.location,input.bookDate));input=normalizeScanEquipmentRows({...input,machineNotationRuleVersion:1,tripBodyRuleVersion:card.raw_fields?.tripBodyRuleVersion||input.tripBodyRuleVersion||1},equipment);errors.push(...new Set(Object.values(scanEquipmentMatchIssues(input,equipment))));}if(card.page_count<card.expected_pages)errors.push('The back page is missing. Reject this card and rescan both sides.');
+ {const marked=paperShiftMismatch(kind,lmv,context,card.raw_fields);if(marked){
+  // The Shift Master is read only for the rare card whose paper mark differs from its entry.
+  const read=card.raw_fields.extractionDraft.cardShift,shifts=(await activeBookReader(client).query(MASTER_SQL,[['Shift Master']])).rows.map(r=>r.record_data);
+  const windowOf=shift=>paperShiftWindow(shift,shiftWindowFor(shifts,input.location,shift,context.bookDate||input.bookDate));
+  if(tripTimesProveEntryShift(input.trips,windowOf(context.cardShift),windowOf(read)))warnings.push(paperShiftKeptNote(read,context.cardShift));else errors.push(marked);
+ }}
+ if(kind==='vehicle'&&(input.machineNotationRuleVersion===1||card.raw_fields?.machineNotation?.version===1)){const readEquipment=async()=>{const rows=(await activeBookReader(client).query(MASTER_SQL,[['Equipment master','Vehicle transfers']])).rows;return withEquipmentAliases(client,attachTransferHistory(scanEquipmentMasters(rows),rows.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data)));};const equipment=(knownMasters?.equipment||await readEquipment()).map(asset=>assetForSiteOnDate(asset,input.location,input.bookDate));input=normalizeScanEquipmentRows({...input,machineNotationRuleVersion:1,tripBodyRuleVersion:card.raw_fields?.tripBodyRuleVersion||input.tripBodyRuleVersion||1},equipment);errors.push(...new Set(Object.values(scanEquipmentMatchIssues(input,equipment))));}if(card.page_count<card.expected_pages)errors.push('The back page is missing. Reject this card and rescan both sides.');
  for(const [key,label] of [['bookDate','Book date'],['location','Location'],['assetId','Door number'],['employeeId',kind==='vehicle'?'Driver':'Operator'],['shiftHours','Shift hours'],...(lmv?[]:[['shiftId','Shift'],['openingHmr','Opening HMR'],['closingHmr','Closing HMR']]),...(kind==='vehicle'?[['openingKmr','Opening KMR'],['closingKmr','Closing KMR']]:[])])if(input[key]===undefined||input[key]===null||input[key]==='')errors.push(label+' is missing or unreadable.');
  try{data=await resolveLogBookData(client,scanBookKind({kind,expected_context:context}),input,{enforceEmployeeSite,assets:knownMasters?.assets||null});}catch(e){errors.push(e.message)}
  const number=cardKey(kind==='vehicle'?input.aFormNo:input.jobCardNo);
@@ -265,12 +272,13 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  const getCard=async(client,id,lock=false,{image=true}={})=>{
   const row=await readCard(client,id,lock,image?'*':CARD_COLUMNS_WITHOUT_IMAGE);
   requireCardDate(row,await getBatch(client,row.batch_id));
+  if(row.logbook_id&&!(await activeBookReader(client).query('SELECT id FROM mis_log_books WHERE id=$1',[row.logbook_id])).rows.length)fail('Card not found or deleted.',404);
   return row;
  };
  const readBatchReport=async req=>{
   const batch=await getBatch(pool,req.params.id);
   if(batch.kind==='vehicle'&&!batch.expected_context)fail('Choose the card date, site and shift in Scan setup before downloading.',409);
-  const rows=(await pool.query(`SELECT c.id,c.batch_id,c.ordinal,c.filename,c.raw_fields,c.draft,c.status,c.page_count,l.id AS saved_logbook_id,l.book_no,l.data AS saved_data,l.deleted_at AS logbook_deleted_at FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c')} AND c.batch_id=$1 ORDER BY c.ordinal`,[batch.id])).rows;
+  const rows=(await activeBookReader(pool).query(`SELECT c.id,c.batch_id,c.ordinal,c.filename,c.raw_fields,c.draft,c.status,c.page_count,l.id AS saved_logbook_id,l.book_no,l.data AS saved_data,l.deleted_at AS logbook_deleted_at FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c')} AND c.batch_id=$1 ORDER BY c.ordinal`,[batch.id])).rows;
   const reportGate=scanContextGate(batch.expected_context,rows.map(decodeScanRow));if(reportGate?.blocked)fail('Excel/PDF is paused. Remove wrong cards or cancel the batch before proceeding.',409);
   for(const row of rows){decodeScanRow(row);if(row.saved_data&&!row.logbook_deleted_at)requireLogBookSite(req.logBookScope,row.saved_data.location);}
   if(batch.kind==='vehicle'&&!isLmvScan(batch)){const saved=rows.filter(row=>row.status==='posted'&&row.saved_data&&!row.logbook_deleted_at);const linked=await withVlbTripHandovers(pool,saved.map(row=>({id:row.saved_logbook_id,book_no:row.book_no,data:row.saved_data})),await filterLogBookSites(pool,req.logBookScope));const byId=new Map(linked.map(row=>[String(row.id),row.data]));for(const row of saved)row.saved_data=byId.get(String(row.saved_logbook_id));}
@@ -335,7 +343,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  const checkEntryDeletion=async(client,batchId,items,req)=>{
   const entry=await getBatch(client,batchId);
   if(entry.kind!=='vehicle')fail('Scan entry deletion is available only for VLB and LMV entries.',409);
-  const {rows}=await client.query(`SELECT c.id FROM mis_scan_cards c WHERE ${operationalScanSql('c')} AND c.batch_id=$1 AND c.duplicate_of IS NULL AND c.review_note NOT IN($2,$3) AND c.review_note NOT LIKE 'Card deleted manually by user%' AND NOT(c.raw_fields ? 'manualDeletion')`,[batchId,REMOVED_FROM_BATCH_NOTE,EXACT_DUPLICATE_NOTE]);
+  const {rows}=await activeBookReader(client).query(`SELECT c.id FROM mis_scan_cards c WHERE ${operationalScanSql('c')} AND c.batch_id=$1 AND c.duplicate_of IS NULL AND c.review_note NOT IN($2,$3) AND c.review_note NOT LIKE 'Card deleted manually by user%' AND NOT(c.raw_fields ? 'manualDeletion')`,[batchId,REMOVED_FROM_BATCH_NOTE,EXACT_DUPLICATE_NOTE]);
   const ids=new Set(items.map(item=>item.id));
   if(rows.length!==ids.size||rows.some(card=>!ids.has(card.id)))fail('The scan entry changed. Refresh it and approve the current card list.',409);
  };
@@ -388,14 +396,14 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
    await c.query("UPDATE mis_scan_cards SET raw_fields=raw_fields||jsonb_build_object('fleetReview',$2::jsonb),status=$3,review_note=$4,revision=revision+1 WHERE id=$1",[card.id,JSON.stringify(encodeScanJson(next)),rejected?'rejected':'review',rejected?'Rejected by user: equipment not present at selected site':'Awaiting completion of existing equipment transfer in Pulse']);await c.query('COMMIT');res.json({review:next,rejected,pulseUrl:'https://pulse.cmll.in/'});
   }catch(error){await c.query('ROLLBACK');throw error}finally{c.release()}
  }));
- app.get('/api/scan-batches',...protect,wrap(async(req,res)=>{const offset=Number(req.query.offset||0);if(!Number.isSafeInteger(offset)||offset<0)fail('Invalid batch history offset.');const bookDate=req.query.bookDate??null;if(bookDate!==null&&(typeof bookDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(bookDate)))fail('Invalid batch history date.');const {rows}=await pool.query(`SELECT b.*,count(c.id) FILTER(WHERE c.review_note<>'Removed from batch: wrong date, site or shift' AND c.review_note NOT LIKE 'Card deleted manually by user%' AND c.duplicate_of IS NULL)::int AS cards,count(c.id) FILTER(WHERE c.duplicate_of IS NOT NULL)::int AS duplicates,count(c.id) FILTER(WHERE c.status='approved')::int AS approved,count(c.id) FILTER(WHERE c.status='posted' AND c.review_note NOT LIKE 'Card deleted manually by user%')::int AS posted FROM mis_scan_batches b LEFT JOIN mis_scan_cards c ON c.batch_id=b.id AND ${operationalScanSql('c')} WHERE COALESCE(NULLIF(b.expected_context->>'bookDate',''),to_char(b.created_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD'))>=$$2026-11-01$$ AND NOT(COALESCE(b.expected_context,'{}'::jsonb) ?| ARRAY['deletedVlbBatch','deletedScanEntry']) AND b.kind=ANY($1::text[]) AND (COALESCE(b.expected_context->>'logBookKind','')='lmv')=$4 AND ($2::uuid[] IS NULL OR b.id=ANY($2::uuid[])) AND ($5::text IS NULL OR b.expected_context->>'bookDate'=$5) GROUP BY b.id ORDER BY b.created_at DESC,b.id DESC LIMIT 100 OFFSET $3`,[req.misAllowedScanKinds||['vehicle','equipment'],req.allowedSiteBatches,offset,req.query.logBookKind==='lmv',bookDate]);const tripTotals=await scanEntryTripTotals(pool,rows.map(b=>b.id));res.set('Cache-Control','no-store').json({batches:rows.map(b=>({...b,trip_total:tripTotals.get(b.id)??0})),nextOffset:rows.length===100?offset+rows.length:null});}));
+ app.get('/api/scan-batches',...protect,wrap(async(req,res)=>{const offset=Number(req.query.offset||0);if(!Number.isSafeInteger(offset)||offset<0)fail('Invalid batch history offset.');const bookDate=req.query.bookDate??null;if(bookDate!==null&&(typeof bookDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(bookDate)))fail('Invalid batch history date.');const {rows}=await activeBookReader(pool).query(`SELECT b.*,count(c.id) FILTER(WHERE c.review_note<>'Removed from batch: wrong date, site or shift' AND c.review_note NOT LIKE 'Card deleted manually by user%' AND c.duplicate_of IS NULL)::int AS cards,count(c.id) FILTER(WHERE c.duplicate_of IS NOT NULL)::int AS duplicates,count(c.id) FILTER(WHERE c.status='approved')::int AS approved,count(c.id) FILTER(WHERE c.status='posted' AND c.review_note NOT LIKE 'Card deleted manually by user%')::int AS posted FROM mis_scan_batches b LEFT JOIN mis_scan_cards c ON c.batch_id=b.id AND ${operationalScanSql('c')} WHERE COALESCE(NULLIF(b.expected_context->>'bookDate',''),to_char(b.created_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD'))>=$$2026-11-01$$ AND NOT(COALESCE(b.expected_context,'{}'::jsonb) ?| ARRAY['deletedVlbBatch','deletedScanEntry']) AND b.kind=ANY($1::text[]) AND (COALESCE(b.expected_context->>'logBookKind','')='lmv')=$4 AND ($2::uuid[] IS NULL OR b.id=ANY($2::uuid[])) AND ($5::text IS NULL OR b.expected_context->>'bookDate'=$5) GROUP BY b.id ORDER BY b.created_at DESC,b.id DESC LIMIT 100 OFFSET $3`,[req.misAllowedScanKinds||['vehicle','equipment'],req.allowedSiteBatches,offset,req.query.logBookKind==='lmv',bookDate]);const tripTotals=await scanEntryTripTotals(pool,rows.map(b=>b.id));res.set('Cache-Control','no-store').json({batches:rows.map(b=>({...b,trip_total:tripTotals.get(b.id)??0})),nextOffset:rows.length===100?offset+rows.length:null});}));
  app.get('/api/scan-history.csv',...protect,wrap(async(req,res)=>{
   const {from,to,bookKind}=req.query;
   const kind={vlb:'vehicle',lmv:'vehicle',elb:'equipment'}[bookKind];
   const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
   if(!['vlb','lmv','elb'].includes(bookKind)||!validDate(from)||!validDate(to)||from>to||Date.parse(to)-Date.parse(from)>=31*86400000)fail('Choose a valid date range of up to 31 days.');
   if(req.misAllowedScanKinds&&!req.misAllowedScanKinds.includes(kind))fail('This scan history is outside your access.',403);
-  const {rows}=await pool.query(`SELECT c.id,c.batch_id,c.created_at,c.status,c.raw_fields,
+  const {rows}=await activeBookReader(pool).query(`SELECT c.id,c.batch_id,c.created_at,c.status,c.raw_fields,
    $5::text AS book_kind,b.expected_context->>'location' AS site
    FROM mis_scan_cards c JOIN mis_scan_batches b ON b.id=c.batch_id
    WHERE b.kind=$1 AND ($2::uuid[] IS NULL OR b.id=ANY($2::uuid[]))
@@ -416,7 +424,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  // Section 3 of the equipment alias spec: written machines no Pulse door answers, beside the Pulse
  // equipment at the site that no card names, category by category. Pairing applies the choice to the
  // batch's unsaved cards at once as a card-only selection; permanence waits for the OTP.
- const batchAssets=async(client,batch)=>withEquipmentAliases(client,scanMastersForBook((await client.query(MASTER_SQL,[['Equipment master']])).rows,batch).map(r=>({...r.record_data,id:String(r.id),kind:assetBookKind(r.record_data),site:r.record_data.currentLocation||r.record_data.site||r.record_data.location||''})));
+ const batchAssets=async(client,batch)=>withEquipmentAliases(client,scanMastersForBook((await activeBookReader(client).query(MASTER_SQL,[['Equipment master']])).rows,batch).map(r=>({...r.record_data,id:String(r.id),kind:assetBookKind(r.record_data),site:r.record_data.currentLocation||r.record_data.site||r.record_data.location||''})));
  // The browser judges completeness with the master lists (/api/log-books/options). Automatic saving must
  // judge with the same lists, or it refuses a card whose dropdown-selected loading equipment the browser
  // already matched to the printed summary, and the operator finds nothing to correct.
@@ -502,7 +510,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
    try{
     const batch=await getBatch(db,req.params.id);
     const requested=await requestScanBatch(db,batch.id);if(requested.rowCount!==0)void pump();
-    const rows=(await db.query(`SELECT c.id,c.batch_id,c.ordinal,c.filename,c.status,c.revision,c.checked_by,c.checked_at,c.logbook_id,c.error,c.created_at,c.page_count,c.expected_pages,c.review_note,CASE WHEN c.raw_fields ? '__caliberUtf8JsonV1' THEN c.raw_fields ELSE jsonb_build_object('fleetReview',c.raw_fields->'fleetReview','scanProgress',c.raw_fields->'scanProgress','manualDeletion',c.raw_fields->'manualDeletion') END AS raw_fields,CASE WHEN c.draft ? '__caliberUtf8JsonV1' THEN c.draft ELSE jsonb_build_object('trips',c.draft->'trips') END AS draft,l.book_no,l.site AS saved_site,l.data->'trips' AS saved_trips,l.deleted_at AS logbook_deleted_at FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c')} AND c.batch_id=$1 AND c.duplicate_of IS NULL AND c.review_note NOT IN('${REMOVED_FROM_BATCH_NOTE}','${EXACT_DUPLICATE_NOTE}') ORDER BY ordinal`,[batch.id])).rows;
+    const rows=(await activeBookReader(db).query(`SELECT c.id,c.batch_id,c.ordinal,c.filename,c.status,c.revision,c.checked_by,c.checked_at,c.logbook_id,c.error,c.created_at,c.page_count,c.expected_pages,c.review_note,CASE WHEN c.raw_fields ? '__caliberUtf8JsonV1' THEN c.raw_fields ELSE jsonb_build_object('fleetReview',c.raw_fields->'fleetReview','scanProgress',c.raw_fields->'scanProgress','manualDeletion',c.raw_fields->'manualDeletion') END AS raw_fields,CASE WHEN c.draft ? '__caliberUtf8JsonV1' THEN c.draft ELSE jsonb_build_object('trips',c.draft->'trips') END AS draft,l.book_no,l.site AS saved_site,l.data->'trips' AS saved_trips,l.deleted_at AS logbook_deleted_at FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c')} AND c.batch_id=$1 AND c.duplicate_of IS NULL AND c.review_note NOT IN('${REMOVED_FROM_BATCH_NOTE}','${EXACT_DUPLICATE_NOTE}') ORDER BY ordinal`,[batch.id])).rows;
     const cards=[],deletedCards=[];
     for(const {raw_fields,draft,saved_site,saved_trips,logbook_deleted_at,...card} of rows){
      const fields=decodeScanJson(raw_fields)||{};
@@ -524,7 +532,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  const scanEntryTripTotals=async(client,batchIds)=>{
   const totals=new Map(batchIds.map(id=>[id,0]));
   if(!batchIds.length)return totals;
-  const {rows}=await client.query(`SELECT c.batch_id,c.review_note,CASE WHEN c.raw_fields ? '__caliberUtf8JsonV1' THEN c.raw_fields ELSE jsonb_build_object('manualDeletion',c.raw_fields->'manualDeletion') END AS raw_fields,CASE WHEN c.draft ? '__caliberUtf8JsonV1' THEN c.draft ELSE jsonb_build_object('trips',c.draft->'trips') END AS draft,l.data->'trips' AS saved_trips FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c')} AND c.batch_id=ANY($1::uuid[]) AND c.duplicate_of IS NULL AND c.review_note NOT IN('${REMOVED_FROM_BATCH_NOTE}','${EXACT_DUPLICATE_NOTE}')`,[batchIds]);
+  const {rows}=await activeBookReader(client).query(`SELECT c.batch_id,c.review_note,CASE WHEN c.raw_fields ? '__caliberUtf8JsonV1' THEN c.raw_fields ELSE jsonb_build_object('manualDeletion',c.raw_fields->'manualDeletion') END AS raw_fields,CASE WHEN c.draft ? '__caliberUtf8JsonV1' THEN c.draft ELSE jsonb_build_object('trips',c.draft->'trips') END AS draft,l.data->'trips' AS saved_trips FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c')} AND c.batch_id=ANY($1::uuid[]) AND c.duplicate_of IS NULL AND c.review_note NOT IN('${REMOVED_FROM_BATCH_NOTE}','${EXACT_DUPLICATE_NOTE}')`,[batchIds]);
   for(const row of rows){
    const fields=decodeScanJson(row.raw_fields)||{};
    if(fields.manualDeletion||row.review_note.startsWith('Card deleted manually by user'))continue;
@@ -556,7 +564,11 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   let revision=null;try{revision=(await client.query("SELECT revision FROM data_revisions WHERE revision_key='master-data'")).rows[0]?.revision??null;}catch{revision=null;}
   if(revision===null)return null;
   // The half hour keeps a result from outliving the change of day (Asia/Kolkata is UTC+05:30).
-  return memoKey(String(revision),await loadEquipmentAliases(client),Math.floor(Date.now()/1800000));
+  // A saved card corrected from its paper (server/routes/vlb-card-correction.mjs) raises this revision: the checks of a
+  // card it blocked (an overlap, a reading that did not continue) are worked out again on the next read.
+  let corrections=0;try{corrections=(await client.query("SELECT revision FROM data_revisions WHERE revision_key='saved-card-corrections'")).rows[0]?.revision??0;}catch{corrections=0;}
+  let visibility;try{visibility=(await client.query("SELECT md5(COALESCE(string_agg(id::text||':'||COALESCE(deleted_at::text,'')||':'||COALESCE(archived_at::text,'')||':'||COALESCE(purged_at::text,''),'|' ORDER BY id),'')) AS signature FROM mis_vlb_batches WHERE deleted_at IS NOT NULL OR archived_at IS NOT NULL OR purged_at IS NOT NULL")).rows[0]?.signature;}catch{return null;}
+  return memoKey(String(revision),String(corrections),visibility,await loadEquipmentAliases(client),Math.floor(Date.now()/1800000));
  };
  app.get('/api/scan-batches/:id',...protect,wrap(async(req,res)=>{
   if(req.query.progress==='1')return sendScanProgress(req,res);
@@ -583,12 +595,12 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
    lap('duplicate-mark');
    const requested=await requestScanBatch(db,batch.id);if(requested.rowCount!==0)void pump();
    lap('reading-request');
-   const rows=(await db.query(`SELECT c.id,c.batch_id,c.ordinal,c.filename,c.image_hash,c.ocr_text,c.confidence,c.raw_fields,c.draft,c.status,c.revision,c.checked_by,c.checked_at,c.logbook_id,c.error,c.created_at,c.page_count,c.expected_pages,c.review_note,l.book_no,l.data AS saved_data,l.revision AS saved_revision,l.deleted_at AS logbook_deleted_at FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c')} AND c.batch_id=$1 AND c.duplicate_of IS NULL AND c.review_note NOT IN('${REMOVED_FROM_BATCH_NOTE}','${EXACT_DUPLICATE_NOTE}') AND ($2::text[] IS NULL OR c.id::text=ANY($2::text[])) ORDER BY ordinal`,[batch.id,only])).rows;
+   const rows=(await activeBookReader(db).query(`SELECT c.id,c.batch_id,c.ordinal,c.filename,c.image_hash,c.ocr_text,c.confidence,c.raw_fields,c.draft,c.status,c.revision,c.checked_by,c.checked_at,c.logbook_id,c.error,c.created_at,c.page_count,c.expected_pages,c.review_note,l.book_no,l.data AS saved_data,l.revision AS saved_revision,l.deleted_at AS logbook_deleted_at FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c')} AND c.batch_id=$1 AND c.duplicate_of IS NULL AND c.review_note NOT IN('${REMOVED_FROM_BATCH_NOTE}','${EXACT_DUPLICATE_NOTE}') AND ($2::text[] IS NULL OR c.id::text=ANY($2::text[])) ORDER BY ordinal`,[batch.id,only])).rows;
    lap('card-rows');
    const duplicates=await listDuplicateCards(db,batch.id);
    lap('duplicate-list');
-   const cards=[],deletedCards=[],validationClient=scanValidationClient(db);
    for(const row of rows)decodeScanRow(row);
+   const cards=[],deletedCards=[],validationClient=scanValidationClient(db,{assetIds:rows.map(row=>row.draft?.assetId)});
    const removed=row=>row.raw_fields?.manualDeletion||row.review_note.startsWith('Card deleted manually by user');
    const checked=row=>['review','approved','error'].includes(row.status);
    const fillable=row=>batch.kind==='vehicle'&&row.status==='review'&&!row.checked_at;
@@ -604,7 +616,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
    // checkMasters: the equipment lists every card's check uses, read once per entry read on first use.
    // Without them each card's check read the whole Equipment master and transfers twice.
    let matchingMasters,meterRows,checkMasters;
-   const previousShiftRecords=previousShiftRecordReader((sql,args)=>validationClient.query(sql,args),toFill.map(row=>row.draft?.assetId));
+   const previousShiftRecords=previousShiftRecordReader((sql,args)=>activeBookReader(validationClient).query(sql,args),toFill.map(row=>row.draft?.assetId));
    // Earlier meter readings of every vehicle in the entry come from one query, read on first use.
    const readMeterRows=async({assetId,date})=>{
     if(date===context?.bookDate){meterRows??=await preloadVlbOpeningMeterRows(db,toFill.map(row=>row.draft?.assetId).filter(Boolean),date,meterSites);const loaded=meterRows.get(String(assetId));if(loaded)return loaded;}
@@ -621,7 +633,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
       return matchScanDraft(applyScanContext(batch.expected_context,row.draft),row.raw_fields,batch.kind,matchingMasters);
      });
      const linked={...row.draft};for(const key of ['assetId','employeeId'])if(matched[key]&&!linked[key])linked[key]=matched[key];
-     let draft=await fillScanTripEstimates({query:(sql,args)=>ask.records({sql,args})},linked,row.raw_fields);
+     let draft=await fillScanTripEstimates(null,linked,row.raw_fields,{readRecords:(sql,args)=>ask.records({sql,args})});
      const summary=combineMachineSummary(draft.scanMachineSummary);
      if(summary.length<(draft.scanMachineSummary||[]).length)draft={...draft,scanMachineSummary:summary};
      if(fillMeters&&(draft.assetId||draft.openingMeterCarryover))draft=await fillVlbScanOpeningMeters(db,draft,{sites:meterSites,extraction:row.raw_fields?.extractionDraft,context:applyScanContext(batch.expected_context,draft),readRows:(client,assetId,date)=>ask.meters({assetId:String(assetId),date})});
@@ -651,7 +663,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
     if(readPulseFleet&&checked(row)){if(!row.raw_fields?.fleetReview?.equipmentReadDenied&&row.raw_fields?.fleetReview?.error==='Your Pulse account is not authorised to sync all four masters.')delete row.raw_fields.fleetReview;const message=scanFleetBlockingMessage(row);if(message==='Pulse equipment site verification pending.'&&batch.kind==='vehicle')row.validationPending=row.status!=='error';else if(message)check.errors.push(message);if(scanFleetReviewNeedsRefresh(row,req.session.login||req.session.name))queueFleetCheck(row,req.session.login||req.session.name);}
     cards.push({...publicCard(row),validationPending:Boolean(row.validationPending),checks:row.validationPending?null:{errors:check.errors,warnings:check.warnings}});
    }
-   const gateCards=only?(await db.query(`SELECT c.status FROM mis_scan_cards c WHERE ${operationalScanSql('c')} AND c.batch_id=$1 AND c.duplicate_of IS NULL AND c.review_note NOT IN('${REMOVED_FROM_BATCH_NOTE}','${EXACT_DUPLICATE_NOTE}') AND NOT (c.raw_fields ? 'manualDeletion') AND c.review_note NOT LIKE 'Card deleted manually by user%'`,[batch.id])).rows:cards;
+   const gateCards=only?(await activeBookReader(db).query(`SELECT c.status FROM mis_scan_cards c WHERE ${operationalScanSql('c')} AND c.batch_id=$1 AND c.duplicate_of IS NULL AND c.review_note NOT IN('${REMOVED_FROM_BATCH_NOTE}','${EXACT_DUPLICATE_NOTE}') AND NOT (c.raw_fields ? 'manualDeletion') AND c.review_note NOT LIKE 'Card deleted manually by user%'`,[batch.id])).rows:cards;
    lap('card-other');
    const deletion=await openDeletion(db,batch,req);
    lap('open-deletion');
@@ -739,7 +751,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  const getCardImage=async(client,id)=>{
   if(!uuid(id))fail('Invalid scan card.');
   const tag='__caliberUtf8JsonV1',image=imageStorage?"CASE WHEN NULLIF(c.image_blob_key,'') IS NULL THEN c.image END":'c.image';
-  const row=(await client.query(`SELECT c.id,c.batch_id,c.image_hash,c.image_blob_key,c.created_at,${image} AS image,CASE WHEN c.raw_fields ? '${tag}' THEN c.raw_fields ELSE jsonb_strip_nulls(jsonb_build_object('manualDeletion',c.raw_fields->'manualDeletion','fleetRejection',c.raw_fields->'fleetRejection')) END AS raw_fields,CASE WHEN c.draft ? '${tag}' THEN c.draft ELSE jsonb_strip_nulls(jsonb_build_object('bookDate',c.draft->'bookDate')) END AS draft,to_jsonb(b)->'expected_context' AS batch_context,b.created_at AS batch_created_at FROM mis_scan_cards c LEFT JOIN mis_scan_batches b ON b.id=c.batch_id WHERE c.id=$1`,[id])).rows[0];
+  const row=(await activeBookReader(client).query(`SELECT c.id,c.batch_id,c.image_hash,c.image_blob_key,c.created_at,${image} AS image,CASE WHEN c.raw_fields ? '${tag}' THEN c.raw_fields ELSE jsonb_strip_nulls(jsonb_build_object('manualDeletion',c.raw_fields->'manualDeletion','fleetRejection',c.raw_fields->'fleetRejection')) END AS raw_fields,CASE WHEN c.draft ? '${tag}' THEN c.draft ELSE jsonb_strip_nulls(jsonb_build_object('bookDate',c.draft->'bookDate')) END AS draft,to_jsonb(b)->'expected_context' AS batch_context,b.created_at AS batch_created_at FROM mis_scan_cards c LEFT JOIN mis_scan_batches b ON b.id=c.batch_id WHERE c.id=$1`,[id])).rows[0];
   if(!row)fail('Card not found.',404);
   decodeScanRow(row);
   const context=row.batch_context;
@@ -771,7 +783,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
     if(!locked)fail('Card not found.',404);
     if(['queued','reading','posted'].includes(locked.status))fail('This card cannot be changed in its current state.',409);
     if(locked.revision!==card.revision)throw Object.assign(new Error('Card changed. Reload before saving.'),{status:409,latest:{id:card.id,revision:locked.revision,status:locked.status,draft:locked.draft}});
-    await c.query(sql,args);
+    await activeBookReader(c).query(sql,args);
     await c.query('COMMIT');
    }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e}finally{c.release()}
   };
@@ -795,11 +807,14 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   const check=await checkScanCard(validationClient,batch.kind,card,draft,{context:batch.expected_context??null,masters});
   if(action==='approve'){if(batch.kind==='vehicle'&&!batch.expected_context)fail('Choose the card date, site and shift in Scan setup before approving.',409);if(check.errors.length)fail(check.errors.join(' '));if(req.body.checked!==true)fail('Confirm that every field and trip row has been checked against the scan.');if(batch.kind==='vehicle'&&!scanTripsOptional(check.data?.door)&&!(draft.trips||[]).length&&req.body.noTripsConfirmed!==true)fail('Add trip rows or confirm that this card contains no trips.');}
   const meterCorrectionHistory=recordMeterCorrection(card.raw_fields?.meterCorrectionHistory,card.draft,draft,batch.kind,actor);const next=action==='approve'?'approved':'review';
-  await write('UPDATE mis_scan_cards SET draft=$1::jsonb,status=$2,revision=revision+1,checked_by=$3,checked_at=$4,error=\'\',raw_fields=(raw_fields||jsonb_build_object(\'meterCorrectionHistory\',$6::jsonb))-CASE WHEN $7::boolean THEN ARRAY[\'fleetBlock\'] ELSE ARRAY[]::text[] END WHERE id=$5',[JSON.stringify(encodeScanJson(draft)),next,action==='approve'?actor:null,action==='approve'?new Date():null,card.id,JSON.stringify(encodeScanJson(meterCorrectionHistory)),Boolean(action==='save'&&card.raw_fields?.fleetRestoration&&card.raw_fields?.fleetBlock)]);
-  res.json({status:next,revision:card.revision+1,...(batch.kind==='vehicle'&&!isLmvScan(batch)?{draft}:{}),checks:{errors:check.errors,warnings:check.warnings}});
+  // A card a person corrected is never saved to the log book by the automatic save: it waits for that
+  // person to press Save (asked 7 Dec 2026, after corrected KMR / HMR cards closed by themselves).
+  const correctionPending=action==='save'?{by:actor,at:new Date().toISOString()}:null;
+  await write('UPDATE mis_scan_cards SET draft=$1::jsonb,status=$2,revision=revision+1,checked_by=$3,checked_at=$4,error=\'\',raw_fields=((raw_fields||jsonb_build_object(\'meterCorrectionHistory\',$6::jsonb))||$8::jsonb)-CASE WHEN $7::boolean THEN ARRAY[\'fleetBlock\'] ELSE ARRAY[]::text[] END-CASE WHEN $9::boolean THEN ARRAY[\'correctionPending\'] ELSE ARRAY[]::text[] END WHERE id=$5',[JSON.stringify(encodeScanJson(draft)),next,action==='approve'?actor:null,action==='approve'?new Date():null,card.id,JSON.stringify(encodeScanJson(meterCorrectionHistory)),Boolean(action==='save'&&card.raw_fields?.fleetRestoration&&card.raw_fields?.fleetBlock),JSON.stringify(encodeScanJson(correctionPending?{correctionPending}:{})),!correctionPending]);
+  res.json({status:next,revision:card.revision+1,...(batch.kind==='vehicle'&&!isLmvScan(batch)?{draft}:{}),...(correctionPending?{correctionPending}:{}),checks:{errors:check.errors,warnings:check.warnings}});
   if(readPulseFleet&&action==='save')queueFleetCheck({...card,status:next,revision:card.revision+1,draft},actor);
  }));
- const archiveBatch=async batch=>{if(!archiveSavedBatch)return {status:'disabled',azureUploadEnabled:false};const legacy=(await pool.query(`SELECT c.*,l.book_no FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c')} AND c.batch_id=$1 AND NULLIF(c.image_blob_key,'') IS NULL ORDER BY c.ordinal`,[batch.id])).rows.map(decodeScanRow);if(!legacy.length)return {status:'saved',target:'hot-blob',azureUploadEnabled:true,folders:[]};return archiveSavedBatch(batch,legacy);};
+ const archiveBatch=async batch=>{if(!archiveSavedBatch)return {status:'disabled',azureUploadEnabled:false};const legacy=(await activeBookReader(pool).query(`SELECT c.*,l.book_no FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c')} AND c.batch_id=$1 AND NULLIF(c.image_blob_key,'') IS NULL ORDER BY c.ordinal`,[batch.id])).rows.map(decodeScanRow);if(!legacy.length)return {status:'saved',target:'hot-blob',azureUploadEnabled:true,folders:[]};return archiveSavedBatch(batch,legacy);};
  // A refused automatic save answers 409 to the browser; it is also written to the
  // server log so support can see why a card stayed unsaved without a screen recording.
  const archiveAfterSave=createSaveArchive(archiveBatch,{pending:{status:'pending',target:archiveTarget||'local',azureUploadEnabled:archiveTarget==='azure',message:'Log books saved. Folder archiving continues in the background.'}});
@@ -813,7 +828,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   try{
    await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock_shared(709224102)');await c.query('SELECT pg_advisory_xact_lock_shared(hashtext($1))',[initial.batch_id]);
    batch=await getBatch(c,initial.batch_id);const card=await getCard(c,initial.id,true,{image:false});
-   if(card.status==='posted'){record=(await c.query('SELECT id,book_no,data FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL',[card.logbook_id])).rows[0];if(!record)fail('The saved log book is unavailable. Reload this batch.',409);}
+   if(card.status==='posted'){record=(await activeBookReader(c).query('SELECT id,book_no,data FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL',[card.logbook_id])).rows[0];if(!record)fail('The saved log book is unavailable. Reload this batch.',409);}
    else{
     await requireContextReady(c,batch,{individualCard:true});
     if(card.revision!==req.body.revision)fail('Card changed. Reload before automatic saving.',409);
@@ -845,7 +860,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   if(!fleetBySite.has(site))fleetBySite.set(site,readPulseFleet(actor,site,options));
   return fleetBySite.get(site);
  };
- for(const selected of ids){const card=await getCard(pool,selected.id,false,{image:false});if(card.batch_id!==req.params.id)fail('Card belongs to another batch.',400);await requireFleet(card,card.draft,req.session.login||req.session.name,readBatchFleet);}const actor=req.session.login||req.session.name,prefetched=await prefetchBreakdownRows(readBreakdownRows,actor),masters=await readSaveEquipment();const c=await pool.connect();let batch;const results=[],newRecordIds=[];try{await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock_shared(709224102)');await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[req.params.id]);batch=await getBatch(c,req.params.id);await requireContextReady(c,batch);const all=(await c.query('SELECT id,status,checked_by FROM mis_scan_cards WHERE batch_id=$1 AND review_note<>\'Removed from batch: wrong date, site or shift\' ORDER BY ordinal FOR UPDATE',[batch.id])).rows;if(all.length!==ids.length||all.some(row=>!ids.some(v=>v.id===row.id)))fail('Save all requires every card in this batch. No cards were saved.',409);if(all.some(row=>!['approved','posted'].includes(row.status)||(row.status==='approved'&&!row.checked_by)))fail('Resolve all brown/red cards and approve every card before saving the batch.',409);for(const item of ids){const card=await getCard(c,item.id,true,{image:false});if(card.batch_id!==batch.id)fail('Card belongs to a different batch.');if(card.status==='posted'){const existing=(await c.query('SELECT id,book_no FROM mis_log_books WHERE id=$1',[card.logbook_id])).rows[0];results.push(existing);continue}if(card.status!=='approved'||card.revision!==item.revision||!card.checked_by)fail('An approved card has changed. Reload and check it again.',409);card.draft=await applyBatchContext(c,batch.expected_context,card.draft);requireLogBookSite(req.logBookScope,card.draft.location);const check=await checkScanCard(c,batch.kind,card,undefined,{enforceEmployeeSite:req.logBookScope.sites!==null,context:batch.expected_context,masters});if(check.errors.length)fail(`Card ${card.ordinal}: ${check.errors.join(' ')}`,409);const data={...check.data,...scanSheetField(batch,card.draft),meterCorrectionHistory:card.raw_fields?.meterCorrectionHistory||[],scanCardNumber:check.number||null,scanCardId:card.id,scanBatchId:batch.id,scanEntrySource:card.raw_fields?.entrySource||undefined,reviewedBy:card.checked_by,reviewedAt:card.checked_at};const hours={readHours:lockedReadHours(input=>readHours({...input,client:c}),prefetched),actor};await applyBreakdownHours(data,hours);const sheetTarget=scanBookKind(batch)==='vehicle'?await findVlbSheetTarget(c,data):null;const log=sheetTarget?await joinVlbCardSheet(c,sheetTarget,data,{actor:req.session.login||req.session.name,applyHours:joined=>applyBreakdownHours(joined,hours)}):await insertLogBook(c,scanBookKind(batch),data,card.id,req.session.login||req.session.name,{relock:false});await c.query("UPDATE mis_scan_cards SET status='posted',logbook_id=$1,revision=revision+1 WHERE id=$2",[log.id,card.id]);results.push({id:log.id,book_no:log.book_no});newRecordIds.push(log.id);}await lockSavedVlbBatches(c,req.session.login||req.session.name,newRecordIds);await c.query('COMMIT');}catch(e){await c.query('ROLLBACK');if(e.code==='23505')fail('Duplicate card detected. No cards in this save were posted.',409);throw e}finally{c.release()}
+ for(const selected of ids){const card=await getCard(pool,selected.id,false,{image:false});if(card.batch_id!==req.params.id)fail('Card belongs to another batch.',400);await requireFleet(card,card.draft,req.session.login||req.session.name,readBatchFleet);}const actor=req.session.login||req.session.name,prefetched=await prefetchBreakdownRows(readBreakdownRows,actor),masters=await readSaveEquipment();const c=await pool.connect();let batch;const results=[],newRecordIds=[];try{await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock_shared(709224102)');await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[req.params.id]);batch=await getBatch(c,req.params.id);await requireContextReady(c,batch);const all=(await c.query('SELECT id,status,checked_by FROM mis_scan_cards WHERE batch_id=$1 AND review_note<>\'Removed from batch: wrong date, site or shift\' ORDER BY ordinal FOR UPDATE',[batch.id])).rows;if(all.length!==ids.length||all.some(row=>!ids.some(v=>v.id===row.id)))fail('Save all requires every card in this batch. No cards were saved.',409);if(all.some(row=>!['approved','posted'].includes(row.status)||(row.status==='approved'&&!row.checked_by)))fail('Resolve all brown/red cards and approve every card before saving the batch.',409);for(const item of ids){const card=await getCard(c,item.id,true,{image:false});if(card.batch_id!==batch.id)fail('Card belongs to a different batch.');if(card.status==='posted'){const existing=(await activeBookReader(c).query('SELECT id,book_no FROM mis_log_books WHERE id=$1',[card.logbook_id])).rows[0];results.push(existing);continue}if(card.status!=='approved'||card.revision!==item.revision||!card.checked_by)fail('An approved card has changed. Reload and check it again.',409);card.draft=await applyBatchContext(c,batch.expected_context,card.draft);requireLogBookSite(req.logBookScope,card.draft.location);const check=await checkScanCard(c,batch.kind,card,undefined,{enforceEmployeeSite:req.logBookScope.sites!==null,context:batch.expected_context,masters});if(check.errors.length)fail(`Card ${card.ordinal}: ${check.errors.join(' ')}`,409);const data={...check.data,...scanSheetField(batch,card.draft),meterCorrectionHistory:card.raw_fields?.meterCorrectionHistory||[],scanCardNumber:check.number||null,scanCardId:card.id,scanBatchId:batch.id,scanEntrySource:card.raw_fields?.entrySource||undefined,reviewedBy:card.checked_by,reviewedAt:card.checked_at};const hours={readHours:lockedReadHours(input=>readHours({...input,client:c}),prefetched),actor};await applyBreakdownHours(data,hours);const sheetTarget=scanBookKind(batch)==='vehicle'?await findVlbSheetTarget(c,data):null;const log=sheetTarget?await joinVlbCardSheet(c,sheetTarget,data,{actor:req.session.login||req.session.name,applyHours:joined=>applyBreakdownHours(joined,hours)}):await insertLogBook(c,scanBookKind(batch),data,card.id,req.session.login||req.session.name,{relock:false});await c.query("UPDATE mis_scan_cards SET status='posted',logbook_id=$1,revision=revision+1 WHERE id=$2",[log.id,card.id]);results.push({id:log.id,book_no:log.book_no});newRecordIds.push(log.id);}await lockSavedVlbBatches(c,req.session.login||req.session.name,newRecordIds);await c.query('COMMIT');}catch(e){await c.query('ROLLBACK');if(e.code==='23505')fail('Duplicate card detected. No cards in this save were posted.',409);throw e}finally{c.release()}
  // Archiving reads through the pool. Return the transaction connection before checking the archive.
  let archive;try{archive=await archiveAfterSave(batch);}catch{archive={status:'pending',target:archiveTarget||'local',azureUploadEnabled:archiveTarget==='azure',message:'Log books were saved, but folder archiving needs a retry.'};}
  res.json({records:results,count:results.length,archive});}));

@@ -6,10 +6,10 @@
 // A card is listed when:
 //  - its machine (the door of a VLB or LMV, the equipment of an ELB) is of another category than its book;
 //  - on a VLB or LMV, a trip names a loading machine that is not an Equipment.
-import {bookCategoryIssue,masterCategory,assetBookKind,BOOK_LABELS} from './equipment-kind.mjs';
+import {bookCategoryIssue,masterCategory,assetBookKind,isLoadingMachine,BOOK_LABELS} from './equipment-kind.mjs';
 
 const text=value=>String(value??'').trim();
-const CATEGORY_LABELS={vehicle:'Vehicle',equipment:'Equipment',lmv:'LMV'};
+const CATEGORY_LABELS={vehicle:'Vehicle',equipment:'Equipment',lmv:'LMV',dlb:'DLB'};
 export const categoryOf=asset=>masterCategory(asset)||assetBookKind(asset);
 export const categoryLabel=asset=>{const category=masterCategory(asset);return category?CATEGORY_LABELS[category]:CATEGORY_LABELS[assetBookKind(asset)]+' (no category in the master)';};
 const doorOf=asset=>text(asset?.door||asset?.doorNo||asset?.equipmentDoorNo||asset?.registration||asset?.equipmentName||asset?.name);
@@ -28,7 +28,7 @@ export function machineCategoryIssues(card,assets){
   for(const trip of Array.isArray(card?.trips)?card.trips:[]){
    const id=text(trip?.equipmentId);if(!id||seen.has(id))continue;seen.add(id);
    const machine=assets.get(id);
-   if(!machine||categoryOf(machine)==='equipment')continue;
+   if(!machine||isLoadingMachine(machine))continue;
    const label=doorOf(machine)||text(trip.equipmentName);
    found.push({where:'trip',label,category:categoryLabel(machine),line:'Trip loading machine '+label+' is '+categoryLabel(machine)+' in the Equipment Master; a trip is loaded by an Equipment only. Correct the loading machine on the card, or its category in Pulse.'});
   }

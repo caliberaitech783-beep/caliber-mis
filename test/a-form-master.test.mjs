@@ -92,6 +92,7 @@ test('A Form Master is a page of the Masters menu and follows the Employee maste
 test('the A Form Excel is previewed, applied, listed with the Employee Master name, and one line is corrected and removed',async t=>{
  const [{PGlite},{default:express},{createServer}]=await Promise.all([import('@electric-sql/pglite'),import('express'),import('node:http')]);
  const {registerAFormMaster}=await import('../server/routes/a-form-master.mjs');
+ const {enforceContentDeletionPolicy}=await import('../server/rules/content-deletion-policy.mjs');
  const db=new PGlite();t.after(()=>db.close());
  await db.exec('CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT,record_data JSONB)');
  const employee=(number,name,site,designation,extra={})=>db.query("INSERT INTO master_records(master_name,record_data) VALUES('Employee master',$1)",[JSON.stringify({caliberId:'CMPL'+number,employeeId:'CMPL'+number,name,site,currentDesignationName:designation,...extra})]);
@@ -100,7 +101,8 @@ test('the A Form Excel is previewed, applied, listed with the Employee Master na
  await employee(91002,'GONE','Dhoptala OC (2nd)','VOLVO DRIVER',{hrListed:true,hrLeft:true,status:'Left'});await employee(91006,'UNLISTED','Dudhichua East OC','VOLVO DRIVER',{hrListed:false});
  const query=(sql,args)=>sql.includes('pg_advisory_xact_lock')?Promise.resolve({rows:[]}):db.query(sql,args);
  const pool={query,connect:async()=>({query,release(){}})};
- const app=express();app.use(express.json({limit:'5mb'}));
+ // Behind the deletion guard of the server, as in server.mjs: it stopped the remove of one line on live until 6 Dec 2026.
+ const app=express();app.use(express.json({limit:'5mb'}));app.use(enforceContentDeletionPolicy);
  const audits=[];
  app.use((req,res,next)=>{res.on('finish',()=>{if(req.audit)audits.push(req.audit.action);});next();});
  registerAFormMaster(app,{pool,requireSession:(q,s,n)=>{q.session={login:'tester'};n();},requireAdministrator:(q,s,n)=>n()});
@@ -125,6 +127,24 @@ test('the A Form Excel is previewed, applied, listed with the Employee Master na
  assert.deepEqual((await call('?only=check')).body.lines.map(l=>[l.employeeId,l.name,l.state]),[['CMLL91006','UNLISTED',"Not on HR's list"],['CMLL91004','ANIL','Employee Master holds Majri OC'],['CMLL91005','','Not in Employee Master']]);
  assert.deepEqual((await call('?only=left')).body.lines.map(l=>l.employeeId),['CMLL91002']);
 
+ // Fetch (owner, 6 Dec 2026): the CMLL id is read in Employee Master before a line is typed for it; an id nobody holds
+ // is said by Fetch and refused by the save. Fetch writes nothing and no audit line.
+ const person=async(employeeId,site)=>(await call('/person',{employeeId,site})).body;
+ const ram=await person('cmll 91001','Dhoptala OB 2nd');
+ assert.deepEqual([ram.person.employeeId,ram.person.found,ram.person.name,ram.person.designation,ram.person.status,ram.person.atSite],['CMLL91001',true,'RAM','VOLVO DRIVER','Working at this site',true]);
+ assert.deepEqual(ram.lines,[{site:'Dhoptala OC (2nd)',aFormNo:'467'}],'the A Form line the id already has');
+ assert.equal((await person('CMLL91004','Dhoptala OB 2nd')).person.status,'Employee Master holds Majri OC');
+ assert.equal((await person('CMLL91002','')).person.status,'HR marks LEFT');
+ assert.equal((await person('CMLL91006','')).person.status,"Not on HR's list");
+ assert.deepEqual([(await person('CMLL99999','Majri OC')).person.found,(await person('CMLL99999','Majri OC')).person.status],[false,'Not in Employee Master']);
+ assert.equal((await call('/person',{employeeId:'RAM',site:'Majri OC'})).status,400);
+ const refusedLine=await call('/line',{aFormNo:'77',employeeId:'CMLL99999',site:'Majri OC'});
+ assert.equal(refusedLine.status,400);assert.match(refusedLine.body.error,/CMLL99999 is not in Employee Master/);
+ assert.equal((await stored()).length,6,'nothing is written for an id nobody holds');
+ assert.deepEqual(audits,['Apply A Form Excel'],'Fetch and a refused line leave no audit line');
+ assert.equal(misRequestAllowed({permissions:{separateMisCredentials:true,misDesktopAccess:['Employee master'],misMobileAccess:[]}},{path:'/api/employee-master/a-form/person',method:'POST'}),true);
+ const page=fs.readFileSync(new URL('../src/a-form-master.jsx',import.meta.url),'utf8');
+ for(const words of ['onClick={fetchPerson}>Fetch</button>',"disabled={Boolean(busy)||!person?.found}","api('/person',{method:'POST'",'in Employee Master:</strong>'])assert.ok(page.includes(words),words);
  // The A Form no. of a line is corrected, a new line is typed, and a line is removed.
  assert.deepEqual((await call('/line',{aFormNo:'468',employeeId:'CMLL91001',site:'Dhoptala OB 2nd'})).body,{saved:true,changed:true});
  assert.deepEqual((await call('/line',{aFormNo:'12',employeeId:'CMLL91004',site:'Majri OC'})).body,{saved:true,changed:false});
@@ -133,6 +153,8 @@ test('the A Form Excel is previewed, applied, listed with the Employee Master na
  assert.deepEqual(majri.map(l=>[l.aFormNo,l.employeeId,l.name,l.state]),[['12','CMLL91004','ANIL','Linked']]);
  assert.equal((await call('/line/'+majri[0].id,null,'DELETE')).body.removed,true);
  assert.equal((await call('/line/'+majri[0].id,null,'DELETE')).status,404);
+ // Owner, 6 Dec 2026 ("Yes, open 1 to 6"): only the number of one line gets through the guard.
+ for(const path of ['/line','/line/all','/line/'+majri[0].id+'/now']){const stopped=await call(path,null,'DELETE');assert.equal(stopped.status,403,path);assert.equal(stopped.body.code,'DELETION_APPROVAL_REQUIRED',path);}
  assert.equal((await stored()).find(r=>r.employeeId==='CMLL91001').aFormNo,'468');
  assert.deepEqual(audits,['Apply A Form Excel','Change A Form line','Add A Form line','Remove A Form line']);
 

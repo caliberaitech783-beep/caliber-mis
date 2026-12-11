@@ -12,6 +12,9 @@ import {linkVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {hrDaySignatures,hrDutyTimes,dutyToken,timesWindow} from '../../shared/hr-attendance-change.mjs';
 import {cutHrAnswerToSite,HR_FEED_SUPPORTS} from '../../shared/hr-site-cut.mjs';
+import {cutAnswerToSheet} from '../../shared/site-sheet-cut.mjs';
+import {tracedIdentity,peopleDigests} from './attendance-week-people.mjs';
+import {sheetWeekMark} from './site-sheet-week.mjs';
 // duty-times: HR Pulse may ask for corrected duty times with an OTP (mark times / card-times), 28 Nov 2026.
 const FEED_SUPPORTS=[...HR_FEED_SUPPORTS,'duty-times'];
 
@@ -29,14 +32,20 @@ const pick=(row,fields)=>Object.fromEntries(fields.map(k=>[k,row[k]]));
 // {card id: batches}; the HR feed has none), the masters (or mastersJson), the week's zero-trip entries and the batches.
 // scope: the caller's site access ({sites}), so a card of another site is left out as before.
 // punched: who punched the biometric machine in the week (server/services/attendance-punches.mjs).
-export function buildAttendanceWeek({cards,cardsJson=[],links,linksJson,masters,mastersJson,attendance=[],batches=[],filters,hr=false,scope,punched=[],hrChanges=[],build=buildManpowerReport}){
+// now: the time of the read that keyed the week or day (none: the time it is built), as in buildManpowerWeek.
+// trace: an object to fill with the people the week asks the Employee master for (attendance-week-people.mjs); none: the
+// build reads the masters as before.
+// sheet (6 Dec 2026): {site, numbers} of a Site Sheet vs Trip Card check; the week is built for that check's own site
+// (server/rules/site-sheet-week.mjs) and holds only its lines. Never with the HR feed.
+export function buildAttendanceWeek({cards,cardsJson=[],links,linksJson,masters,mastersJson,attendance=[],batches=[],filters,hr=false,scope,punched=[],hrChanges=[],build=buildManpowerReport,now,trace=null,sheet=null}){
  // hrChanges: the live "absent" changes HR Pulse made with an OTP (shared/hr-attendance-change.mjs).
  const rows=(cards??cardsJson.flatMap(text=>JSON.parse(text))).filter(r=>siteAllowed(scope,r.site));
  const of=links??(linksJson?JSON.parse(linksJson):null);
  const withBatches=hr||!of?rows:rows.map(r=>Object.hasOwn(of,String(r.id))?{...r,batches:of[String(r.id)]}:r);
  masters??=JSON.parse(mastersJson);
  const vehicles=linkVlbTripHandovers(withBatches.filter(r=>r.book_type==='vehicle'));
- return build({records:[...vehicles,...withBatches.filter(r=>r.book_type!=='vehicle')],attendance,...masters,batches,filters,parts:hr?'hr-attendance':'attendance',lockedOnly:true,punched,hrChanges});
+ const records=[...vehicles,...withBatches.filter(r=>r.book_type!=='vehicle')];
+ return build({records,attendance,...masters,batches,filters,parts:hr?'hr-attendance':'attendance',lockedOnly:true,punched,hrChanges,now,...(trace?{identity:tracedIdentity(trace,records,attendance)}:{}),...(sheet&&!hr?{sheet}:{})});
 }
 
 // The answer of the register (hr=false) or of the HR feed (hr=true) from the joined weeks.
@@ -55,8 +64,13 @@ export function buildAttendanceWeek({cards,cardsJson=[],links,linksJson,masters,
 // otPay (MIS-HR OT Report, Payroll tab, 28 Nov 2026): the register answer also carries each duty's Shift Master times
 // (sched), HR's corrected duty times (hrTimes) and the locked days from the day before the dates, so an OT shift gets its
 // hours and an overnight Shift C → Shift A at the first date is judged only once both days are locked.
-export function attendanceAnswer({parts,filters,hr=false,scope,locked,only='',site='',hrTimes=[],otPay=false,generatedAt=new Date().toISOString()}){
+// sheet (Site Sheet vs Trip Card, 6 Dec 2026): {site, numbers}; the register answer is cut to what that check reads
+// (shared/site-sheet-cut.mjs): one site and the sheet's people, not every site of the login.
+export function attendanceAnswer({parts,filters,hr=false,scope,locked,only='',site='',hrTimes=[],otPay=false,sheet=null,generatedAt=new Date().toISOString()}){
  const lockedSet=locked instanceof Set?locked:new Set(locked||[]);
+ // A week built for one sheet's site holds that check's lines only: it answers that sheet's check and nothing else.
+ const forSheet=parts.filter(part=>part?.report?.sheetWeek);
+ if(forSheet.length&&(hr||otPay||!sheet||forSheet.some(part=>part.report.sheetWeek.mark!==sheetWeekMark(sheet))))throw new Error('A week built for one attendance sheet was given to another read.');
  const report=joinAttendanceReports(parts,filters);
  const times=hrDutyTimes(hrTimes),timesOf=row=>times.size&&row.employeeKey&&row.shift?times.get(dutyToken(row)):undefined;
  const timesLine=(row,t)=>({id:String(t.id),start:t.start,end:t.end,window:timesWindow(row.date,t.start,t.end),by:String(t.by||''),reason:String(t.reason||''),at:String(t.at||'')});
@@ -89,12 +103,13 @@ export function attendanceAnswer({parts,filters,hr=false,scope,locked,only='',si
  // register's double-duty days tell a Day / Night card over a Shift A / B / C card (same work) from a separate duty by them
  // (shared/duty-overlap.mjs). Before, only the OT pay read had them, so both always took the no-times fallback.
  const dutyLine=otPay?d=>{const line=pick(d,[...DUTY_FIELDS,...CARD_FIELDS,'sched']),t=timesOf(d);return t?{...line,hrTimes:timesLine(d,t)}:line;}:d=>pick(d,[...DUTY_FIELDS,...CARD_FIELDS,'sched']);
- return {filters:report.filters,lockedDays,otDuties:report.otDuties.map(dutyLine),
+ const answer={filters:report.filters,lockedDays,otDuties:report.otDuties.map(dutyLine),
   // Only presence the duty lines do not already hold: a zero-trip entry without a card, or the second operator of a card.
   attendanceEquipment:report.attendanceEquipment.filter(r=>r.actual&&r.employeeKey&&r.shift&&!held.has(dutyKey(r))).map(r=>pick(r,[...PRESENCE_FIELDS,...CARD_FIELDS])),
   attendanceShifts:report.attendanceShifts.filter(s=>siteAllowed(scope,s.siteKey)),
   otSites:report.otSites.filter(s=>siteAllowed(scope,s.site)),attendanceSites:report.attendanceSites.filter(s=>siteAllowed(scope,s.site)),
   exceptions:report.exceptions,hrChanges:report.hrChanges,notes:report.notes,generatedAt};
+ return sheet?cutAnswerToSheet(answer,sheet):answer;
 }
 
 // A week keeps only what the join and both answers read (24 Nov 2026: 22.7 MB a week of every site before, kept in the
@@ -102,13 +117,23 @@ export function attendanceAnswer({parts,filters,hr=false,scope,locked,only='',si
 const WEEK_DUTY_FIELDS=[...new Set([...DUTY_FIELDS,...CARD_FIELDS,'logBooks','start','end','km','scanned','sched'])];
 const WEEK_PRESENCE_FIELDS=[...new Set([...PRESENCE_FIELDS,...CARD_FIELDS,'status','reason','remarks','logBooks','actual'])];
 export function trimAttendanceWeek(report){
- return {filters:report.filters,otDuties:report.otDuties.map(row=>pick(row,WEEK_DUTY_FIELDS)),attendanceEquipment:report.attendanceEquipment.map(row=>pick(row,WEEK_PRESENCE_FIELDS)),
+ return {filters:report.filters,...(report.sheetWeek?{sheetWeek:report.sheetWeek}:{}),otDuties:report.otDuties.map(row=>pick(row,WEEK_DUTY_FIELDS)),attendanceEquipment:report.attendanceEquipment.map(row=>pick(row,WEEK_PRESENCE_FIELDS)),
   attendanceShifts:report.attendanceShifts,exceptions:report.exceptions,hrChanges:report.hrChanges||[],ot:report.ot,otSites:report.otSites,attendanceSites:report.attendanceSites,notes:report.notes};
 }
 
 // The two worker builds (report-builds.mjs). Each hands back JSON text: a week the main thread only holds until the join
 // (or keeps in the answer cache), and the answer it only sends.
-export const attendanceWeekJson=input=>JSON.stringify(trimAttendanceWeek(buildAttendanceWeek(input)));
+// people (6 Dec 2026): the week is to be kept by the people it names. The build then hands back {json, people}: people is
+// {questions (JSON text of the week's list), digest (the mark of their answers)}, or null when the build asked for somebody
+// outside its list. Without it the text alone, as before.
+export const attendanceWeekJson=({people=false,...input})=>{
+ if(!people)return JSON.stringify(trimAttendanceWeek(buildAttendanceWeek(input)));
+ const trace={},json=JSON.stringify(trimAttendanceWeek(buildAttendanceWeek({...input,trace})));
+ return {json,people:trace.questions&&!trace.outside?{questions:JSON.stringify(trace.questions),digest:trace.digest}:null};
+};
+// The marks of kept weeks' people against the masters as they are now: lists holds each week's questions as kept (JSON
+// text, or packed when it came from the database). One mark per list, in the same order.
+export const attendancePeopleMarks=({masters,mastersJson,lists=[]})=>peopleDigests((masters??JSON.parse(mastersJson)).employees,lists.map(list=>JSON.parse(unpackJson(list))));
 // Built days (owner, 28 Nov 2026: "Yes, build it", for sharing built work between neighbouring days of the HR feed).
 //
 // HR Pulse's roster asks for one day at a time, each with the day before and after (it needs them for its own OT rule),

@@ -21,7 +21,6 @@ import {canonicalSiteName} from '../shared/site-location.mjs';
 import {registerErpEmployees} from '../server/routes/erp-employee-source.mjs';
 import {registerEmployeeSiteMoves,siteMoveMessage,applyEmployeeSiteMove} from '../server/routes/employee-site-move.mjs';
 import {registerEmployeeMaster,importEmployees,keepEmployeeSite} from '../server/routes/employee-master.mjs';
-import {planErpEmployees} from '../server/services/erp-employee-sync.mjs';
 import {readHrMasterSheet,planHrMaster} from '../shared/hr-employee-master.mjs';
 import {automationForEventKey} from '../server/services/automation-switches.mjs';
 import {AUTOMATIONS} from '../server/rules/automation-catalogue.mjs';
@@ -241,11 +240,8 @@ test('the hard lock: nothing but an approved move changes a worker\'s site',asyn
   await importEmployees(f.pool,[{caliberId:'CMPL1610',name:'MOVING MAN SR',locationName:'MAJRI OB',currentLocation:MAJRI}]);
   await untouched('Employee Master Report import');
 
-  // 4. The hourly ERP copy.
+  // 4. (The hourly ERP copy is gone: employees come only from HR Pulse, owner 4 Dec 2026.)
   const rows=(await f.db.query("SELECT id,master_name,record_data FROM master_records WHERE master_name='Employee master'")).rows;
-  const erp=planErpEmployees(rows,rows.map(row=>({caliberId:row.record_data.caliberId,employeeCode:'E'+row.id,name:row.record_data.name,locationName:'MAJRI OB',currentDesignationName:'TIPPER DRIVER'})));
-  const copied=erp.updates.find(update=>String(update.id)==='1').data;
-  assert.deepEqual([copied.site,copied.currentLocation,copied.siteMoves.length,copied.siteLockedAt],[SASTI,SASTI,1,locked.siteLockedAt],'the ERP copy');
 
   // 5. HR's master Excel, even with "Also take HR's site" ticked.
   const HEAD=['Serial No','EMPLOYEE ID','NAME','REGION','SITE / OFFICE','DEPARTMENT','DESIGNATION','CATEGORY','REPORTING TO','CONTACT','EMAIL','STATUS'];
@@ -340,11 +336,11 @@ test('the Fetch box: Correct the number first, then Fetch from Pulse-II with OTP
  await box.buttons(tree)[0].props.onClick({});
  assert.deepEqual([box.calls[0].url,box.calls[0].body.bookDate,box.calls[0].body.location],['/api/log-books/employee-lookup?scan=1','2026-11-20',SASTI]);
  tree=box.render();
- assert.deepEqual(box.buttons(tree).map(box.label),['Fetch driver','Correct the number','Fetch from Pulse-II with OTP'],'the correction comes first');
- assert.ok(box.notes(tree).includes('Fetch moves MOVING MAN from Majri OC to Sasti OC from 20-11-2026, for salary and every record. The Project Manager of Majri OC gets the OTP.'));
+ assert.deepEqual(box.buttons(tree).map(box.label),['Fetch driver','Correct the number','Working here on this date only (OTP)','Transferred here permanently (OTP)'],'the correction comes first, then the two choices (owner, 9 Dec 2026)');
+ assert.ok(box.notes(tree).some(note=>note.includes('moves MOVING MAN from Majri OC to Sasti OC from 20-11-2026, for salary and every record;')&&note.includes('MOVING MAN stays with Majri OC')&&note.includes('the Project Manager of Majri OC and Mr. Nitish Tiwari (MIS head) both get it, and either can give it.')&&note.includes('for salary and every record; the Project Manager of Majri OC gets the OTP.')),box.notes(tree).join(' | '));
  assert.equal(box.calls.length,1,'the OTP is not asked for until Fetch from Pulse-II is pressed');
 
- await box.buttons(tree)[2].props.onClick({});
+ await box.buttons(tree)[3].props.onClick({});
  assert.deepEqual([box.calls[1].url,box.calls[1].body],['/api/log-books/employee-site-move',{caliberId:'CMPL1610',location:SASTI,bookDate:'2026-11-20',card:{door:'V942',cardId:'c1'}}]);
  tree=box.render();
  assert.ok(box.notes(tree).includes('OTP sent to majri.pm for Majri OC. Enter it to move MOVING MAN to Sasti OC from 20-11-2026.'));
@@ -365,6 +361,30 @@ test('the Fetch box: Correct the number first, then Fetch from Pulse-II with OTP
  assert.deepEqual([box.resolved[0].name,box.resolved[0].moved.to],['MOVING MAN',SASTI],'the worker goes on the card');
  tree=box.render();
  assert.deepEqual(box.buttons(tree).map(box.label),['Fetch driver']);
+});
+
+test('the Fetch box: Working here on this date only asks for the one-date OTP and says the site stays (owner, 9 Dec 2026)',async()=>{
+ const siteMove={employeeId:'CMPL1610',name:'MOVING MAN',designation:'TIPPER DRIVER',from:MAJRI,to:SASTI,fromDate:'2026-11-20'};
+ const answers=(url,body)=>url.startsWith('/api/log-books/employee-lookup')?{status:403,body:{error:'Not at Sasti OC.',siteMove}}
+  :url==='/api/log-books/employee-day-work'?{status:201,body:{otp:{id:'otp-2',sentTo:['majri.pm'],channels:['telegram']},move:siteMove,mode:'day'}}
+  :{status:200,body:{id:'1',name:'MOVING MAN',caliberId:'CMPL1610',moved:null,dayWork:{from:MAJRI,to:SASTI,date:'2026-11-20'}}};
+ const box=await lookupBox({answers,suggestedId:'1610',bookDate:'2026-11-20',card:{door:'V942',cardId:'c1'}});
+ let tree=box.render();
+ await box.buttons(tree)[0].props.onClick({});
+ tree=box.render();
+ await box.buttons(tree).find(button=>box.label(button)==='Working here on this date only (OTP)').props.onClick({});
+ assert.deepEqual([box.calls[1].url,box.calls[1].body],['/api/log-books/employee-day-work',{caliberId:'CMPL1610',location:SASTI,bookDate:'2026-11-20',card:{door:'V942',cardId:'c1'}}]);
+ tree=box.render();
+ assert.ok(box.notes(tree).includes('OTP sent to majri.pm for Majri OC. Enter it to put MOVING MAN on this card at Sasti OC for 20-11-2026 only. The site stays Majri OC.'),box.notes(tree).join(' | '));
+ // Send again keeps the choice made.
+ await box.buttons(tree).find(button=>box.label(button)==='Send the OTP again').props.onClick({});
+ assert.equal(box.calls[2].url,'/api/log-books/employee-day-work');
+ tree=box.render();
+ box.inputs(tree)[1].props.onChange({target:{value:'654321'}});
+ tree=box.render();
+ await box.buttons(tree).find(button=>box.label(button)==='Confirm this date only').props.onClick({});
+ assert.equal(box.calls.at(-1).url,'/api/log-books/employee-day-work/otp-2/verify');
+ assert.deepEqual([box.resolved[0].name,box.resolved[0].moved,box.resolved[0].dayWork.to],['MOVING MAN',null,SASTI],'the worker goes on the card, not moved');
 });
 
 test('the screens pass the card date, and the driver list carries the moves',()=>{

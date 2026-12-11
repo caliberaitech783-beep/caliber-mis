@@ -5,7 +5,7 @@ import {PGlite} from '@electric-sql/pglite';
 
 test('scanner can find a selected batch entry behind newer dates and a full same-date page',async()=>{
  const route=readFileSync(new URL('../server/routes/bulk-card-scanning.mjs',import.meta.url),'utf8');
- const sql=route.match(/Invalid batch history date[^\n]+pool\.query\(`([^`]+)`/)[1]
+ const sql=route.match(/Invalid batch history date[^\n]+(?:pool|activeBookReader\(pool\))\.query\(`([^`]+)`/)[1]
   .replace("${operationalScanSql('c')}",'TRUE');
  const ui=readFileSync(new URL('../src/bulk-card-scanning.jsx',import.meta.url),'utf8');
  const load=new Function('api','vlbBatch','lmv','kind','sameVlbEntryContext','scanEntryHeading','setBatches',

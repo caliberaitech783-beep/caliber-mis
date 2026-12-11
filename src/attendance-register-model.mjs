@@ -11,11 +11,20 @@
 //  ?              the site's day is not locked yet: a batch of that day is still open (or reopened), not created, or the
 //                 shift has not ended. Nothing saved that day is counted until every shift of it is locked.
 //  (blank)        a date after today
-// The register has no weekly-off, holiday or leave list yet, so such a day shows as A once the day is locked.
+// Public holidays (owner, 3 Dec 2026: Salary Processing paid CMPL21365 23 days, 22 duties and the PH of 8 Nov, while the
+// register showed 22; he chose "23 is right"): the holidays of the Final Attendance Roster (server/routes/register-holidays.mjs)
+// and its rule (creditHolidays in shared/final-roster.mjs) mark a locked holiday with no duty here
+//  PH             not worked and not paid: absent on the nearest day before and after that is not a holiday (Rule 3)
+//  PH-P           not worked, paid: present on the day before or the day after (Rule 2)
+// A holiday worked stays P1 / P2 / P3 (Rule 1, PH worked). "PH paid" counts PH-P, and "Days + PH" = days present + PH paid,
+// the days Salary Processing pays a driver / operator for them. A day before or after outside the dates shown is not read.
+// The register has no weekly-off or leave list yet, so such a day shows as A once the day is locked.
 // Double-duty days (owner, 2 Dec 2026, Majri OC CMLL1721: "showing 9, but it is 7"): a day with two or more separate duties.
 // A 12-hour Day / Night card over a Shift A / B / C card of the date is the same work (shared/duty-overlap.mjs), so PD+1 and
 // PN+3 are not double; PD+1+2 (A and B) still is. The day's code keeps every card as saved.
 import {separateDuties} from '../shared/duty-overlap.mjs';
+import {holidayOn,creditHolidays,lineNumber} from '../shared/final-roster.mjs';
+import {joiningOf,latestJoinings,earlierJoined} from '../shared/joining-date.mjs';
 
 export const REGISTER_VIEWS=['attendance-batch','attendance-month'];
 const DIGITS={S1:'1',S2:'2',S3:'3'};
@@ -43,11 +52,15 @@ const batchState=state=>state==='closed'?'locked':/_open$/.test(String(state))?'
 // is not a duty line (a zero-trip entry without a card, or the second operator of a split card) also counts as present.
 // `shifts`: the server's batch list per site, date and shift. `today` (YYYY-MM-DD, IST) blanks later dates.
 // `lockedDays`: the server's locked site-days ("siteKey|date"); when given, it alone decides whether a day is locked.
-export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[],from,to,today,lockedDays=null}){
+// joinings: the joining dates HR Pulse sends ([{number,date}]); with none, 1 Nov 2026 is assumed (shared/joining-date.mjs:
+// joining date only from HR Pulse). A holiday before the first working day stays PH, not paid (owner, 4 Dec 2026), as in
+// the Final Attendance Roster.
+export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[],from,to,today,lockedDays=null,holidays=[],joinings=[]}){
+ const joinedOf=latestJoinings(joinings,lineNumber),earlierOf=earlierJoined(joinings,lineNumber);
  const lines=duties.map(d=>({...d,source:'card'})),held=new Set(lines.map(dutyKey));
  for(const p of presence){
   if(!p.actual||!p.employeeKey||!p.shift)continue;const k=dutyKey(p);if(held.has(k))continue;held.add(k);
-  lines.push({id:'presence:'+k,date:p.date,shift:p.shift,site:p.site,siteKey:p.siteKey,employeeKey:p.employeeKey,employeeId:p.employeeId,caliberCode:p.caliberCode,employeeName:p.employeeName,category:'',equipment:p.equipment,doors:p.doors,makeModel:p.makeModel,logBook:p.flag==='training'?'VTC Training':p.flag==='od'?'OD':'Zero-trip entry',flag:p.flag==='zero'||p.flag==='training'||p.flag==='od'?p.flag:'normal',flagLabel:p.flagLabel||'',hours:null,trips:p.trips??0,km:null,books:'',source:'presence'});
+  lines.push({id:'presence:'+k,date:p.date,shift:p.shift,site:p.site,siteKey:p.siteKey,employeeKey:p.employeeKey,employeeId:p.employeeId,caliberCode:p.caliberCode,employeeName:p.employeeName,category:'',equipment:p.equipment,doors:p.doors,makeModel:p.makeModel,logBook:p.flag==='training'?'VTC Training':p.flag==='od'?'OD':'Zero-trip entry',flag:p.flag==='zero'||p.flag==='training'||p.flag==='od'?p.flag:'normal',flagLabel:p.flagLabel||'',hours:null,trips:p.trips??0,km:null,remarks:p.remarks||'',books:'',source:'presence'});
  }
  const days=registerDays(from,to);
  const siteList=[...new Map([...sites.map(s=>[s.siteKey,s.site]),...lines.map(l=>[l.siteKey,l.site])]).entries()].map(([siteKey,site])=>({siteKey,site})).sort((a,b)=>byText(a.site,b.site));
@@ -75,17 +88,35 @@ export function buildAttendanceRegister({duties=[],presence=[],shifts=[],sites=[
   if(away.length)return {date,code:'TR',kind:'away',flag:'',lines:away,where:[...new Set(away.map(l=>l.site))].join(', ')};
   return {date,code:'A',kind:'absent',flag:'',lines:[]};
  };
+ // A person's cells at a site with the Final Attendance Roster's holiday rule: a locked holiday with no duty anywhere is PH,
+ // then PH-P when the nearest day before or after that is not a holiday is a duty here (creditHolidays).
+ const holidayCells=(cells,site,person)=>{
+  if(!holidays.length)return cells;
+  const marked=cells.map(c=>{
+   const holiday=(c.kind==='absent'||c.kind==='present')&&holidayOn(holidays,site,c.date);
+   if(!holiday)return c;
+   return c.kind==='absent'?{...c,code:'PH',kind:'holiday',holiday:holiday.name}:{...c,holidayWorked:holiday.name};
+  });
+  const marks=Object.fromEntries(marked.map(c=>[c.date,{mark:c.kind==='holiday'?'PH':c.kind==='present'?'P':c.code}]));
+  const number=lineNumber(person),joining=joiningOf({hr:joinedOf.get(number),earlier:earlierOf.has(number)});
+  const credited=creditHolidays(marks,days,null,joining.date,joining.label);
+  // A holiday not paid shows A, as on the Final Attendance Roster (owner, 6 Dec 2026: "don't show PH if not paid, show A",
+  // then "make it same for every where"): creditHolidays decided it is not paid (unpaidHoliday). One whose days around it
+  // are still open stays PH.
+  return marked.map(c=>c.kind!=='holiday'?c:credited[c.date]?.mark==='PH-P'?{...c,code:'PH-P',kind:'holiday-paid',paidBy:String(credited[c.date].note||'').split(' · paid: ').pop()}
+   :credited[c.date]?.unpaidHoliday?{...c,code:'A',kind:'absent',unpaidHoliday:true}:c);
+ };
  const shiftCodes=[...new Set(['S1','S2','S3',...lines.map(l=>l.shift)])].sort(byText);
  const register=siteKey=>{
-  const here=lines.filter(l=>l.siteKey===siteKey);
+  const here=lines.filter(l=>l.siteKey===siteKey),siteName=siteList.find(s=>s.siteKey===siteKey)?.site||siteKey;
   const people=[...new Map(here.map(l=>[l.employeeKey,l])).values()].map(l=>{
    const latest=here.filter(x=>x.employeeKey===l.employeeKey).sort((a,b)=>byText(b.date,a.date))[0];
    const person={employeeKey:l.employeeKey,employeeId:latest.employeeId,caliberCode:latest.caliberCode||latest.employeeId,employeeName:latest.employeeName,category:here.find(x=>x.employeeKey===l.employeeKey&&x.category)?.category||''};
-   const cells=days.map(date=>dayOf(person,siteKey,date)),mine=cells.flatMap(c=>c.kind==='present'?c.lines:[]);
-   const count=kind=>cells.filter(c=>c.kind===kind).length,present=count('present'),absent=count('absent');
+   const cells=holidayCells(days.map(date=>dayOf(person,siteKey,date)),siteName,person),mine=cells.flatMap(c=>c.kind==='present'?c.lines:[]);
+   const count=kind=>cells.filter(c=>c.kind===kind).length,present=count('present'),absent=count('absent'),phPaid=count('holiday-paid');
    return {...person,id:siteKey+'|'+l.employeeKey,cells,duties:mine.length,shiftCounts:Object.fromEntries(shiftCodes.map(s=>[s,mine.filter(m=>m.shift===s).length])),
     double:cells.filter(c=>c.kind==='present'&&c.double).length,present,absent,pending:count('pending'),away:count('away'),
-    attendance:percent(present,present+absent),hours:total(mine.map(m=>m.hours)),trips:total(mine.map(m=>m.trips)),km:total(mine.map(m=>m.km)),lines:mine};
+    holiday:count('holiday'),phPaid,payable:present+phPaid,attendance:percent(present,present+absent),hours:total(mine.map(m=>m.hours)),trips:total(mine.map(m=>m.trips)),km:total(mine.map(m=>m.km)),lines:mine};
   }).sort((a,b)=>byText(a.employeeName,b.employeeName)||byText(a.caliberCode,b.caliberCode));
   return people;
  };

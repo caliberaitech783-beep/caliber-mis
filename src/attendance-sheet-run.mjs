@@ -1,10 +1,20 @@
 // Attendance Sheet Mismatch: reading the uploaded Excel and running the check (the screen is src/attendance-sheet-check.jsx,
 // the rules shared/attendance-sheet-check.mjs). Kept apart from the screen so it runs in a test without a browser.
-import {attendanceSheetWorkbook,checkAttendanceSheet,parseAttendanceSheet,sheetReadRange} from '../shared/attendance-sheet-check.mjs';
+import {DAY_NUMBERS_CODE,attendanceSheetWorkbook,checkAttendanceSheet,parseAttendanceSheet,sheetReadRange} from '../shared/attendance-sheet-check.mjs';
 import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
+import {OPERATIONAL_START} from '../shared/operational-start.mjs';
 
 export const todayIst=()=>new Date(Date.now()+330*60000).toISOString().slice(0,10);
+// The months offered under "Month of this sheet" (src/sheet-month-ask.jsx), the newest first: this month (India time)
+// back to the first operating month. None is chosen for the user: the sheet of 1 to 20 is as often this month's as
+// last month's, and a sheet read under the wrong month is compared with the wrong trip cards.
+const monthBefore=month=>{const year=Number(month.slice(0,4)),m=Number(month.slice(5,7));return m===1?(year-1)+'-12':year+'-'+String(m-1).padStart(2,'0');};
+export function sheetMonthChoices(today=todayIst()){
+ const first=OPERATIONAL_START.slice(0,7),months=[];
+ for(let month=String(today).slice(0,7);/^\d{4}-\d{2}$/.test(month)&&month>=first&&months.length<120;month=monthBefore(month))months.push(month);
+ return months;
+}
 
 // Every call carries the login's Bearer token: a call without it signs the user out.
 export async function sheetApi(url,session,options={}){
@@ -16,17 +26,31 @@ export async function sheetApi(url,session,options={}){
 
 // The first worksheet of the file that is an attendance sheet; hidden and other worksheets are passed over.
 // reader: read-excel-file's {default, readSheetNames}; a test passes its own.
-export async function readAttendanceFile(file,reader){
+// month (YYYY-MM): the month the user chose for a sheet whose date headings are only day numbers (owner, 6 Dec 2026).
+// A worksheet with full dates is always taken first, whatever the month; only when the file has none is a worksheet of
+// day numbers read as that month. With no month such a file is refused with an error whose code is DAY_NUMBERS_CODE: the
+// page then asks "Month of this sheet" and reads the file again.
+export async function readAttendanceFile(file,reader,{month=''}={}){
  const {default:readXlsxFile,readSheetNames}=reader||await import('read-excel-file');
  let names;
  try{names=await readSheetNames(file);}catch{throw Error('This file could not be opened as an Excel workbook. Save it as Excel Workbook (.xlsx) and upload again.');}
- const refused=[];
+ const refused=[],numbered=[];
  for(const name of names){
   let rows;try{rows=await readXlsxFile(file,{sheet:name});}catch{continue;}
-  try{return {sheetName:name,...parseAttendanceSheet(rows)};}catch(error){refused.push(error.message);}
+  try{return {sheetName:name,...parseAttendanceSheet(rows)};}
+  catch(error){refused.push(error);if(error.code===DAY_NUMBERS_CODE)numbered.push({name,rows});}
  }
- // The reason that says most: a sheet that is nearly right (day numbers for dates, headings with no line under them).
- throw Error(refused.find(message=>/day numbers|employee line/.test(message))||refused[0]||'No worksheet of this file could be read.');
+ let withMonth=null;
+ if(month)for(const {name,rows} of numbered){
+  try{return {sheetName:name,...parseAttendanceSheet(rows,{month})};}catch(error){withMonth||=error;}
+ }
+ // The reason that says most: why the sheet could not be read as the month chosen, else a sheet that is nearly right
+ // (day numbers for dates, headings with no line under them).
+ const telling=withMonth||refused.find(error=>/day numbers|employee line/.test(error.message))||refused[0];
+ if(!telling)throw Error('No worksheet of this file could be read.');
+ const error=Error(telling.message);
+ if(telling.code)error.code=telling.code;
+ throw error;
 }
 
 // Reads Pulse-II for the dates of the sheet, compares, and builds the Excel. Returns {result, range, title, blob, name}.

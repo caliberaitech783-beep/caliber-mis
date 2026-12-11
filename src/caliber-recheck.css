@@ -41,6 +41,8 @@
 .caliber-recheck .cr-chosen button{padding:2px 8px;font-size:12px}
 .caliber-recheck .cr-said{display:block;margin:0 0 6px;padding:2px 6px;border-radius:4px;background:#eaf7f0;color:#14532d;font-size:12px;line-height:1.4;white-space:normal}
 .caliber-recheck .cr-said-bad{background:#fff1f2;color:#991b1b}
+/* The red outcome badge (Skipped, Failed) of the salary re-run at night, as the green and amber badges beside it (final-roster.css). */
+:root[data-theme="dark"] .caliber-recheck .fr-state.cr-said-bad{background:#4a1616;color:#ffd0d0}
 /* "This card is right": the button under the Fetch box, the named Yes it asks for, and the line said above Step 3. */
 .caliber-recheck .cr-keep{display:block;width:100%;margin-top:6px;padding:6px 8px;border:1px solid #1f7a4d;border-radius:6px;background:#fff;color:#14532d;font-weight:700;cursor:pointer}
 .caliber-recheck .cr-keep:hover,.caliber-recheck .cr-keep:focus-visible{background:#eaf7f0;outline:2px solid #1f7a4d;outline-offset:1px}
@@ -141,3 +143,27 @@
 .caliber-recheck .sp-excluded{border-color:#b91c1c;background:#fef2f2;color:#7f1d1d}.caliber-recheck .sp-excluded .sp-scheme-state{color:#b91c1c}
 .caliber-recheck .sp-scheme-on{box-shadow:0 0 0 3px rgba(146,64,14,.35)}
 .sp-excluded-note{border:1px solid #b91c1c;background:#fef2f2;color:#7f1d1d;border-radius:8px;padding:10px 12px}
+/* Machine Roster: category transfer (src/machine-roster.jsx, src/category-transfer.jsx). */
+.caliber-recheck .ct-panes,.caliber-recheck .ct-bar,.ct-dialog .ct-choices,.ct-dialog .ct-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.caliber-recheck .ct-panes{margin:12px 0}
+/* The buttons of the approved screens: white with a purple edge; the main one purple to pink. */
+.caliber-recheck .ct-btn,.ct-dialog .ct-btn,.caliber-recheck .ct-panes button{padding:7px 14px;border:1px solid #d5c2e1;border-radius:7px;background:#fff;color:#522e90;font:inherit;font-size:13px;font-weight:600;white-space:nowrap;cursor:pointer}
+.caliber-recheck .ct-btn.ct-small{padding:4px 10px;font-size:12px}
+.caliber-recheck .ct-btn:hover:not(:disabled),.ct-dialog .ct-btn:hover:not(:disabled),.caliber-recheck .ct-panes button:hover{border-color:#522e90}
+.caliber-recheck .ct-btn:focus-visible,.ct-dialog .ct-btn:focus-visible,.caliber-recheck .ct-panes button:focus-visible{outline:2px solid #522e90;outline-offset:2px}
+.caliber-recheck .ct-btn.ct-run,.ct-dialog .ct-btn.ct-run,.caliber-recheck .ct-panes button[aria-selected="true"],.ct-dialog .ct-btn[aria-pressed="true"]{border-color:#522e90;background:linear-gradient(125deg,#522e90,#b72d6e);color:#fff;font-weight:700}
+.caliber-recheck .ct-btn:disabled,.ct-dialog .ct-btn:disabled{opacity:.5;cursor:default}
+.caliber-recheck .ct-bar{margin:8px 0 12px;padding:8px 12px;border:1px solid #d5c2e1;border-radius:9px;background:#f5effb;color:#2b2233;font-size:13px}
+.caliber-recheck .ct-bar strong{color:#522e90}
+.caliber-recheck .ct-where{color:#6b5f73}
+.caliber-recheck .ct-gap{flex:1}
+.ct-overlay{position:fixed;z-index:10000;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.7)}
+.ct-dialog{width:min(560px,96vw);max-height:92vh;overflow:auto;padding:16px 18px;border:1px solid var(--line,#e5e9f1);border-radius:12px;background:var(--surface,#fff);color:var(--ink,#17233c);box-shadow:0 24px 70px rgba(0,0,0,.35);font-size:13px}
+.ct-dialog h2{margin:0 0 10px;font-size:18px}
+.ct-dialog ul{max-height:150px;overflow:auto;margin:0 0 10px;padding-left:20px}
+.ct-dialog label{display:flex;flex-direction:column;gap:4px;margin:10px 0 0;font-weight:700}
+.ct-dialog select,.ct-dialog input,.ct-dialog textarea{padding:7px 9px;font:inherit;font-weight:400}
+.ct-dialog .ct-otp{font-size:22px;letter-spacing:8px;text-align:center}
+.ct-dialog .ct-actions{justify-content:flex-end;margin-top:14px}
+.ct-dialog .ct-error{margin:10px 0 0;padding:8px 12px;border:1px solid #f3c1c6;border-radius:8px;background:#fff1f2;color:#991b1b}
+.ct-dialog .ct-sent{margin:0;padding:8px 12px;border:1px solid #b9e2cc;border-radius:8px;background:#eaf7f0;color:#14532d}

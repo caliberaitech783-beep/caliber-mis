@@ -2,7 +2,8 @@ import {isMisAdministrator} from './mis-admin-access.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {managerReportScope,userSiteScope,userSiteSelection,reportScopeIncludesSite,displaySiteSelection} from './region-scope.mjs';
 import {employeeSiteOn} from './employee-site-moves.mjs';
-import {isMisOnlyDriver} from './dummy-employee-ids.mjs';
+import {isMisOnlyDriver,retiredEmployeeId} from './dummy-employee-ids.mjs';
+import {deputedAt} from './hr-deputations.mjs';
 
 export function logBookSiteScope(session={},user={}) {
   const profile={...(session.permissions||{}),...session,...user};
@@ -22,11 +23,14 @@ export const scanDeletionAllowed=(scope,batch)=>Boolean(batch?.expected_context?
 // who is not on HR's list, is kept in the master for the cards already saved but is at no site. Such a person is
 // never matched on a card and never offered in a list. A line HR's import has not touched (the staff directory,
 // a dummy ID, an employee added by hand) carries neither mark and is judged by its site alone.
-export const employeeOnHrList=employee=>(employee?.hrListed!==false||isMisOnlyDriver(employee))&&employee?.hrLeft!==true;
+// A retired shared ID (shared/dummy-employee-ids.mjs) is not a person: it is on no list, whatever its marks.
+export const employeeOnHrList=employee=>(employee?.hrListed!==false||isMisOnlyDriver(employee))&&employee?.hrLeft!==true&&!retiredEmployeeId(employee);
 // date (a card's book date, YYYY-MM-DD): a worker moved to another site by an approved move belongs to the old
 // site for cards dated before the move and to the new site from its date (shared/employee-site-moves.mjs).
 // Without a date the site held today is used.
-export const employeeAtLocation=(employee,location,date)=>Boolean(employeeOnHrList(employee)&&canonicalSiteName(location)&&displaySiteSelection(employeeSiteOn(employee,date)).some(site=>canonicalSiteName(site)===canonicalSiteName(location)));
+// Working at another site (HR Pulse, owner 8 Dec 2026; shared/hr-deputations.mjs): on the dates of an entry the person
+// is also at the work site, with no site move; his own site does not change.
+export const employeeAtLocation=(employee,location,date)=>Boolean(employeeOnHrList(employee)&&canonicalSiteName(location)&&(displaySiteSelection(employeeSiteOn(employee,date)).some(site=>canonicalSiteName(site)===canonicalSiteName(location))||deputedAt(employee,location,date)));
 export function requireLogBookSite(scope,site){
   if(!siteAllowed(scope,site))throw Object.assign(new Error('This location is not assigned to your login.'),{status:403});
 }

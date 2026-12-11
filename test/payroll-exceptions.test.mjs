@@ -17,7 +17,7 @@ const unlocked={level:5,action:'unlocked',by:'office.hr',name:'OFFICE HR',at:at(
 const reopened={level:1,action:'batch_reopened',at:at(29,14,40)},changed={level:1,action:'batches_changed',at:at(29,15,10)};
 
 test('Sr 3 is the third Sr No, and every kind sits in exactly one column',()=>{
- assert.deepEqual(PAYROLL_PANELS.map(panel=>[panel.sr,panel.name]),[[1,'Salary status, site-wise'],[2,'Salary Tracker'],[3,'Exceptions, site-wise']]);
+ assert.deepEqual(PAYROLL_PANELS.map(panel=>[panel.sr,panel.name]),[[1,'Salary status, site-wise'],[2,'Salary Tracker'],[3,'Exceptions, site-wise'],[4,'Trip card OT vs Final Roster']]);
  const kinds=EXCEPTION_GROUPS.flatMap(group=>group.kinds).sort((a,b)=>a-b);
  assert.deepEqual(kinds,Array.from({length:15},(_,i)=>i+1));
  assert.deepEqual(Object.keys(EXCEPTION_KINDS).map(Number),kinds);

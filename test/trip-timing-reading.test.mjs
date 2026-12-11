@@ -18,14 +18,14 @@ process.env.VLB_TWO_STAGE_BATCHES='0';
 // report lane, so people asking for the same dates and sites at the same time share one reading.
 async function server(t,lane,extra={}){
  const db=new PGlite();t.after(()=>db.close());await db.exec(LOG_BOOK_SCHEMA);
- await db.exec('CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT,record_data JSONB); CREATE TABLE mis_scan_batches(id TEXT PRIMARY KEY,kind TEXT); CREATE TABLE mis_scan_cards(id TEXT,batch_id TEXT,filename TEXT,status TEXT,draft JSONB,error TEXT,logbook_id BIGINT,created_at TIMESTAMPTZ,ordinal INTEGER)');
+ await db.exec('CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT,record_data JSONB); CREATE TABLE mis_scan_batches(id TEXT PRIMARY KEY,kind TEXT,expected_context JSONB); CREATE TABLE mis_scan_cards(id TEXT,batch_id TEXT,filename TEXT,status TEXT,draft JSONB,error TEXT,logbook_id BIGINT,created_at TIMESTAMPTZ,ordinal INTEGER)');
  const data={bookDate:'2026-11-12',location:'Sasti',door:'V1',assetId:1,shiftId:3,employeeId:2,shiftHours:8,openingHmr:0,closingHmr:6,trips:[],...extra};
  await db.query("INSERT INTO mis_log_books(book_no,book_type,book_date,site,asset_id,data,request_key,created_by) SELECT 'BOOK-'||n,'vehicle','2026-11-12','Sasti',1,$1,md5(n::text)::uuid,'fixture' FROM generate_series(1,3) AS n",[JSON.stringify(data)]);
  await db.exec("INSERT INTO mis_scan_batches VALUES('batch','vehicle')");
  await db.query("INSERT INTO mis_scan_cards VALUES('card','batch','scan.png','review',$1,NULL,NULL,'2026-11-12',1)",[JSON.stringify(encodeScanJson({bookDate:'2026-11-12',location:'Sasti'}))]);
  // Every statement the route sends, so a test can count the readings and see which tables they touch.
  const statements=[];let hold=null;
- const query=async(sql,args)=>{statements.push(sql);if(hold&&/FROM mis_log_books WHERE deleted_at IS NULL AND book_date/.test(sql))await hold;return !args&&sql.includes(';')?db.exec(sql):db.query(sql,args);};
+ const query=async(sql,args)=>{statements.push(sql);if(hold&&(sql.includes('FROM mis_log_books')&&sql.includes('WHERE deleted_at IS NULL AND book_date')))await hold;return !args&&sql.includes(';')?db.exec(sql):db.query(sql,args);};
  const app=express();
  registerLogBooks(app,{pool:{query},lane,
   requireSession:(req,res,next)=>{req.session={role:'super',permissions:{adminLevel:'Admin',separateMisCredentials:Boolean(req.headers['x-site'])},...(req.headers['x-site']?{site:req.headers['x-site']}:{})};next();},
@@ -37,7 +37,7 @@ async function server(t,lane,extra={}){
   holdReadings(){let release;hold=new Promise(r=>{release=r;});return ()=>{hold=null;release();};},
   get:async(extra='',headers={})=>{const response=await fetch(url+extra,{headers:{Authorization:'admin',...headers}});return {status:response.status,body:await response.json()};}};
 }
-const readings=statements=>statements.filter(sql=>/FROM mis_log_books WHERE deleted_at IS NULL AND book_date/.test(sql)).length;
+const readings=statements=>statements.filter(sql=>(sql.includes('FROM mis_log_books')&&sql.includes('WHERE deleted_at IS NULL AND book_date'))).length;
 const scanReads=statements=>statements.filter(sql=>/mis_scan_cards/.test(sql)).length;
 
 test('Trip Timing and Loading Equipment-wise read the log books without the scanned cards',async t=>{
@@ -54,6 +54,14 @@ test('Trip Timing and Loading Equipment-wise read the log books without the scan
  assert.equal(logbooks.body.scanConnected,null,'not read, which is not the same as not connected');
  assert.deepEqual([logbooks.body.batches,logbooks.body.fleet],[full.body.batches,full.body.fleet],'Loading Equipment-wise keeps its batches and machines');
  assert.equal(scanReads(app.statements),0,'no statement touches the scanned cards');
+ // 6 Dec 2026: Trip Timing works its steps out in the browser again, so the approved exception times go with the cards,
+ // read at every download (a new approval shows on Refresh) and only for this reading.
+ const approvedReads=()=>app.statements.filter(sql=>/FROM mis_trip_exception_requests\s+WHERE kind='day' AND status='approved'/.test(sql)).length;
+ assert.deepEqual(logbooks.body.tripExceptions,[],'none approved in these dates');
+ assert.equal(full.body.tripExceptions,undefined,'the other reports do not carry them');
+ assert.equal(approvedReads(),1);
+ await app.get('&parts=logbooks');
+ assert.equal(approvedReads(),2,'read again at the next download, though the cards are shared');
  app.statements.length=0;
  const unknown=await app.get('&parts=everything');
  assert.equal(unknown.body.cards.length,1,'any other value reads everything, as before');
@@ -86,11 +94,14 @@ test('the shared reading is kept for the lane\'s short window only',async t=>{
 
 test('the screens ask for the log books only for Trip Timing and Loading Equipment-wise, each kind of reading held apart',async()=>{
  const source=fs.readFileSync(new URL('../src/operations-reports.jsx',import.meta.url),'utf8');
- assert.match(source,/const OPERATIONS_LOGBOOKS_ONLY=new Set\(\['timing','loading'\]\);/);
- assert.match(source,/const parts=OPERATIONS_LOGBOOKS_ONLY\.has\(id\)\?'logbooks':'';/);
+ assert.match(source,/const OPERATIONS_LOGBOOKS_ONLY=new Set\(\['timing','loading','shift-chart','marks'\]\);/);
+ // 6 Dec 2026: a step report within a month of dates downloads the step reading, a kind of its own, held apart too.
+ assert.match(source,/const parts=OPERATIONS_LOGBOOKS_ONLY\.has\(id\)\?'logbooks':here\?\(id==='scans'\?STEP_PARTS_CARDS:STEP_PARTS\):'';/);
  assert.match(source,/operationsData\(filters\.from,filters\.to,session\.token,reload>0,parts\)/);
  // stepped and requirements: since 18 Nov 2026 the step reports read through the step reading and the commercial ones read nothing.
- assert.match(source,/\},\[filters\.from,filters\.to,session\.token,reload,valid,parts,stepped,Boolean\(requirements\[id\]\)\]\);/,'moving from Trip Timing to another report reads again');
+ // served: since 3 Dec 2026 Trip Timing and Loading (Chart) ask the server for their steps (test/timing-steps-screens.test.mjs).
+ // here: since 6 Dec 2026 a step report within a month of dates reads its reading here too and works its steps out in the browser.
+ assert.match(source,/\},\[filters\.from,filters\.to,session\.token,reload,valid,parts,stepped,served,here,Boolean\(requirements\[id\]\)\]\);/,'moving from Trip Timing to another report reads again');
  assert.match(source,/id==='scans'&&data\.scanConnected===false&&/,'a reading without scanned cards does not say the scan source is down');
  const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function'),'operations-reports.jsx',{jsx:{runtime:'classic'}});
  const urls=[];

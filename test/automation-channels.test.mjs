@@ -9,6 +9,7 @@ import {CHANNEL_AUTOMATION_KEYS,channelEventKey,channelPostCounts,createChannelC
 import {telegramOutboxSender} from '../server/services/otp-delivery.mjs';
 import {MIS_TELEGRAM_SCHEMA,MIS_TELEGRAM_UPDATES,registerMisTelegram} from '../server/routes/mis-telegram.mjs';
 import {registerAutomationCentre} from '../server/routes/automation-centre.mjs';
+import {enforceContentDeletionPolicy} from '../server/rules/content-deletion-policy.mjs';
 
 const CHANNEL='-1001234567890';
 async function database(t){
@@ -103,7 +104,8 @@ test('webhook and Automation Centre routes: code, link by channel post, test pos
  const sends=[];
  const fetchImpl=async(url,options)=>{const method=url.split('/').at(-1),body=JSON.parse(options.body);sends.push({method,body});
   return {ok:true,json:async()=>({ok:true,result:method==='createChatInviteLink'?{invite_link:'https://t.me/+join'}:true})};};
- const app=express();app.use(express.json());
+ // Behind the deletion guard of the server, as in server.mjs: it stopped Unlink on live until 6 Dec 2026.
+ const app=express();app.use(express.json());app.use(enforceContentDeletionPolicy);
  const requireSession=(req,res,next)=>{req.session={login:'admin',name:'Admin'};next();};
  const misTelegram=registerMisTelegram(app,{pool,store:{read:async()=>config,write:async()=>{}},requireSession,fetchImpl});
  registerAutomationCentre(app,{pool,requireSession,requireAdministrator:(req,res,next)=>next(),centre:{overview:async()=>({})},misTelegram});
@@ -124,8 +126,11 @@ test('webhook and Automation Centre routes: code, link by channel post, test pos
  assert.ok(!JSON.stringify(view.body).includes(CHANNEL),'the chat id stays on the server');
  assert.equal((await call('/api/automation-centre/channel/test','POST',{key:'scan-batch-report'})).status,200);
  assert.ok(sends.some(entry=>entry.method==='sendMessage'&&entry.body.chat_id===CHANNEL&&/Test post: A24/.test(entry.body.text)));
+ // Owner, 6 Dec 2026 ("Yes, open 1 to 6"): only the address of the channel itself gets through the guard.
+ for(const path of ['/api/automation-centre/channel/scan-batch-report','/api/automation-centre','/api/automation-centre/channel/code']){const stopped=await call(path,'DELETE',{key:'scan-batch-report'});assert.equal(stopped.status,403,path);assert.equal(stopped.body.code,'DELETION_APPROVAL_REQUIRED',path);}
+ assert.equal((await call('/api/automation-centre/channel?key=scan-batch-report')).body.linked.title,'Pulse-II A25 Speed report','a stopped address unlinks nothing');
  const removed=await call('/api/automation-centre/channel','DELETE',{key:'scan-batch-report'});
- assert.equal(removed.body.linked,null);
+ assert.equal(removed.status,200);assert.equal(removed.body.linked,null);
  assert.equal((await call('/api/automation-centre/channel/test','POST',{key:'scan-batch-report'})).status,409);
  void db;
 });

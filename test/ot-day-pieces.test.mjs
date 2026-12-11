@@ -8,7 +8,9 @@
 // cards, cards with and without a batch, zero-trip entries, days marked absent by HR Pulse, open batches, repeated scans.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildManpowerWeek,sliceOtDay,otDaysJson,otDaysPacked,otAnswerJson} from '../server/rules/manpower-week.mjs';
+import {buildManpowerWeek,sliceOtDay,otDaysJson,otDaysPacked,otAnswerJson,otAnswerOf} from '../server/rules/manpower-week.mjs';
+import {createOtStepsRunner} from '../server/services/ot-steps-engine.mjs';
+import {otStepsAnswer,noOtPick,OT_STEP_FIELDS} from '../shared/ot-steps.mjs';
 import {manpowerFilters,joinOtReports,nextReportDate} from '../server/rules/manpower-report.mjs';
 import {unpackJson} from '../server/rules/packed-json.mjs';
 import {REPORT_BUILDS} from '../server/services/report-builds.mjs';
@@ -45,6 +47,18 @@ function world(seed){
  return {cards,entries,batches,hrChanges,rnd};
 }
 const masters={assets,employees,shifts},VIEW={site:'',shift:'',batch:'',employee:'',asset:'',view:'ot'};
+
+test('OT report builds omit only LMV cards selected by the deleted-batch read',()=>{
+ const date='2026-12-02',site='Dudhichua OC';
+ const card=(number,index,location=site)=>({id:index+1,book_no:`CAL/LMV/02-12-26/${number}`,book_type:'lmv',book_date:date,site:location,asset_id:1,
+  data:{bookDate:date,location,assetId:1,employeeId:21+index,caliberId:'CMPL'+(101+index),door:'V1',shiftName:'Day',openingKmr:100,closingKmr:140,trips:[{tripCount:1}]},batches:[]});
+ const hidden=['012','013','014','015','017','019','036','037'].map((number,index)=>card(number,index));
+ const controls=[card('018',8),card('012',9,'Jayant OC')];
+ const input={masters,view:'ot',attendance:[],batches:[],filters:manpowerFilters({from:date,to:date}),now:Date.parse(date)};
+ const dutyCount=report=>report.otDuties.length;
+ assert.equal(dutyCount(buildManpowerWeek({...input,rows:[...hidden,...controls]})),10);
+ assert.equal(dutyCount(buildManpowerWeek({...input,rows:[...hidden,...controls],hiddenLmvIds:hidden.map(row=>String(row.id))})),2);
+});
 const between=(list,from,to,field='date')=>list.filter(row=>row[field]>=from&&row[field]<=to);
 // What the read hands one build of the dates from … to: cards, batches and changes with a day on either side, entries of the dates.
 function input(w,from,to,pick={}){
@@ -141,4 +155,31 @@ test('the worker hands the dates over packed, and the answer keeps to the login\
  const one=JSON.parse(otAnswerJson({days:days.map(date=>({date,json:packed[date]})),filters,scope:{sites:['sasti ob']},generatedAt:'now'}));
  assert.deepEqual(one.otSites.map(s=>s.site),['Sasti OC']);assert.deepEqual(one.attendanceSites.map(s=>s.site),['Sasti OC']);
  assert.ok(one.attendanceShifts.length>0&&one.attendanceShifts.every(s=>s.siteKey==='sasti ob'));
+});
+
+// Stage 2b (4 Dec 2026): the OT step thread joins the same pieces with otAnswerOf and answers each press with the steps
+// of the joined answer (server/services/ot-steps-engine.mjs).
+test('the OT step worker joins real pieces as this thread does and answers the steps of the answer that was sent',async t=>{
+ const w=world(3),days=dates(day(6),day(8)),{rows,masters:m,...rest}=input(w,day(6),day(8));
+ const packed=otDaysPacked({...rest,rowsJson:J(rows),mastersJson:J(m),days}),pieces=days.map(date=>({date,json:packed[date]}));
+ const filters=manpowerFilters({...VIEW,from:day(6),to:day(8)});
+ const whole=JSON.parse(otAnswerJson({days:pieces,filters,scope:{sites:null},generatedAt:'now'}));
+ assert.deepEqual(otAnswerOf({days:pieces,filters,scope:{sites:null},generatedAt:'now'}),whole,'the object is the answer that was sent');
+ const press={key:'k',mode:'dates',from:day(6),to:day(8),site:'',logBook:'',pick:{...noOtPick,siteKey:whole.otSites[0].siteKey},exceptions:true,dayFile:true};
+ // 6 Dec 2026 (owner: the old way): the OT screen downloads the joined answer cut to what the steps read (fields) and
+ // works every step out in the browser. The cut answer holds those fields as the whole one does, and gives the same steps.
+ const cut=JSON.parse(otAnswerJson({days:pieces,filters,scope:{sites:null},generatedAt:'now',fields:OT_STEP_FIELDS}));
+ assert.deepEqual(Object.keys(cut),OT_STEP_FIELDS.filter(field=>field in whole),'only what the steps read');
+ for(const field of Object.keys(cut))assert.deepEqual(cut[field],whole[field],field);
+ assert.ok(Object.keys(whole).some(field=>!OT_STEP_FIELDS.includes(field)),'the whole answer holds lists the steps never read');
+ assert.deepEqual(otStepsAnswer(cut,press),otStepsAnswer(whole,press),'the steps of the cut answer are the steps of the whole one');
+ const job={key:'k',slot:'s',seq:1,days:pieces,filters,scope:{sites:null},press};
+ const worker=createOtStepsRunner(),here=createOtStepsRunner({useWorker:false});t.after(()=>worker.close());
+ const body=got=>{const {generatedAt,...answer}=JSON.parse(new TextDecoder().decode(got.body));return answer;};
+ const remote=body(await worker.run('loadAnswer',job)),local=body(await here.run('loadAnswer',job));
+ assert.equal(worker.status().worker,true,'answered by the worker');
+ assert.deepEqual(remote,local,'the worker answers as this thread does');
+ const {mode,sites,view,exceptionCount,exceptions,dayFile}=otStepsAnswer(whole,press);
+ assert.ok(view.dateRows.length>0&&exceptions.length>0&&dayFile.lines.length>0,'steps with lines in them');
+ assert.deepEqual(remote,JSON.parse(J({mode,sites,view,exceptionCount,exceptions,dayFile,notes:whole.notes})),'the steps of the answer that was sent');
 });

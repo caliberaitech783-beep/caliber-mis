@@ -1,5 +1,5 @@
-// Who maintains Employee Master. Until HR's master is applied it is a copy of the ERP; from then on HR's
-// Excel, imported in Pulse-II, is the master and the ERP copy must not write to it (shared/hr-employee-master.mjs).
+// Who maintains Employee Master: HR Pulse, once HR's master is applied (shared/hr-employee-master.mjs). Nothing is copied
+// from the old ERP any more (owner, 4 Dec 2026: HR Pulse is the only employee master).
 import {EMPLOYEE_MASTER_OWNER_KEY,HR_MASTER_OWNER} from '../../shared/hr-employee-master.mjs';
 
 const OWNER_SQL='SELECT setting_value FROM app_settings WHERE setting_key=$1';

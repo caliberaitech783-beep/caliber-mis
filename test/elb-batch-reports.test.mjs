@@ -5,6 +5,7 @@ import React from 'react';
 import {transformWithOxc} from 'vite';
 import * as steps from '../src/batch-report-steps.mjs';
 import {OPERATIONAL_START} from '../shared/operational-start.mjs';
+import {secondOperatorFields,cardOperatorsLabel} from '../shared/one-elb-card-per-person.mjs';
 import {canonicalSiteName} from '../shared/site-location.mjs';
 import {displaySiteName} from '../shared/region-scope.mjs';
 
@@ -22,7 +23,7 @@ const opened={fleet:[{assetId:'7',door:'D-07',equipmentName:'Dozer',equipmentGro
 function harness(batches){
  const slots=[],effects=[],calls=[];let cursor=0,effectCursor=0,pending=[];
  const VlbBatchCardDetails=()=>null,ReportSection=()=>null;
- const scope={React,...steps,...grid,OPERATIONAL_START,VlbBatchCardDetails,crypto:{randomUUID:()=>'view-key'},
+ const scope={React,...steps,...grid,OPERATIONAL_START,cardOperatorsLabel,VlbBatchCardDetails,crypto:{randomUUID:()=>'view-key'},
   useState:initial=>{const i=cursor++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value]},
   useMemo:fn=>fn(),
   useEffect:(fn,deps)=>{const i=effectCursor++,prior=effects[i];if(!prior||deps.some((v,n)=>v!==prior.deps[n]))pending.push(()=>{prior?.cleanup?.();effects[i]={deps,cleanup:fn()}})},
@@ -82,4 +83,12 @@ test('ELB Reports opens step by step: sites, date by shift, machines, ELB entrie
  // Another site closes everything under Step 2.
  app.step(tree,1).props.onRowClick(app.step(tree,1).props.rows[1]);tree=await app.flush();
  assert.match(app.step(tree,2).props.title,/^Step 2 · Sasti OC · /);assert.equal(app.step(tree,3),undefined);assert.equal(nodes(tree,app.VlbBatchCardDetails).length,0);
+});
+
+// One person, one ELB card (owner, 4 Dec 2026): Step 4's Operator column names an old card's second operator too.
+test('an old ELB with a second operator shows both names in the Operator column',()=>{
+ const {elbBatchRows}=harness(batches);
+ const rows=elbBatchRows({fleet:[],elbRecords:[{id:3,book_no:'CAL/ELB/06-11-26/034',asset_id:7,data:{employeeName:'MONU KUMAR',operatorSplit:{secondOperatorId:8,secondOperatorName:'RUDAL KUMAR'}}}]});
+ assert.equal(rows[0].operator,'MONU KUMAR + RUDAL KUMAR (second operator)');
+ assert.equal(elbBatchRows({fleet:[],elbRecords:[{id:4,asset_id:7,data:{employeeName:'MONU KUMAR'}}]})[0].operator,'MONU KUMAR');
 });

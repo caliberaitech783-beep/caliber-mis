@@ -18,13 +18,13 @@ import {TRACKER_STEPS,SIGNED_IN_MINUTES,PROBLEM_DAYS,PAYROLL_PATHS,daysFacts,sit
  defaultTrackerMonth} from '../../shared/salary-tracker.mjs';
 
 const SITES=REGION_DATA.flatMap(region=>region.sites);
-const SHEET_LABEL={HPC:'HPC',FIX:'Non-HPC',ALL:'HPC + Non-HPC'};
+const SHEET_LABEL={HPC:'HPC',FIX:'Non-HPC',SITE:'Site Staff',ALL:'HPC + Non-HPC'};
 const STAGE_ACTIONS=['rhr-passed','approved','sent-back'];
 const ACTIONS_SHOWN=300,EVENTS_READ=2000,DAY_MS=86400000,ROSTERS_KEPT=400;
 // A successful request whose work the day, roster or salary trail already tells: it is not told a second time.
 const TOLD_BY_TRAIL=new Set(['POST /api/attendance-approval/act','POST /api/attendance-approval/no-work','POST /api/attendance-approval/unlock/verify','POST /api/final-roster/final','POST /api/final-roster/lock',
  'POST /api/final-roster/unlock/verify','POST /api/salary/save','POST /api/salary/review/hold','POST /api/salary/review/unhold','POST /api/salary/review/pass','POST /api/salary/review/approve','POST /api/salary/review/return',
- 'POST /api/salary/review/otp','POST /api/salary/review/otp/verify','POST /api/salary/bank/export','POST /api/salary/bank/download']);
+ 'POST /api/salary/review/otp','POST /api/salary/review/otp/verify','POST /api/salary/review/otp/cancel','POST /api/salary/bank/export','POST /api/salary/bank/download']);
 
 const lower=value=>String(value||'').trim().toLowerCase();
 const fail=(status,message)=>Object.assign(new Error(message),{status});
@@ -144,7 +144,7 @@ export function createSalaryTracker({pool,approvers,finance,loginNames,masterPee
   for(const lock of locks){
    const peek=people.has(lock.site_key)?await given(()=>masterPeek(people.get(lock.site_key),lock.site),null):null;
    if(!peek)continue;
-   const schemes={HPC:{working:0,incomplete:0,noBank:0},FIX:{working:0,incomplete:0,noBank:0}};let noScheme=0;
+   const schemes={HPC:{working:0,incomplete:0,noBank:0},FIX:{working:0,incomplete:0,noBank:0},SITE:{working:0,incomplete:0,noBank:0}};let noScheme=0;
    for(const person of list(peek.people)){
     const part=schemes[person.scheme];
     if(!part)noScheme+=1;

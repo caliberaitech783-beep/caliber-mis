@@ -1,3 +1,4 @@
+import {secondOperatorNote} from '../../shared/one-elb-card-per-person.mjs';
 import {siteChoices} from '../../shared/report-filter-options.mjs';
 import {canonicalSiteName as siteNameKey} from '../../shared/site-location.mjs';
 import {equipmentDoorNumber} from '../../shared/equipment-door.mjs';
@@ -12,6 +13,7 @@ import {isAwayEntry,awayPresence} from '../../shared/vtc-training.mjs';
 import {hrAbsences,dutyToken,absentNote,isHrPresentEntry} from '../../shared/hr-attendance-change.mjs';
 import {isOtherStaff,OTHER_STAFF_CATEGORY} from '../../shared/caliber-id-check.mjs';
 import {batchStage} from './vlb-two-stage.mjs';
+import {sheetWeekScope} from './site-sheet-week.mjs';
 import {fleetAssetKind,assetIdentity} from './fleet-reconciliation.mjs';
 
 const text=v=>String(v??'').trim();
@@ -31,9 +33,24 @@ export function manpowerFilters(query={}){
  const result={from,to};for(const name of ['site','shift','batch','employee','asset']){if(query[name]!=null&&(typeof query[name]!=='string'||query[name].length>200))throw Object.assign(new Error('Invalid report filter.'),{status:400});result[name]=text(query[name]);}
  return {...result,contextFrom:from===OPERATIONAL_START?from:nextReportDate(from,-1),contextTo:nextReportDate(to)};
 }
+// A Shift Master time as HH:MM:SS, or null when it cannot be read.
+const shiftClock=value=>{const m=text(value).match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);return m&&+m[1]<24&&+m[2]<60&&+(m[3]||0)<60?`${m[1].padStart(2,'0')}:${m[2]}:${m[3]||'00'}`:null;};
+const istToday=now=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));
+// The clock a build of these dates reads (Stage 2 of "every report ready at 4 a.m.", 4 Dec 2026). A build looks at the
+// clock in one place (attendanceShifts below): a shift with no batch is "not_due" until its Shift Master window ends and
+// "none" after, and a site with no window turns "none" once its date is before today. So a piece built for a date may be
+// used again only while, for that date, the date is still (or still not) before today and the same Shift Master ends
+// have passed. Every Shift Master time pair counts, whichever site or shift a build picks, so the mark may move more often
+// than the build would, never less. Two or more days back nothing moves any more. One [date, before today, ends passed]
+// per date asked, in that order.
+export function clockMark(shifts,dates,now=Date.now()){
+ const today=istToday(now),pairs=new Map();
+ for(const shift of shifts||[]){const a=shiftClock(shift.startTime||shift.start),b=shiftClock(shift.endTime||shift.end);if(a&&b&&a!==b)pairs.set(a+'|'+b,[a,b]);}
+ return dates.map(date=>[date,date<today,[...pairs.values()].filter(([a,b])=>Date.parse(`${b<a?nextReportDate(date):date}T${b}+05:30`)<=now).length]);
+}
 function shiftWindow(shifts,site,date,code){
  const shift=selectedMasterShift(shifts,site,code,date);if(!shift)return null;
- const clock=value=>{const m=text(value).match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);return m&&+m[1]<24&&+m[2]<60&&+(m[3]||0)<60?`${m[1].padStart(2,'0')}:${m[2]}:${m[3]||'00'}`:null;};
+ const clock=shiftClock;
  const a=clock(shift.startTime||shift.start),b=clock(shift.endTime||shift.end);if(!a||!b||a===b)return null;
  const start=Date.parse(`${date}T${a}+05:30`),end=Date.parse(`${b<a?nextReportDate(date):date}T${b}+05:30`);
  return {start,end,hours:(end-start)/3600000,startLabel:`${date} ${a.slice(0,5)}`,endLabel:`${b<a?nextReportDate(date):date} ${b.slice(0,5)}`};
@@ -154,7 +171,13 @@ const rowMatches=(r,f,{dates=true}={})=>(!dates||r.date>=f.from&&r.date<=f.to)&&
 // one Employee Master person counts for its Caliber ID when that ID punched that day at that site. Nobody is counted
 // without a card, and a card that matches is counted as before.
 // dayOptions: also give the filter lists date by date (optionsByDate), for the OT read kept by date (manpower-week.mjs).
-export function buildManpowerReport({records=[],attendance=[],assets=[],employees=[],shifts=[],batches=[],filters,now=Date.now(),parts='all',lockedOnly=false,punched=[],hrChanges=[],dayOptions=false}){
+// identity: the index that names a card's person (identityIndex). A kept week of the register is built with one that notes
+// what it was asked (server/rules/attendance-week-people.mjs); the Employee master is read through it and nowhere else.
+// sheet: {site, numbers} of a Site Sheet vs Trip Card check (shared/site-sheet-cut.mjs), with parts 'attendance' only. The
+// week is then built for that check alone (server/rules/site-sheet-week.mjs): every card is read as before, and the
+// duties, the OT colours and the presence are worked out only for the people and cards the check can show a line of. It
+// hands back those duty lines, presence lines and review items, each as the build of every site gives it, and no other table.
+export function buildManpowerReport({records=[],attendance=[],assets=[],employees=[],shifts=[],batches=[],filters,now=Date.now(),parts='all',lockedOnly=false,punched=[],hrChanges=[],dayOptions=false,identity=identityIndex,sheet=null}){
  const punchedSet=new Set(punched);
  // Said in other words than the error itself: a card counted by its punch is not one that attendance leaves out.
  const PUNCH_RESCUE_WHY=error=>/ambiguous/.test(error)?'two lines hold this ID':/conflicts/.test(error)?'its Employee ID and Caliber ID name different people':'its ID is not in Employee Master';
@@ -165,7 +188,7 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
   return {employeeId:written,employeeName:text(d.employeeName),caliberCode:written,designation:'',employeeKey:identityKey};
  };
  const lockedDays=lockedOnly?lockedSiteDays(shifts,batches):null,dayLocked=(site,date)=>!lockedDays||lockedDays.has(canonicalSiteName(site)+'|'+date);
- const hr=parts==='hr-attendance',full=!hr&&parts!=='attendance'&&parts!=='ot',listOptions=full||parts==='ot',f=manpowerFilters(filters),exceptions=[],rows=[],resolveEmployee=identityIndex(employees),assetMap=new Map(assets.map(a=>[String(a.id),a]));
+ const hr=parts==='hr-attendance',full=!hr&&parts!=='attendance'&&parts!=='ot',listOptions=full||parts==='ot',f=manpowerFilters(filters),exceptions=[],rows=[],resolveEmployee=identity(employees),assetMap=new Map(assets.map(a=>[String(a.id),a]));
  const addIssue=(r,reason)=>{r.issues.push(reason);exceptions.push({id:`${r.id}:${r.issues.length}`,date:r.date,site:r.site,shift:r.shift,door:r.door,employeeId:r.employeeId||r.savedEmployeeId,employeeName:r.employeeName,book:r.book,batches:sourceLabel(r),reason,record:r});};
  const assetDoors=new Map();
  for(const asset of assets){const door=key(asset.door||asset.doorNo||equipmentDoorNumber(asset)),site=canonicalSiteName(asset.currentLocation||asset.site||asset.location);if(!door||!site)continue;const identity=site+'|'+door;if(!assetDoors.has(identity))assetDoors.set(identity,new Set());assetDoors.get(identity).add(String(asset.id));}
@@ -237,7 +260,21 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
  // A Driver Trainer or a Lathe Operator is normal staff (isOtherStaff; owner, 28 Nov 2026): the card stands for machines,
  // performance and OT, but the person's attendance is not trip card attendance, so the register and the HR feed leave it out.
  for(const r of deduped)if(r.employeeKey&&isOtherStaff(r.designation)){r.otherStaff=true;addIssue(r,`Attendance not counted: ${r.designation} is ${OTHER_STAFF_CATEGORY.toLowerCase()}, not trip card attendance.`);}
- for(const sameAsset of group(deduped.filter(r=>r.assetKey&&r.shift),r=>JSON.stringify([r.date,canonicalSiteName(r.site),r.shift,r.assetKey]))){
+ // The cards whose HMR is compared with each other: one machine in one shift of one date at one site.
+ const sameAssetKey=r=>JSON.stringify([r.date,canonicalSiteName(r.site),r.shift,r.assetKey]);
+ // A week for one sheet's site (see sheet above): from here on only the cards and entries its check can show a line of.
+ // The second operator and the entry's person are asked for here more widely than the lines below count them (a person
+ // more is taken whole, which changes no line); they must never be asked for more narrowly.
+ let scope=null;
+ if(sheet&&parts==='attendance'){
+  const personOf=data=>{const person=resolveEmployee(data);return person.error?null:person;};
+  scope=sheetWeekScope({sheet,rows:deduped,entries:attendance,groupOf:r=>r.assetKey&&r.shift?sameAssetKey(r):'',
+   secondOf:r=>{const split=r.data.operatorSplit;return split?.secondOperatorId?personOf({employeeId:split.secondOperatorId,caliberId:split.secondOperatorCaliberId}):null;},
+   entryPerson:entry=>personOf({employeeId:entry.employee_id})});
+  let held=0;for(const r of deduped)if(scope.row(r))deduped[held++]=r;deduped.length=held;
+  attendance=attendance.filter(scope.entry);
+ }
+ for(const sameAsset of group(deduped.filter(r=>r.assetKey&&r.shift),sameAssetKey)){
   for(let i=0;i<sameAsset.length;i++)for(let j=i+1;j<sameAsset.length;j++){const a=sameAsset[i],b=sameAsset[j];if(a.hours>0&&b.hours>0&&Math.max(Number(a.data.openingHmr),Number(b.data.openingHmr))<Math.min(Number(a.data.closingHmr),Number(b.data.closingHmr))){for(const r of [a,b])if(r.performanceValid){r.performanceValid=false;addIssue(r,'Overlapping HMR intervals on this asset/shift; performance totals unavailable.');}}}
  }
  const dutiesOf=(saved,review)=>group(saved.filter(r=>r.eligible&&r.employeeKey&&r.shift),r=>JSON.stringify([r.employeeKey,canonicalSiteName(r.site),r.date,r.shift])).map(cards=>{
@@ -267,7 +304,7 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
   const logBooks=(attendanceOnly?[...LOG_BOOKS,['dlb','DLB']]:LOG_BOOKS).map(([,code])=>code).filter(code=>d.cards.some(r=>logBookCode(r.kind)===code));
   return {id:d.key,date:d.date,shift:d.shift,site:siteName(d.site),siteKey:canonicalSiteName(d.site),employeeKey:d.employeeKey,employeeId:d.employeeId,caliberCode:d.caliberCode,employeeName:d.employeeName,category:isOtherStaff(d.designation)?OTHER_STAFF_CATEGORY+' ('+d.designation+')':d.designation||'Category not in Employee master',
    equipment:equipmentName(main.group),doors:unique(d.cards.map(r=>r.door)).join('; '),makeModel:unique(d.cards.map(makeModelName)).join('; '),logBooks,logBook:logBooks.join(' + '),
-   flag:mark?.severity||'normal',flagLabel:mark?unique(mark.reasons).join('; '):link?'Normal duty · first shift of '+unique(link.reasons).map(r=>r.split(' — ')[0]).join(' / ')+' case (OT is the later shift)':'Normal duty',others:others.length?'Also worked '+others.join(', '):'',hours:d.hours,trips:d.trips,km:d.km,books:d.cards.map(r=>r.book).join('; '),
+   flag:mark?.severity||'normal',flagLabel:mark?unique(mark.reasons).join('; '):link?'Normal duty · first shift of '+unique(link.reasons).map(r=>r.split(' — ')[0]).join(' / ')+' case (OT is the later shift)':'Normal duty',others:others.length?'Also worked '+others.join(', '):'',hours:d.hours,trips:d.trips,km:d.km,remarks:unique(d.cards.map(r=>text(r.data.remark))).join('; '),books:d.cards.map(r=>r.book).join('; '),
    source:cardSource(d.cards),batches:unique(d.cards.flatMap(r=>r.batchNames||[])).join('; '),
    // MIS-HR OT Report (owner, 28 Nov 2026): the Shift Master start and end (ms) give an OT shift its hours and tell back to
    // back from a gap; hrAbsent marks a duty HR Pulse marked absent where the read keeps it (the OT read: the card stands).
@@ -288,7 +325,8 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
   const split=r.data.operatorSplit;
   if(split?.secondOperatorId){
    const person=resolveEmployee({employeeId:split.secondOperatorId,caliberId:split.secondOperatorCaliberId});
-   const second=person.error||isOtherStaff(person.designation)?null:{...r,employeeKey:person.identityKey,employeeId:person.employeeId,employeeName:person.name,caliberCode:person.caliberCode,trips:null,hasTrips,zeroCard,card:true};
+   // secondOf: the card and its first operator, named on his line (one person, one ELB card; owner, 4 Dec 2026).
+   const second=person.error||isOtherStaff(person.designation)?null:{...r,employeeKey:person.identityKey,employeeId:person.employeeId,employeeName:person.name,caliberCode:person.caliberCode,trips:null,hasTrips,zeroCard,card:true,secondOf:{book:r.book,employeeName:r.employeeName}};
    const change=second&&hrAbsent(second);
    if(change)noteAbsent(second,change);else if(second)attendanceSources.push(second);
   }
@@ -349,13 +387,17 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
     equipment:line.equipment,doors:line.doors,makeModel:unique(line.list.map(s=>s.noMachine?'':makeModelName(s))).join('; '),status,trips:trips.length?sum(trips):training||line.list.some(s=>s.card)?null:0,
     actual:line===main,actualLabel:line===main?'Yes':'No — second machine',
     flag:mark?.severity||(zeroTrips?'zero':training?away.flag:'normal'),flagLabel:mark?unique(mark.reasons).join('; '):zeroTrips?'BLUE — Present with 0 trips':training?away.flagLabel:'Normal duty',
-    note:[others.length?'Also worked '+others.join(', '):'',machines].filter(Boolean).join(' · '),reason,remarks,
+    note:[others.length?'Also worked '+others.join(', '):'',machines,...unique(line.list.filter(s=>s.secondOf).map(s=>secondOperatorNote(s.secondOf)))].filter(Boolean).join(' · '),reason,remarks,recordedBy:unique(line.list.map(s=>text(s.recorded_by))).join('; '),
     logBooks:unique(line.list.filter(s=>s.card).map(s=>logBookCode(s.kind))),source:training?away.source:cardSource(line.list.filter(s=>s.card)),batches:unique(line.list.flatMap(s=>s.batchNames||[])).join('; '),
     // A zero-trip entry has no card, so no log book of its own: it belongs to the log book of its machine (Site Sheet vs
     // Trip Card checks one log book at a time). '' when a card is on the line, or the entry names no machine.
     machineBook:line.list.some(s=>s.card)||training?'':unique(line.list.map(s=>s.machineBook)).join(' + ')};
   });
  }).sort((a,b)=>a.date.localeCompare(b.date)||a.site.localeCompare(b.site)||a.shift.localeCompare(b.shift)||a.employeeName.localeCompare(b.employeeName)||Number(b.actual)-Number(a.actual));
+ // A week built for a sheet's site hands back only what that check reads: the lines at the site and of the people taken
+ // whole, and the review items the cut keeps. The other tables would be of the cards kept, not of the week: none is given.
+ if(scope)return {filters:f,sheetWeek:{site:scope.siteKey,mark:scope.mark},otDuties:otDutyLines.filter(scope.line),attendanceEquipment:attendanceEquipment.filter(scope.line),exceptions:visibleExceptions.filter(scope.exception),
+  hrChanges:[],attendanceShifts:[],attendanceSites:[],ot:[],otSites:[],notes:[]};
  // Every known site is listed, including those with no flagged driver, so an
  // empty card means "checked, nothing found" rather than "not loaded".
  const knownSites=[...sitesByKey].filter(([siteKey])=>siteKey&&(!f.site||siteKey===canonicalSiteName(f.site)));

@@ -48,14 +48,8 @@
 .column-filter-header.open{z-index:20}
 .column-filter-header .sort-header{position:relative}
 .column-filter-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#315fd3;margin-left:2px}
-/* The heading sorts on one click; its filter opens from this small icon at the right (owner, 30 Nov 2026). */
-.column-filter-header.has-filter .sort-header{padding-right:22px}
-.column-filter-trigger{position:absolute;top:50%;right:10px;transform:translateY(-50%);width:20px;height:20px;padding:0;border:0;border-radius:4px;background:transparent;display:grid;place-items:center;color:#9aa7bb;cursor:pointer;z-index:4}
-.column-filter-trigger svg{width:12px;height:12px}
-.column-filter-trigger:hover,.column-filter-trigger:focus-visible,.column-filter-trigger.filtered,.column-filter-header.open .column-filter-trigger{background:#edf3ff;color:#2458d3;outline:0}
-.column-filter-trigger .column-filter-dot{position:absolute;top:1px;right:1px;margin:0}
-@media print{.column-filter-trigger{display:none}}
-[data-printing] .column-filter-trigger{display:none}
+/* The heading itself opens the menu; there is no separate filter button. */
+.column-filter-header .sort-header.filtered{color:#2458d3}
 .column-filter-popover{position:absolute;top:calc(100% + 5px);left:8px;width:210px;max-width:min(240px,calc(100vw - 24px));padding:7px;background:#fff;border:1px solid #d9e1ef;border-radius:7px;box-shadow:0 10px 22px #17233c2e;text-transform:none;letter-spacing:normal;z-index:30;color:#45546d;white-space:normal}
 .column-filter-popover-portal{position:fixed;width:240px;z-index:1000}
 .column-filter-popover-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 2px 6px;border-bottom:1px solid #edf0f5;margin-bottom:6px;color:#34425a;font-size:10px}
@@ -118,3 +112,34 @@
 /* Smart Print menu on its own line above a table drawn by hand (pop-up lists, grids). */
 .smart-print-row{display:flex;justify-content:flex-end;margin:0 0 8px}
 @media print{.smart-print-row{display:none}}
+
+/* Owner, 6 Dec 2026: custom sort, "sort first by, then by, then by" (up to three columns). */
+.report-sort-dialog>.report-sort-level{grid-template-columns:1fr 1fr 34px;align-items:end;padding:16px 24px 0}
+.report-sort-dialog>.report-sort-level:last-of-type{padding-bottom:6px}
+.report-sort-level-remove{width:34px;height:38px;border:1px solid #d9e0ea;border-radius:8px;background:#fff;color:#b42318;font-size:20px;font-weight:700;line-height:1;cursor:pointer}
+.report-sort-level-remove:hover,.report-sort-level-remove:focus-visible{background:#fef3f2;border-color:#b42318;outline:none}
+.report-sort-add{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0;padding:12px 24px 20px;color:#65758b;font-size:12.5px}
+.report-sort-add>button{min-height:36px;padding:0 14px;border:1px dashed #6b2fa8;border-radius:8px;background:#f7f2fc;color:#522e90;font:inherit;font-weight:700;cursor:pointer}
+.report-sort-add>button:hover,.report-sort-add>button:focus-visible{background:#eee8f6;outline:none}
+.report-sort-add>span{flex:1 1 220px}
+/* The Sort button of a report step, beside Smart Print. Never printed. */
+.step-custom-sort{min-height:38px;display:inline-flex;align-items:center;gap:7px;padding:0 14px;border:1px solid #cfd8e3;border-radius:999px;background:#fff;color:#273142;font:inherit;font-size:14px;font-weight:700;white-space:nowrap;cursor:pointer}
+.step-custom-sort svg{width:16px;height:16px}
+.step-custom-sort:hover,.step-custom-sort:focus-visible{border-color:#6b2fa8;color:#522e90;outline:none}
+.step-custom-sort.active{border-color:#6b2fa8;background:#eee8f6;color:#522e90}
+:root[data-theme="dark"] .step-custom-sort,:root[data-theme="dark"] .report-sort-level-remove{background:#1d2d45;border-color:#36516f;color:#dce7f7}
+:root[data-theme="dark"] .step-custom-sort.active,:root[data-theme="dark"] .report-sort-add>button{background:#2a2147;border-color:#a855f7;color:#e9d5ff}
+:root[data-theme="dark"] .report-sort-add{color:#a9b8cf}
+@media print{.step-custom-sort{display:none!important}}
+
+/* Custom sort from the headings of a table drawn by hand (owner, 6 Dec 2026): "+" adds the column as second or third. */
+.sort-th-multi{white-space:nowrap}
+.sort-th-multi>.sort-header{width:auto}
+.sort-level{display:inline-grid;place-items:center;min-width:14px;height:14px;padding:0 3px;border-radius:7px;background:#2458d3;color:#fff;font-size:10px;font-weight:700;line-height:1;letter-spacing:0}
+.sort-then{display:inline-grid;place-items:center;width:16px;height:16px;margin-left:4px;padding:0;border:1px solid #c9d5ea;border-radius:4px;background:#fff;color:#2458d3;cursor:pointer;vertical-align:middle}
+.sort-level::before{content:attr(data-level)}
+.sort-then svg{width:10px;height:10px}
+.sort-then:hover,.sort-then:focus-visible{background:#edf3ff;border-color:#2458d3;outline:0}
+@media print{.sort-then,.sort-level{display:none!important}}
+[data-printing] .sort-then,[data-printing] .sort-level{display:none!important}
+:root[data-theme="dark"] .sort-then{background:#1d2d45;border-color:#36516f;color:#dce7f7}

@@ -11,6 +11,8 @@ const istTime=date=>new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day
 
 // How the release was started, from the workflow event and its Run workflow choice.
 export function releaseTrigger(eventName,when){
+ // Since 5 Dec 2026 every merge to main is released at once; the window and urgent lines are for older runs.
+ if(eventName==='push')return 'Merge to main (released at once)';
  if(eventName==='schedule')return 'Scheduled window (GitHub timer)';
  if(String(when||'').startsWith('Scheduled window'))return 'Scheduled window (Pulse-II trigger)';
  if(String(when||'').startsWith('Urgent'))return 'Urgent release (approved by the owner on Telegram or by OTP)';

@@ -94,6 +94,9 @@ export async function applyPulseSnapshot(pool,input,selectedNames=PULSE_MASTER_N
          data.passwordHash=previous?.passwordHash||hashPassword(randomBytes(32).toString('hex'));
          data.mustChangePassword=previous?.mustChangePassword===true;
        }
+       // A category transfer made in the MIS stays on the machine: Pulse does not know it.
+       const transferred=target==='Equipment master'&&localById.get(String(localId))?.misCategory;
+       if(transferred)data.misCategory=transferred;
        // An unchanged Pulse record needs no write.
        // Each UPDATE statement also bumped the master-data revision, which reloads every master copy.
        if(localById.has(String(localId))&&sameMasterData(localById.get(String(localId)),data))continue;

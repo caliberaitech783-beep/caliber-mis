@@ -17,6 +17,26 @@ test('reports use at most the lane slots; the rest wait their turn instead of ta
   assert.equal(lane.stats().active,0);
 });
 
+test('cache:false never keeps the result: the next run computes again, still inside the lane slots',async()=>{
+  const lane=createReportLane({slots:1,cacheMs:15000});let reads=0;
+  assert.equal(await lane.run('k',async()=>++reads,{cache:false}),1);
+  assert.equal(await lane.run('k',async()=>++reads,{cache:false}),2);
+  assert.equal(lane.stats().cached,0);
+  assert.equal(await lane.run('k',async()=>++reads),3);assert.equal(await lane.run('k',async()=>++reads),3,'kept as before without the option');
+});
+
+// Stage 2b (4 Dec 2026): Refresh on OT & Multiple Duties reads the plan again, and the step presses after it use that plan.
+test('refresh reads again and replaces the kept result; an older read that ends later does not put its result back',async()=>{
+  const lane=createReportLane({slots:2,cacheMs:15000});let reads=0;
+  assert.equal(await lane.run('k',async()=>++reads),1);
+  assert.equal(await lane.run('k',async()=>++reads,{refresh:true}),2,'read again although one is kept');
+  assert.equal(await lane.run('k',async()=>++reads),2,'the next press gets the refreshed result');
+  const slow=deferred(),older=lane.run('j',()=>slow.promise);await tick();
+  assert.equal(await lane.run('j',async()=>'newer',{refresh:true}),'newer','a refresh does not wait for the read already running');
+  slow.resolve('older');assert.equal(await older,'older','the older read still answers its own caller');
+  assert.equal(await lane.run('j',async()=>'third'),'newer','but the kept result stays the newer one');
+});
+
 test('identical requests made together share one read',async()=>{
   const lane=createReportLane({slots:3,cacheMs:0});const gate=deferred();let reads=0;
   const jobs=Array.from({length:5},()=>lane.run('same',async()=>{reads++;await gate.promise;return {rows:1};}));
@@ -67,7 +87,7 @@ test('production sends the dashboard reports through the shared lane and reports
   const logBook=readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
   // registerLogBooks takes the shared lane unless a test passes its own, and hands it to every heavy report.
   assert.match(logBook,/getSiteScope=async session=>logBookSiteScope\(session\),lane=reportLane\}\)\{/);
-  assert.match(logBook,/registerManpowerReports\(app,\{[^}]*,lane\}\);/);
+  assert.match(logBook,/registerManpowerReports\(app,\{[^}]*,lane(?:,scopes:reportScopes)?\}\);/);
   assert.match(logBook,/registerBatchStatusReport\(app,\{[^}]*,lane\}\);/);
   assert.match(logBook,/const body=await lane\.run\(reportKey\('operations',req,\{withScans\}\),async\(\)=>\{/,'Trip Timing, Loading Equipment-wise and the other operations reports too');
   assert.match(readFileSync(new URL('../server.mjs',import.meta.url),'utf8'),/reportLane:reportLane\.stats\(\)/);

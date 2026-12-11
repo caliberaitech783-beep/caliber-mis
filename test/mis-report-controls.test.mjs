@@ -12,33 +12,51 @@ import React from 'react';
 import {transformWithOxc} from 'vite';
 import * as operations from '../src/operations-report-model.mjs';
 import {hasReportSteps} from '../src/saved-report-steps-model.mjs';
+// Up to a month of dates the step reports work their steps out in the browser (6 Dec 2026), with these.
+import {stepReport,stepAnswer,stepOpening} from '../src/saved-report-steps-answer.mjs';
+import {stepsInBrowser} from '../shared/browser-steps.mjs';
 import {scanBatchReport,scanBatchReportTables} from '../shared/scan-batch-report.mjs';
 import * as loadClock from '../src/report-load-clock.mjs';
 import {manpowerCategoryCells} from '../server/rules/manpower-report.mjs';
 import * as filterOptions from '../shared/report-filter-options.mjs';
 // OT & Multiple Duties counts duty rows, people and REVIEW rows apart (owner, 1 Dec 2026, E3).
 import * as otUnits from '../src/ot-duty-units.mjs';
+import {servedLoadText,stepKind} from '../src/timing-steps-client.mjs';
+// The Trip Timing tab shows the link to Trip Exception Time only to logins that may use that page.
+import {canAskTripException} from '../shared/mis-application-access.mjs';
+// OT & Multiple Duties asks the server for the steps on screen (4 Dec 2026); the stub answers from the data slot's reading.
+import {otStepsStub} from './helpers/ot-steps-stub.mjs';
 
 const ReportSection=()=>null;
 const nodes=(tree,type)=>{const found=[];const visit=node=>{if(Array.isArray(node))return node.forEach(visit);if(!React.isValidElement(node))return;if(node.type===type)found.push(node);visit(node.props.children);visit(node.props.rowsView)};visit(tree);return found};
 // The Trip Timing tab hands its plain table to the delay view as `rowsView` (its "All trip rows" sub-tab).
 const TripTimingReport=()=>null;
 // The Loading Equipment-wise tab does the same with its "All machines list" sub-tab.
-const LoadingMachineReport=()=>null;
-// The reports that were one long table open in steps (owner, 17 Nov 2026). Since 18 Nov 2026 the server works the steps
-// out (test/operations-steps-api.test.mjs); the screen hands the server's answer and what is open to the steps.
+const LoadingMachineReport=()=>null,ShiftChartReport=()=>null,PerformanceMarksReport=()=>null;
+// Since 3 Dec 2026 those two ask the server for the steps they have open (test/timing-steps-screens.test.mjs); here the
+// first answer has not come yet.
+const useTimingSteps=()=>({view:null,answered:null,current:false,busy:true,error:'',options:null,totals:null,rows:null,stats:null,startedAt:0,loadMs:0,pulseBreakdownsError:''});
+// The reports that were one long table open in steps (owner, 17 Nov 2026). From 18 Nov 2026 the server worked the steps
+// out (test/operations-steps-api.test.mjs). Since 6 Dec 2026 (owner: "do the same old way for loading chart also and all
+// the connected report") the screen works them out itself for up to a month of dates, from the reading it downloaded
+// once; for longer dates it still hands the server's answer and what is open to the steps.
 const SavedReportSteps=()=>null;
 const CLOSED_STEPS={site:'',slot:null,category:null};
-// The slot of the step reading's state in SavedOperationReports (after filters, data, error, busy, reload, monthly,
-// the loading clock and what is open), and an answer for one report and its filters.
+// The slot of the server step reading's state in SavedOperationReports (after filters, data, error, busy, reload,
+// monthly, the loading clock and what is open), and a server answer for one report and its filters.
 const STEP_SLOT=8;
-const stepAnswer=(id,f,levels={sites:{rows:[],total:null},slots:null,categories:null,table:null})=>({result:{totals:{logbooks:1,assets:1,trips:1,reportRows:1},note:'',levels},answered:CLOSED_STEPS,options:null,error:'',busy:false,startedAt:0,loadMs:0,
+const serverAnswer=(id,f,levels={sites:{rows:[],total:null},slots:null,categories:null,table:null})=>({result:{totals:{logbooks:1,assets:1,trips:1,reportRows:1},note:'',levels},answered:CLOSED_STEPS,options:null,error:'',busy:false,startedAt:0,loadMs:0,
  answeredFor:JSON.stringify([id,f.from,f.to,f.site,f.shift,f.asset,f.employee,f.workOrder,false])});
+// What a step report holds once its download has come (the data slot): the step reading of its dates, with the scanned
+// cards for Scan Review. And the lines the screen must work out from it, with the arithmetic the server answers with.
+const stepReading=(id,records,f)=>({records,readParts:id==='scans'?'steps-cards':'steps',reportRange:f.from+'|'+f.to});
+const linesHere=(id,records,f,open=CLOSED_STEPS)=>{const reading={all:operations.normalise(records),assets:[],shifts:[],cards:[],scanConnected:null},filters={...f,loading:''};
+ return stepAnswer(reading,stepReport(reading,id,filters,false),{id,filters,open:stepOpening(open)});};
 async function component(file,name,scope={},initial=[]){
   const source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8');
   const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function'),file,{jsx:{runtime:'classic'}});
   const slots=[...initial];let cursor=0;
-  const environment={...loadClock,...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement("table",rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,encodeDateRange,parseDateRange,isDeletableScanCard,isAbortableScanCard,compactLogBookLabel,canonicalSiteName,SmartSelect: "select",TripTimingReport,LoadingMachineReport,SavedReportSteps,CLOSED_STEPS,hasReportSteps,React,useRef:()=>({current:null}),useEffect:()=>{},useMemo:fn=>fn(),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value]},...scope};
+  const environment={...loadClock,...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement("table",rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,encodeDateRange,parseDateRange,isDeletableScanCard,isAbortableScanCard,compactLogBookLabel,canonicalSiteName,SmartSelect: "select",TripTimingReport,LoadingMachineReport,ShiftChartReport,PerformanceMarksReport,SavedReportSteps,CLOSED_STEPS,hasReportSteps,stepReport,stepAnswer,stepOpening,stepsInBrowser,React,useTimingSteps,useOtSteps:otStepsStub(()=>slots[1]?.payload),servedLoadText,stepKind,canAskTripException,useCallback:fn=>fn,useRef:()=>({current:null}),useEffect:()=>{},useMemo:fn=>fn(),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value]},...scope};
   const render=new Function(...Object.keys(environment),code+';return '+name)(...Object.values(environment));
   const draw=props=>{cursor=0;return render({...props,ReportSection})};
   draw.slots=slots;
@@ -50,15 +68,88 @@ test('all operational reports use shared controls with full filtered data, prese
   const filters={from:'2026-12-01',to:'2026-12-31',site:'Site A',shift:'',asset:'',employee:'',workOrder:'',loading:''};
   const data={records},render=await component('operations-reports.jsx','SavedOperationReports',operations,[filters,data,'',false,0,false]);
   for(const {id} of operations.operationReports.filter(r=>!['manpower','employee','ot'].includes(r.id))){
-    render.slots[STEP_SLOT]=stepAnswer(id,filters);
+    // What the screen holds once its download has come: a step report the step reading of its dates, the others theirs.
+    render.slots[1]=hasReportSteps(id)?stepReading(id,records,filters):data;
+    render.slots[STEP_SLOT]=serverAnswer(id,filters);
     const tree=render({session:{token:'test'},reportId:id}),selected=operations.filterRecords(operations.normalise(records),filters);
     const expected=operations.buildOperationReport(id,selected,{...data,filters,monthly:false});
+    // Trip Timing and Loading (Chart) draw their screen at once, with no cards: it tells the page what is open and the
+    // server answers it; the "All rows" table comes from the server too, when its tab is open.
+    // 6 Dec 2026 (owner: "Do this way"): Trip Timing & Gap is worked out in the browser again, from the cards of the
+    // dates downloaded once, with the approved exception times that came with them; it tells the server nothing.
+    if(id==='timing'){
+      const [screen]=nodes(tree,TripTimingReport);
+      assert.ok(screen,'timing draws its screen');
+      assert.equal(screen.props.onState,undefined,'timing: no press goes to the server');
+      assert.equal(screen.props.served,undefined,'timing: no step comes from the server');
+      assert.equal(screen.props.records.length,selected.length,'timing: every card of the filters is worked out in the browser');
+      assert.deepEqual(screen.props.approvedRules,[],'timing: the approved exception times of the download');
+      const again=nodes(render({session:{token:'test'},reportId:id}),TripTimingReport)[0];
+      assert.equal(again.props.approvedRules,screen.props.approvedRules,'the same list at each draw, so the trips are not worked out again');
+      continue;
+    }
+    // The same evening ("do the same old way for loading chart also and all the connected report"): Loading (Chart)
+    // too. Its four tabs are worked out in the browser from the same download; it tells the server nothing.
+    if(id==='loading'){
+      const [screen]=nodes(tree,LoadingMachineReport);
+      assert.ok(screen,'loading draws its screen');
+      assert.equal(screen.props.onState,undefined,'loading: no press goes to the server');
+      assert.equal(screen.props.served,undefined,'loading: no step comes from the server');
+      assert.equal(screen.props.records.length,selected.length,'loading: every card of the filters is worked out in the browser');
+      assert.deepEqual(Object.keys(screen.props).filter(key=>['assets','fleet','batches','pulseBreakdowns','pulseBreakdownsError'].includes(key)).sort(),['assets','batches','fleet','pulseBreakdowns','pulseBreakdownsError'],'loading: the masters, batches, fleet and Pulse breakdowns of the download');
+      // The "All machines list" tab is the table built here from the same cards.
+      const [rows]=nodes(screen.props.rowsView,ReportSection);
+      assert.deepEqual(rows.props.rows,expected.rows,'loading: All machines list');
+      assert.deepEqual(rows.props.columns.map(c=>c.label),expected.columns,'loading: All machines list columns');
+      continue;
+    }
+    // Shift Chart (All Machines) (owner, 9 Dec 2026): worked out in the browser from the same download as Loading (Chart),
+    // with the approved exception times; it has no table of its own and asks the server only for the commentary of a shift.
+    if(id==='shift-chart'){
+      const [screen]=nodes(tree,ShiftChartReport);
+      assert.ok(screen,'shift chart draws its screen');
+      assert.equal(screen.props.records.length,selected.length,'shift chart: every card of the filters');
+      assert.deepEqual(screen.props.tripExceptions,[],'shift chart: the approved exception times of the download');
+      assert.equal(screen.props.token,'test');
+      assert.equal(nodes(tree,LoadingMachineReport).length,0);
+      continue;
+    }
+    // Performers · Marks out of 100 (owner, 10 Dec 2026; dashboard Sr 10): worked out in the browser from the same download,
+    // from every kind of log book, with the Pulse breakdowns and the approved exception times. It asks the server nothing more.
+    if(id==='marks'){
+      const [screen]=nodes(tree,PerformanceMarksReport);
+      assert.ok(screen,'marks draws its screen');
+      assert.equal(screen.props.records.length,selected.length,'marks: every card of the filters');
+      assert.deepEqual(Object.keys(screen.props).sort(),['ReportSection','assets','dataReady','filters','period','pulseBreakdowns','pulseBreakdownsError','records','tripExceptions'],'marks: the cards, the masters, the Pulse breakdowns and the exception times of the download');
+      assert.deepEqual(screen.props.tripExceptions,[]);assert.equal(screen.props.token,undefined,'marks: no request of its own');
+      assert.equal(nodes(tree,ShiftChartReport).length,0);assert.equal(nodes(tree,ReportSection).length,0,'marks: no table of the old kind');
+      continue;
+    }
     if(hasReportSteps(id)){
       const [steps]=nodes(tree,SavedReportSteps);
       assert.ok(steps,id+' opens in steps');assert.equal(nodes(tree,ReportSection).length,0,id);
-      assert.equal(steps.props.levels,render.slots[STEP_SLOT].result.levels,id+': the steps draw the server’s answer');
+      // A month of dates: the lines are worked out here from the reading, not taken from a server answer.
+      const here=linesHere(id,records,filters);
+      assert.deepEqual(steps.props.levels,here.levels,id+': the steps draw the lines worked out in the browser');
+      assert.notEqual(steps.props.levels,render.slots[STEP_SLOT].result.levels,id+': not a server answer');
+      if(['daily','vehicle','equipment','vehicle-trips','shift','utilisation','site','trends'].includes(id))assert.ok(here.levels.sites.rows.length>0,id+': Step 1 has its site lines');
+      assert.deepEqual(steps.props.answered,steps.props.open,id+': always worked out for what is open now');
+      assert.equal(steps.props.busy,false,id);
       assert.deepEqual(steps.props.open,CLOSED_STEPS,id+': a report opens at Step 1');
       assert.equal(steps.props.dataReady,true,id);
+      // A press opens the step under it from the same reading, at once.
+      if(here.levels.sites.rows.length){
+        const opened={site:here.levels.sites.rows[0].key,slot:null,category:null};steps.props.onOpen(opened);
+        const pressed=nodes(render({session:{token:'test'},reportId:id}),SavedReportSteps)[0];
+        assert.deepEqual(pressed.props.levels,linesHere(id,records,filters,opened).levels,id+': Step 2 from the same reading');
+        assert.ok(pressed.props.levels.slots,id+': Step 2 is open');assert.deepEqual(pressed.props.answered,opened,id);assert.equal(pressed.props.dataReady,true,id);
+        const slotLine=pressed.props.levels.slots.rows[0],deeper={...opened,slot:{key:slotLine.date+'|'+slotLine.shift,siteKey:''},category:{key:'*',label:'All categories'}};
+        pressed.props.onOpen(deeper);
+        const table=nodes(render({session:{token:'test'},reportId:id}),SavedReportSteps)[0].props.levels;
+        assert.deepEqual(table,linesHere(id,records,filters,deeper).levels,id+': Step 3 and Step 4 from the same reading');
+        assert.ok(table.categories&&table.table,id+': Step 4 is open');
+        steps.props.onOpen(CLOSED_STEPS);
+      }
       assert.equal(steps.props.recordDateFilter.value,encodeDateRange('2026-12-01','2026-12-31'));
       assert.equal(steps.props.period,'2026-12-01 to 2026-12-31');
       continue;
@@ -72,16 +163,48 @@ test('all operational reports use shared controls with full filtered data, prese
     assert.equal(sections[0].props.recordDateFilter.value,encodeDateRange('2026-12-01','2026-12-31'));
     assert.ok(sections[0].props.reportKey&&!sections[0].props.reportKey.includes('2026-12'),'saved view identity is independent of the chosen dates');
   }
+  render.slots[1]=stepReading('vehicle',records,filters);
   assert.equal(nodes(render({session:{token:'test'},reportId:'vehicle'}),'button').some(n=>n.props.children==='Print / Save PDF'),false);
+  // A step reading is never handed to a report that does not open in steps (it waits for its own reading).
+  assert.equal(nodes(render({session:{token:'test'},reportId:'timing'}),TripTimingReport).length,0);
+  assert.equal(nodes(render({session:{token:'test'},reportId:'loading'}),LoadingMachineReport).length,0);
+  // Nor is another report's reading worked out into steps.
+  render.slots[1]=data;
+  assert.equal(nodes(render({session:{token:'test'},reportId:'vehicle'}),SavedReportSteps).length,0,'only a step reading is worked out into steps');
+  // Dates longer than a month still ask the server for each step: the screen hands on the server's answer.
+  {const long={...filters,from:'2026-11-15'};
+   assert.equal(stepsInBrowser(filters.from,filters.to),true);assert.equal(stepsInBrowser(long.from,long.to),false);
+   const view=await component('operations-reports.jsx','SavedOperationReports',operations,[long,stepReading('daily',records,filters),'',false,0,false]);
+   view.slots[STEP_SLOT]=serverAnswer('daily',long);
+   const [steps]=nodes(view({session:{token:'test'},reportId:'daily'}),SavedReportSteps);
+   assert.equal(steps.props.levels,view.slots[STEP_SLOT].result.levels,'longer dates: the steps draw the server’s answer');
+   assert.equal(steps.props.answered,CLOSED_STEPS);assert.equal(steps.props.dataReady,true);
+   // Trip Timing & Gap and Loading (Chart) too: the cards of more than a month cannot be downloaded in one piece, so
+   // for such dates they ask the server for the steps on screen, as both did from 3 to 6 Dec 2026.
+   for(const [id,Screen] of [['timing',TripTimingReport],['loading',LoadingMachineReport]]){
+    const [shown]=nodes(view({session:{token:'test'},reportId:id}),Screen);
+    assert.ok(shown,id+' draws its screen for longer dates');
+    assert.ok(shown.props.served,id+': longer dates come from the server');assert.equal(typeof shown.props.onState,'function',id);assert.equal(shown.props.records,undefined,id+': no card is downloaded');}}
 });
 
 test('opening an operational saved date range keeps its table mounted and blocks exports until matching data arrives',async()=>{
  const filters={from:'2026-11-01',to:'2026-11-04',site:'',shift:'',asset:'',employee:'',workOrder:'',loading:''};
- const render=await component('operations-reports.jsx','SavedOperationReports',operations,[filters,{records:[],reportRange:'2026-11-01|2026-11-04'},'',false,0,false]);
- render.slots[STEP_SLOT]=stepAnswer('daily',filters);
+ // Worked out in the browser (up to a month of dates): the reading of the dates before stays on screen, not ready.
+ const render=await component('operations-reports.jsx','SavedOperationReports',operations,[filters,stepReading('daily',[],filters),'',false,0,false]);
  let section=nodes(render({session:{token:'test'},reportId:'daily'}),SavedReportSteps)[0];assert.equal(section.props.dataReady,true);
  section.props.recordDateFilter.onChange(encodeDateRange('2026-11-02','2026-11-03'));
  section=nodes(render({session:{token:'test'},reportId:'daily'}),SavedReportSteps)[0];assert.ok(section,'restoring dates must not unmount the pending saved Print action');assert.equal(section.props.dataReady,false);assert.equal(section.props.recordDateFilter.value,encodeDateRange('2026-11-02','2026-11-03'));
+ // While the reading is on its way (busy) the steps are not ready either.
+ render.slots[1]=stepReading('daily',[],{from:'2026-11-02',to:'2026-11-03'});render.slots[3]=true;
+ assert.equal(nodes(render({session:{token:'test'},reportId:'daily'}),SavedReportSteps)[0].props.dataReady,false);
+ render.slots[3]=false;
+ assert.equal(nodes(render({session:{token:'test'},reportId:'daily'}),SavedReportSteps)[0].props.dataReady,true);
+ // Asked from the server (longer dates): the answer before stays on screen, not ready, until the new one comes.
+ const long={...filters,to:'2026-12-10'},served=await component('operations-reports.jsx','SavedOperationReports',operations,[long,null,'',false,0,false]);
+ served.slots[STEP_SLOT]=serverAnswer('daily',long);
+ section=nodes(served({session:{token:'test'},reportId:'daily'}),SavedReportSteps)[0];assert.equal(section.props.dataReady,true);
+ section.props.recordDateFilter.onChange(encodeDateRange('2026-11-02','2026-12-09'));
+ section=nodes(served({session:{token:'test'},reportId:'daily'}),SavedReportSteps)[0];assert.ok(section,'the answer before stays on screen');assert.equal(section.props.dataReady,false);
 });
 
 test('VLB and ELB batch reports hide individual trip and loading equipment sections while retaining scoped card data',async()=>{
@@ -304,7 +427,10 @@ test('manpower reports export complete selected data, separate shift hours, and 
  // Cards to correct: one line on the OT and attendance pages, the full list on Manpower by Category.
  {const flawed={...payload,exceptions:[{id:'x',date:filters.from,site:'Sasti OC',siteKey:'sasti ob',shift:'S1',logBook:'VLB',reason:'Equipment master match is missing.'}],attendanceEquipment:[],attendanceSites:[],attendanceShifts:[]};
   const page=async reportId=>(await component('manpower-reports.jsx','ManpowerReports',{OPERATIONAL_START:'2026-11-01'},[filters,{query:reportId==='ot'?otQuery:viewQuery({attendance:'equipment',manpower:'category-counts'}[reportId]),payload:flawed},'',false,0,{}]))({session:{token:'test'},reportId,onSelect:()=>{}});
-  for(const reportId of ['ot','attendance']){const tree=await page(reportId),line=nodes(tree,'details').find(n=>n.props.className==='mp-notes mp-review');assert.equal(nodes(line,'summary')[0].props.children.join(''),'1 saved card needs correction (list for the MIS team)',reportId);assert.deepEqual(nodes(line,ReportSection).map(n=>[n.props.category,n.props.rows.length,n.props.recordDateFilter]),[['manpower-review',1,false]]);}
+  // OT & Multiple Duties asks the server for the list when it is opened (4 Dec 2026), so its line is opened first.
+  const opened=async reportId=>{const view=await component('manpower-reports.jsx','ManpowerReports',{OPERATIONAL_START:'2026-11-01'},[filters,{query:reportId==='ot'?otQuery:viewQuery({attendance:'equipment',manpower:'category-counts'}[reportId]),payload:flawed},'',false,0,{}]);
+   const find=()=>nodes(view({session:{token:'test'},reportId,onSelect:()=>{}}),'details').find(n=>n.props.className==='mp-notes mp-review');if(reportId==='ot')find().props.onToggle({currentTarget:{open:true}});return find();};
+  for(const reportId of ['ot','attendance']){const line=await opened(reportId);assert.equal(nodes(line,'summary')[0].props.children.join(''),'1 saved card needs correction (list for the MIS team)',reportId);assert.deepEqual(nodes(line,ReportSection).map(n=>[n.props.category,n.props.rows.length,n.props.recordDateFilter]),[['manpower-review',1,false]]);}
   const full=await page('manpower');assert.equal(nodes(full,'details').filter(n=>n.props.className==='mp-notes mp-review').length,0);assert.equal(nodes(full,ReportSection).at(-1).props.category,'manpower-review');
   assert.equal(nodes((await ot())(),'details').filter(n=>n.props.className==='mp-notes mp-review').length,0,'no line when nothing needs correction');}
  const tree=render({session:{token:'test'},reportId:'manpower',onSelect:()=>{}});assert.ok(nodes(tree,ReportSection).length>0);nodes(tree,'input').find(n=>n.props.type==='date').props.onChange({target:{value:'2026-11-09'}});

@@ -67,7 +67,7 @@ test('the sheet is read under its title line: IDs, names, dates as Excel dates, 
  assert.deepEqual(sheet.people[0],{row:3,sr:'1',id:'CMPL901001',number:'901001',name:'RAM KUMAR',designation:'TIPPER DRIVER',marks:['P','P','P','P','']});
  assert.equal(sheet.people[2].number,'901003','a space inside the ID does not matter');
  assert.equal(sheet.people.find(p=>p.id==='TRAINEE').number,'','an ID that is no Caliber ID is kept and named');
- assert.deepEqual(sheet.noId,[{row:17,name:'NO ID MAN'}]);
+ assert.deepEqual(sheet.noId.map(line=>[line.row,line.name,line.marks.length]),[[17,'NO ID MAN',sheet.dates.length]],'a line with no EMP. ID keeps its marks, for Give the ID');
  // An Excel day number (a date cell in a format the reader does not know) and a written date are dates too.
  assert.equal(headingDate(46327),'2026-11-01');assert.equal(headingDate('02-11-2026'),'2026-11-02');assert.equal(headingDate('3-Nov-26'),'2026-11-03');
  assert.equal(headingDate(7),'');assert.equal(headingDate('Present Total'),'');
@@ -82,8 +82,9 @@ test('a sheet that is not an attendance sheet is refused with the reason',()=>{
  assert.throws(()=>parseAttendanceSheet([HEAD]),/No employee line/);
 });
 
-test('marks: P in any case is present, A absent, PL and the like leave, "-" not on the roll',()=>{
- for(const [mark,kind] of [['P','present'],['p','present'],['P1','present'],[' P ','present'],['A','absent'],['a','absent'],['PL','leave'],['WO','leave'],['-','none'],['','blank'],[null,'blank'],['XX','unknown'],['P4X','unknown']])assert.equal(markKind(mark),kind,String(mark));
+// V is VTC (owner, 6 Dec 2026: "yes v is vtc"): a mark of its own, no longer "not understood".
+test('marks: P in any case is present, A absent, V is VTC, PL and the like leave, "-" not on the roll',()=>{
+ for(const [mark,kind] of [['P','present'],['p','present'],['P1','present'],[' P ','present'],['A','absent'],['a','absent'],['V','vtc'],['v','vtc'],[' V ','vtc'],['VTC','vtc'],['vtc','vtc'],['PL','leave'],['WO','leave'],['-','none'],['','blank'],[null,'blank'],['XX','unknown'],['P4X','unknown'],['VV','unknown'],['V1','unknown']])assert.equal(markKind(mark),kind,String(mark));
 });
 
 test('the same name written two ways is not a name mismatch; another name is',()=>{
@@ -160,7 +161,7 @@ test('each kind of mismatch is found, with the correction required',()=>{
  assert.deepEqual(result.notInSheet.map(p=>[p.id,p.name,p.dates]),[['CMLL908888','EXTRA DRIVER',[iso(2)]]],'4 Nov has no column, so its duty is not held against the sheet');
  assert.deepEqual(result.listedOnly.map(p=>[p.id,p.name]),[['907777','LISTED ONLY']]);
  assert.deepEqual(result.noColumn,[{date:iso(4),duties:1,locked:true}]);
- assert.deepEqual(result.counts,{'no-id':1,'id-unreadable':1,'id-not-found':1,'id-twice':2,'id-left':1,'name-other':1,'name-fuller':1,'name-spelling':1,site:1,'no-duty':3,'card-not-counted':0,duty:2,'other-site':1,mark:1,blank:1,'no-column':1,'not-in-sheet':1});
+ assert.deepEqual(result.counts,{'no-id':1,'id-unreadable':1,'id-not-found':1,'id-twice':2,'id-left':1,'name-other':1,'name-fuller':1,'name-spelling':1,site:1,'no-duty':3,'card-not-counted':0,duty:2,'other-site':1,'vtc-no-entry':0,mark:1,blank:1,'no-column':1,'not-in-sheet':1});
  // The person HR marks LEFT has P marks and no card: that is said as well, in one line.
  assert.deepEqual(result.corrections.filter(c=>c.id==='CMPL901006').map(c=>c.kind),['id-left','no-duty']);
  assert.equal(result.totals.corrections,result.corrections.length);
@@ -319,7 +320,10 @@ test('the tab sits after the sheet upload tab, which is beside Attendance Month-
  const read=name=>fs.readFileSync(new URL(name,import.meta.url),'utf8');
  const screen=read('../src/manpower-reports.jsx');
  assert.match(screen,/\['attendance-month','Attendance Month-wise'\],\['attendance-site-sheet','Site Sheet vs Trip Card'\],\['attendance-sheet','Attendance Sheet Mismatch'\],\['attendance-trip-bio','Trip Card vs Bio-punch'\]\];/);
- assert.match(screen,/if\(!valid\|\|sheetCheck\)\{setBusy\(false\)/,'the tab does not start the Manpower read');
+ // Stage 2b (4 Dec 2026): the OT tab did not start it either; it asked the server for its steps. Since 6 Dec 2026 (owner:
+ // the old way) the OT tab reads its reading here again (view=ot&parts=steps) and works its steps out in the browser
+ // (src/ot-steps-browser.mjs), so only the sheet check leaves the read off.
+ assert.match(screen,/if\(!valid\|\|sheetCheck(?:\|\|otTab)?\)\{setBusy\(false\)/,'the tab does not start the Manpower read');
  // Owner, 25 Nov 2026: the tab holds two checks, HR sheet vs Biometric first and this one (Trip card vs Biometric).
  assert.match(screen,/if\(sheetCheck\)return <section[\s\S]*?<AttendanceSheetMismatch session=\{session\} ReportSection=\{ReportSection\}\/>/);
  assert.match(read('../src/hr-sheet-biometric.jsx'),/<AttendanceSheetCheck session=\{session\}\/>/);

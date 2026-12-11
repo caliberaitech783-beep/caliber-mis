@@ -1,3 +1,4 @@
+import {activeBookReader} from './shared/active-log-books.mjs';
 import {registerLmvImport} from './server/routes/lmv-import.mjs';
 import {reportLane} from './server/services/report-lane.mjs';
 import {attendanceAnswerCache,attendanceReadyAnswers,attendanceDayPieces,otDayCards} from './server/services/attendance-answer-cache.mjs';
@@ -8,6 +9,7 @@ import {registerClientErrorReports} from './server/routes/client-error-report.mj
 import {scanDuplicateFlags} from './server/services/scan-duplicates.mjs';
 import {environmentLabelFromEnv} from './shared/environment-label.mjs';
 import {isMisAdministrator,requireMisAdministrator} from './shared/mis-admin-access.mjs';
+import {REPORT_LINK_WORDS,mayOpenReportLink,reportLinkDownload,reportLinkFileName,reportLinkId,reportLinkKind,reportLinkPage,reportLinkRefusal} from './shared/report-link.mjs';
 import {registerMisTelegram} from './server/routes/mis-telegram.mjs';
 import {registerReleaseNotice,RELEASE_NOTICE_PURPOSE} from './server/routes/release-notice.mjs';
 import {registerVehicleTransferExpress} from './server/routes/vehicle-transfer-express.mjs';
@@ -26,7 +28,6 @@ import {sendDeletionOtp as sendScopedDeletionOtp,sendReleaseOtp} from './server/
 import {registerReleaseOtp} from './server/routes/release-otp.mjs';
 import {createReleaseOtpDelivery,createReleaseApprovalDelivery,createReleaseApprovalSample,releaseApproverLogins,ownerTelegramLogins} from './server/services/release-otp-delivery.mjs';
 import {registerReleaseReport} from './server/routes/release-report.mjs';
-import {createReleaseWindowTrigger} from './server/services/release-window-trigger.mjs';
 import {createScanBatchReporter,scanBatchReportEnabled} from './server/services/scan-batch-report.mjs';
 import {createHealthReporter,healthReportEnabled,isLiveSlot} from './server/services/health-report.mjs';
 import {createGithubOidcVerifier} from './server/services/github-oidc.mjs';
@@ -47,13 +48,17 @@ import {registerMisSharedSignIn} from './server/routes/mis-shared-signin.mjs';
 import {sharedMisDashboardIdentity} from './server/rules/mis-dashboard-identity.mjs';
 import {registerMasterSync} from './server/routes/master-sync.mjs';
 import {createHrEmployeeSync} from './server/services/hr-employee-sync.mjs';
+import {createHrDeputationWatch} from './server/services/hr-deputations.mjs';
+import {isOneDayOtpHead} from './shared/hr-deputations.mjs';
 import {createHrEmployeeMinuteCopy} from './server/services/hr-employee-minute-copy.mjs';
 import {createDriveSpaceAlert} from './server/services/drive-space-alert.mjs';
+import {createExchangeFilingWatch,EXCHANGE_FILING_LOGINS} from './server/services/exchange-filing-watch.mjs';
 import {createShiftRuleReminder} from './server/services/shift-rule-reminder.mjs';
 import {createHrSiteMoveOutbox} from './server/services/hr-site-move-outbox.mjs';
 import {createHrBatchOutbox} from './server/services/hr-batch-outbox.mjs';
 import {createHrAttendanceDayWatch} from './server/services/hr-attendance-day-watch.mjs';
 import {registerEmployeeMaster} from './server/routes/employee-master.mjs';
+import {registerCdirHrCompare} from './server/routes/cdir-hr-compare.mjs';
 import {createEmployeeMasterDoor,registerEmployeeMasterDoor} from './server/routes/employee-master-door.mjs';
 import {createAttendanceApproval,registerAttendanceApproval} from './server/routes/attendance-approval.mjs';
 import {createHrAttendanceChange,registerHrAttendanceChange} from './server/routes/hr-attendance-change.mjs';
@@ -63,18 +68,23 @@ import {registerAFormMaster} from './server/routes/a-form-master.mjs';
 import {registerErpEmployees} from './server/routes/erp-employee-source.mjs';
 import {registerEmployeeSiteMoves} from './server/routes/employee-site-move.mjs';
 import {registerCaliberRecheck} from './server/routes/caliber-recheck.mjs';
+import {registerCategoryTransfer} from './server/routes/category-transfer.mjs';
 import {registerAttendanceMasters} from './server/routes/attendance-masters.mjs';
 import {createFinalRoster,registerFinalRoster} from './server/routes/final-roster.mjs';
+import {createPayLists,registerPayLists} from './server/routes/pay-lists.mjs';
+import {createTelegramSendPdf,registerTelegramSendPdf} from './server/routes/telegram-send-pdf.mjs';
 import {createLeaveMaster,registerLeaveMaster} from './server/routes/leave-master.mjs';
 import {createSalary,registerSalary} from './server/routes/salary.mjs';
 import {createPayrollDashboard,registerPayrollDashboard} from './server/routes/payroll-dashboard.mjs';
 import {createSalaryApproval,registerSalaryApproval} from './server/routes/salary-approval.mjs';
+import {createSalaryRerun,registerSalaryRerun} from './server/routes/salary-rerun.mjs';
 import {registerSalaryHoldHr} from './server/routes/salary-hold-hr.mjs';
 import {createWorkingNowHr,registerWorkingNowHr} from './server/routes/working-now-hr.mjs';
 import {createSalaryTracker,registerSalaryTracker} from './server/routes/salary-tracker.mjs';
 import {createSalaryBank,registerSalaryBank} from './server/routes/salary-bank.mjs';
 import {createSalaryNotices} from './server/routes/salary-notices.mjs';
 import {createSalaryHrLoans} from './server/routes/salary-hr-loans.mjs';
+import {createSalaryHrIncrements} from './server/routes/salary-hr-increments.mjs';
 import {registerLocalDocumentScanning} from './server/routes/local-document-scanning.mjs';
 import {createLocalCardArchive,scanArchiveConfig} from './server/services/scan-card-archive.mjs';
 import {registerBulkCardScanning} from './server/routes/bulk-card-scanning.mjs';
@@ -88,6 +98,7 @@ import {registerTripVerification} from './server/routes/pulse-trip-verification.
 import {registerLogBooks} from './server/routes/log-book.mjs';
 import {attendanceDayStoreEnabled} from './server/services/attendance-day-store.mjs';
 import {operationsDayStoreEnabled} from './server/services/operations-day-store.mjs';
+import {reportPrebuildEnabled} from './server/services/report-pieces.mjs';
 import {accountLedgerQueries} from './server/rules/iboss-account-ledger.mjs';
 import {bdmsChatAnswer,bdmsChatCanRead,bdmsChatFlow,bdmsChatQueryAllowed,bdmsChatIntent} from './shared/telegram-bdms-chatbot.mjs';
 import {bdmsChatConversation} from './server/rules/telegram-bdms-conversation.mjs';
@@ -135,6 +146,8 @@ import {certificateSummary,generatePrintHelperSigning,resolvePrintHelperSigning,
 import {createSessionStore} from './server/services/auth-session.mjs';
 import {repairLegacySessionDefaults} from './server/rules/auth-session-schema.mjs';
 import {initializeLoginHistory,registerLoginHistoryRoutes,registerSignInLocationRoute} from './server/routes/user-login-history.mjs';
+import {registerTabUsageRoutes} from './server/routes/tab-usage.mjs';
+import {registerPrintDownloadLog} from './server/routes/print-download-log.mjs';
 import {createSignInLocationGuard} from './server/rules/sign-in-location.mjs';
 import {parseIndiaRequestDateTime} from './shared/request-time.mjs';
 import {REQUEST_TIMELINE_FIELDS,parseRequestTimelineTimestamp,requestExpectedCompletionValue,validateRequestTimelineChange,buildRequestTimelineChanges,requestTimelineEvents,requestTimelineDurations} from './shared/request-timeline.mjs';
@@ -169,7 +182,7 @@ import {applyLatestTransfer,equipmentMatchKeys,isAllowedOracleEquipment,latestTr
 import {createTicketMailer,sendTicketRaisedEmail,ticketEmailConfiguration} from './server/services/ticket-email.mjs';
 import {sendScheduledOemEmails} from './server/services/oem-breakdown-email.mjs';
 import {registerOemEmailAdmin} from './server/routes/oem-email-admin.mjs';
-import {requireUserSessionView,isSessionViewOnlyUser} from './shared/user-session-access.mjs';
+import {requireUserSessionView,isSessionViewOnlyUser,canForceCloseUserSessions,canMessageUsers} from './shared/user-session-access.mjs';
 import {bdAgeingReportHandler} from './shared/bd-ageing-report.mjs';
 import {backupDiagnostic,deliveryDiagnostic,diagnosticState,formatBytes,runDiagnostics} from './server/services/system-diagnostics.mjs';
 import {createPerformanceMonitor,performanceDiagnostic,trackPoolClients,normalizeRoutePath} from './server/services/performance-monitor.mjs';
@@ -212,6 +225,7 @@ import {buildSiteFleetReportTables,buildSiteReportMessage,reportSites,siteReport
 import {ADMIN_LOCK_TICKET_CUTOFF,ADMIN_LOCK_POLICY_PAUSED,isLockableAdmin,isTrueSuperAdmin} from './server/rules/admin-lock-policy.mjs';
 import {activeRequestConflictMessage,isActiveMaintenanceRequest} from './shared/request-conflict.mjs';
 import {AUDIT_HIDDEN_EVENT_TYPES,auditChangedFields,auditDateRange,auditIndiaDateKey,auditPayrollRefusal,auditRepeatGate,auditRouteDetails,auditSafeError,auditShouldRecord,auditSubmittedFields} from './server/rules/audit-trail.mjs';
+import {auditDetailsRecord,auditDetailsText} from './shared/audit-details.mjs';
 import {requestDeletionBlocker,requestDeletionSnapshot,normalizeDeletionReferences,REQUEST_BULK_DELETE_LIMIT} from './shared/request-deletion.mjs';
 import {duplicateUsername,lockUsernamesForWrite} from './server/rules/user-username.mjs';
 import {canReadDashboardEquipment,currentDashboardUserCandidate,dashboardEquipmentScope,dashboardEquipmentScopeIsUsable,dashboardSessionFromProfile,scopeDashboardEquipmentRecords} from './server/rules/dashboard-equipment-access.mjs';
@@ -505,7 +519,7 @@ function auditEventHidden(eventType='',action=''){
 const AUDIT_VISIBLE_SCOPE_SQL=`event_type NOT IN ('Activity','Workflow','Workflow timeline') AND NOT (event_type='Security' AND lower(action) IN ('login','logout','administrator login','user login'))`;
 const AUDIT_EVENT_PROJECTION=`id,event_type AS "eventType",outcome,actor_login AS "actorLogin",actor_name AS "actorName",
   actor_role AS "actorRole",module,action,target_type AS "targetType",target_reference AS "targetReference",reason,
-  changed_fields AS "changedFields",ip_address AS "ipAddress",device_id AS "deviceId",user_agent AS "userAgent",session_id AS "sessionId",
+  changed_fields AS "changedFields",details,ip_address AS "ipAddress",device_id AS "deviceId",user_agent AS "userAgent",session_id AS "sessionId",
   request_method AS "requestMethod",request_path AS "requestPath",status_code AS "statusCode",duration_ms AS "durationMs",
   error_code AS "errorCode",request_id AS "requestId",occurred_at AS "occurredAt"`;
 
@@ -516,17 +530,22 @@ async function appendAuditEvent(req,event={}){
     const action=auditClean(event.action||route.action,160);
     if(auditEventHidden(eventType,action))return;
     const session=req.session||{};
-    const changes=event.changedFields||auditSubmittedFields(req.body);
+    // A salary screen's request keeps only its site, month, sheet no., employee no., remark and reason (auditSubmittedFields).
+    const changes=event.changedFields||auditSubmittedFields(req.body,{path:req.path});
+    const auditModule=auditClean(event.module||route.module,120);
+    // Only the details the keep-list of this screen names, never a pay figure, bank detail, OTP or number (shared/audit-details.mjs).
+    const details=auditDetailsRecord(event.details,{module:auditModule,action});
     await pool.query(`INSERT INTO audit_events
       (event_type,outcome,actor_login,actor_name,actor_role,module,action,target_type,target_reference,reason,changed_fields,ip_address,device_id,user_agent,session_id,
-      request_method,request_path,status_code,duration_ms,error_code,request_id)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,[
+      request_method,request_path,status_code,duration_ms,error_code,request_id,details)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::json)`,[
       eventType,auditClean(event.outcome||'Success',30),
       auditClean(event.actorLogin||session.login||req.body?.username,120),auditClean(event.actorName||session.name,160),auditClean(event.actorRole||auditRole(session),100),
-      auditClean(event.module||route.module,120),action,auditClean(event.targetType||'',100),auditClean(event.targetReference||auditTargetReference(req),160),
+      auditModule,action,auditClean(event.targetType||'',100),auditClean(event.targetReference||auditTargetReference(req),160),
       auditClean(event.reason||req.get?.(AUDIT_REASON_HEADER)||'',500),JSON.stringify(changes),auditIpAddress(req),auditClean(req.get?.(AUDIT_DEVICE_ID_HEADER),80),auditClean(req.get?.('user-agent'),500),auditSessionId(req),
       auditClean(req.method,12),auditClean(req.path,300),Number(event.statusCode||req.auditStatusCode||0)||null,Math.max(0,Number(event.durationMs||req.auditDurationMs||0))||0,
       auditClean(event.errorCode||req.auditErrorCode,80),auditClean(req.auditRequestId||req.get?.('x-request-id'),80),
+      JSON.stringify(details),
     ]);
   }catch(error){console.error('Audit event could not be recorded:',error.message)}
 }
@@ -1024,6 +1043,8 @@ async function migrate(){
     ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS duration_ms INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS error_code TEXT NOT NULL DEFAULT '';
     ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS request_id TEXT NOT NULL DEFAULT '';
+    -- The safe details of an action (shared/audit-details.mjs). JSON, not JSONB: JSONB sorts the names, and the Audit Trail shows them in the order the screen gave them.
+    ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS details JSON NOT NULL DEFAULT '{}'::json;
     CREATE INDEX IF NOT EXISTS audit_events_actor_idx ON audit_events (actor_login, occurred_at DESC);
     CREATE INDEX IF NOT EXISTS audit_events_module_idx ON audit_events (module, occurred_at DESC);
     CREATE INDEX IF NOT EXISTS audit_events_outcome_idx ON audit_events (outcome, occurred_at DESC);
@@ -2100,8 +2121,12 @@ app.post('/api/exports/pdf',requireSession,async(req,res,next)=>{
     // Keep a small section ceiling so a print request cannot become unbounded.
     const maxReportSections=6;
     const title=String(req.body?.title||'Caliber Pulse report').replace(/\s+/g,' ').trim().slice(0,2000)||'Caliber Pulse report';
+    // The "Generate report" line of the Audit Trail names the report (7 Dec 2026); it had no name.
+    req.audit={targetType:'Report',targetReference:title.slice(0,160)};
     let reportCharacters=0;
     const pageSize=String(req.body?.pageSize||'').trim().toUpperCase()==='A4'?'A4':'A3';
+    // Text size chosen in Smart Print (6 Dec 2026): normal, big or extra; anything else is normal.
+    const fontScale=({big:1.25,extra:1.5})[String(req.body?.font??'').trim().toLowerCase()]||1;
     let reportRows=0;
     const cleanTable=(input={},index=0)=>{
       const requestedColumns=Array.isArray(input?.columns)?input.columns:[];
@@ -2128,10 +2153,10 @@ app.post('/api/exports/pdf',requireSession,async(req,res,next)=>{
     let pdf;
     if(requestedTables?.length){
       const tables=requestedTables.map(cleanTable);
-      pdf=await buildTableBundlePdf({title,tables,pageSize});
+      pdf=await buildTableBundlePdf({title,tables,pageSize,fontScale});
     }else{
       const {columns,rows,highlights}=cleanTable({title,columns:req.body?.columns,rows:req.body?.rows,highlights:req.body?.highlights});
-      pdf=await buildTableExportPdf({title,columns,rows,highlights,pageSize});
+      pdf=await buildTableExportPdf({title,columns,rows,highlights,pageSize,fontScale});
     }
     res.set('Cache-Control','no-store');
     res.type('application/pdf');
@@ -2145,17 +2170,48 @@ app.get('/api/reports/director/timing',requireSuper,(_req,res)=>{
   res.json({level:'Director',schedule:'Daily 07:00:00 PM IST',nextSlotKey:window.slotKey,nextWindowEnd:window.end.toISOString(),reportCount:13});
 });
 
-app.get(['/reports/published/:id','/r/:id'],async(req,res,next)=>{
+// Report links ask for the sign-in (owner, 7 Dec 2026: "SIGN-IN"; shared/report-link.mjs). Until that day this address
+// handed the stored file to whoever held the link, with no session and no line in the Audit Trail. Now the address a
+// message carries hands out nothing and reads no stored report: it only opens the app at /?report=<code>. The app asks
+// for the Pulse-II sign-in as for every page and then asks for the file at /api/reports/links/<code>/download below.
+// Links sent before that day take the same way, so they ask for the sign-in too.
+app.get(['/reports/published/:id','/r/:id'],(req,res)=>{
+  const id=reportLinkId(req.params.id);
+  if(!id)return res.status(404).send('Report not found');
+  res.set('Cache-Control','no-store');
+  res.redirect(302,reportLinkPage(id));
+});
+
+// The one address that hands out a stored report file. requireSession: no session, no file. Then who may open which file
+// (mayOpenReportLink): the Audit Trail and User Activity workbooks only an MIS administrator, the fleet and ticket reports
+// a login with the Reports menu. The bytes are read only after that, and never cached. Every opening and every refused
+// try is a line in the Audit Trail (who, which file, the outcome); nothing of the file's content is kept there.
+// The MIS login list lets every signed-in MIS login ask here and this handler is the one place that decides, so that a
+// refused try is written with the login's name and the file's name. Do not move the rule into the list.
+// Nothing stored is changed here: a link past its days is refused, its file stays as it is.
+app.get('/api/reports/links/:id/download',requireSession,async(req,res,next)=>{
   try{
-    const id=String(req.params.id||'').trim();
-    if(!/^[a-z0-9-]{6,36}$/i.test(id))return res.status(404).send('Report not found');
-    const {rows}=await pool.query(`SELECT filename,content_type,file_data FROM published_reports
-      WHERE (id::text=$1 OR short_code=$1) AND expires_at>NOW()`,[id]);
-    if(!rows.length)return res.status(404).send('Report expired or not found');
-    res.set('Cache-Control','private, max-age=3600');
-    res.set('Content-Type',rows[0].content_type);
-    res.set('Content-Disposition',`inline; filename="${String(rows[0].filename).replace(/"/g,'')}"`);
-    res.send(rows[0].file_data);
+    const id=reportLinkId(req.params.id);
+    // Only this address exactly as it is written. The server matches an address whatever its letter case, and with a
+    // slash at its end, but the Audit Trail and the cookie session know only /api/ as written: a file opened by another
+    // spelling (/API/reports/…) would leave no line. Another spelling is not this address: nothing is opened by it.
+    if(!id||req.path!==reportLinkDownload(id))return res.status(404).json({error:REPORT_LINK_WORDS.unknown});
+    const {rows}=await pool.query(`SELECT p.id::text AS id,p.filename,p.content_type AS "contentType",p.expires_at>NOW() AS live,
+        COALESCE(p.short_code,'')<>'' AND EXISTS(SELECT 1 FROM audit_log_export_runs r WHERE r.audit_report_short_code=p.short_code OR r.user_activity_report_short_code=p.short_code) AS "auditExport"
+      FROM published_reports p WHERE p.id::text=$1 OR p.short_code=$1 ORDER BY p.created_at DESC LIMIT 1`,[id]);
+    const file=rows[0];
+    if(!file)return res.status(404).json({error:REPORT_LINK_WORDS.unknown});
+    const filename=reportLinkFileName(file.filename),kind=reportLinkKind(file.filename,{auditExport:file.auditExport===true});
+    req.audit={eventType:'Report',module:'Report links',action:'Open a report link',targetType:'Report file',targetReference:filename,changedFields:[]};
+    if(!mayOpenReportLink(req.session,kind))return res.status(403).json({error:reportLinkRefusal(kind)});
+    if(file.live!==true)return res.status(410).json({error:REPORT_LINK_WORDS.expired});
+    const stored=await pool.query(`SELECT file_data FROM published_reports WHERE id::text=$1`,[file.id]);
+    if(!stored.rows.length)return res.status(404).json({error:REPORT_LINK_WORDS.unknown});
+    res.set('Cache-Control','private, no-store');
+    res.set('X-Content-Type-Options','nosniff');
+    res.set('Content-Type',file.contentType||'application/octet-stream');
+    res.set('Content-Disposition',`attachment; filename="${filename}"`);
+    res.send(stored.rows[0].file_data);
   }catch(error){next(error)}
 });
 
@@ -2880,6 +2936,7 @@ app.get('/api/announcements',requireSuper,requireAdministrator,async(req,res,nex
 
 app.post('/api/announcements',requireSuper,requireAdministrator,async(req,res,next)=>{
   try{
+    if(!canMessageUsers(req.session))return res.status(403).json({error:'Only an MIS administrator can send a message or an announcement.'});
     const message=normalizeAnnouncement(req.body?.message);
     const image=typeof req.body?.image==='string'?req.body.image.trim():'';
     const validationError=announcementImageError(image)||announcementValidationError(message,{hasImage:Boolean(image)});
@@ -2893,6 +2950,7 @@ app.post('/api/announcements',requireSuper,requireAdministrator,async(req,res,ne
 
 app.patch('/api/announcements/:announcementId/withdraw',requireSuper,requireAdministrator,async(req,res,next)=>{
   try{
+    if(!canMessageUsers(req.session))return res.status(403).json({error:'Only an MIS administrator can send a message or an announcement.'});
     const announcementId=Number(req.params.announcementId);
     if(!Number.isSafeInteger(announcementId)||announcementId<1)return res.status(400).json({error:'Invalid announcement.'});
     const result=await pool.query(`UPDATE announcements SET withdrawn_at=NOW(),withdrawn_by=$2
@@ -3115,6 +3173,10 @@ app.patch('/api/remote-assistance/:assistanceId/end',requireSession,async(req,re
 
 registerLoginHistoryRoutes(app,{pool,requireSuper:requireSession,requireAdministrator:requireUserSessionView,locationName:userSessionLocationName});
 registerSignInLocationRoute(app,{pool,requireSession});
+// Tab Usage (owner, 6 Dec 2026): how many times each tab is opened a day; the report is for MIS administrators.
+registerTabUsageRoutes(app,{pool,requireSession,requireAdministrator:requireMisAdministrator});
+// Prints and downloads in the Audit Trail (owner, 7 Dec 2026: "Yes, record them").
+registerPrintDownloadLog(app,{requireSession});
 registerOemEmailAdmin(app,{pool,requireSuper,requireAdministrator,loadData:loadOemEmailData,scheduledJobsEnabled});
 app.get('/api/user-sessions',requireSession,requireUserSessionView,async(req,res,next)=>{
   try{
@@ -3170,6 +3232,7 @@ app.get('/api/user-sessions',requireSession,requireUserSessionView,async(req,res
 
 app.post('/api/user-sessions/:sessionId/messages',requireSuper,requireAdministrator,async(req,res,next)=>{
   try{
+    if(!canMessageUsers(req.session))return res.status(403).json({error:'Only an MIS administrator can send a message or an announcement.'});
     const sessionId=String(req.params.sessionId||'').trim();
     const message=normalizeSessionMessage(req.body?.message);
     const audioData=String(req.body?.audioData||'');
@@ -3194,6 +3257,10 @@ app.post('/api/user-sessions/:sessionId/messages',requireSuper,requireAdministra
 
 app.delete('/api/user-sessions/:sessionId',requireSuper,requireAdministrator,async(req,res,next)=>{
   try{
+    // An MIS login force closes a session only as an MIS administrator (owner, 6 Dec 2026: "Yes, add it"). Every MIS login
+    // carries the Admin label, so requireAdministrator above passes all of them; the MIS login list is asked first, and this
+    // line asks the same rule again, so a slip in that list cannot hand a site login another person's session.
+    if(!canForceCloseUserSessions(req.session))return res.status(403).json({error:'Only an MIS administrator can force close a session.'});
     const sessionId=String(req.params.sessionId||'').trim();
     const currentToken=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'').trim();
     const target=await pool.query(`SELECT token,employee_name AS name,login_name AS login
@@ -3690,10 +3757,10 @@ app.post('/api/whatsapp-alert-history',requireSuper,async(req,res,next)=>{
   }catch(error){next(error)}
 });
 
-// Starts the production release workflow in each release window (GitHub's own timer runs late).
-// Runs on every slot, even with scheduled jobs off; only with MIS_RELEASE_DISPATCH_TOKEN set.
-const releaseWindowTrigger=createReleaseWindowTrigger({pool,token:String(process.env.MIS_RELEASE_DISPATCH_TOKEN||'').trim()});
-
+// The 4 a.m. run's last night and last pass (report-prebuild.mjs); null until the log books are set up further down.
+const prebuildStats=()=>{try{return logBooks.reportPrebuild.stats();}catch{return null;}};
+// The OT step reading (Stage 2b, ot-steps-api.mjs): readings held, the step thread, joins asked and failed.
+const otStepsStats=()=>{try{return logBooks.otSteps.stats();}catch{return null;}};
 app.get('/api/health',async(_req,res)=>{
   try{
     const result=await pool.query('SELECT NOW() AS database_time');
@@ -3701,7 +3768,6 @@ app.get('/api/health',async(_req,res)=>{
     databaseError='';
     res.json({
       status:'ok',database:'connected',databaseTime:result.rows[0].database_time,commit:deploymentSha,scheduledJobsEnabled,environmentLabel,
-      releaseWindowTrigger:releaseWindowTrigger.state,
       scanDuplicates:scanDuplicateFlags(),
       hotScanStorage:{enabled:process.env.MIS_SCAN_BLOB_ENABLED==='true',ready:scanBlobReady},
       pulseBreakdownCopy:pulseBreakdownMirror?(({readAt,ageSeconds,rows,fresh,lastError})=>({readAt,ageSeconds,rows,fresh,lastError}))(pulseBreakdownMirror.status()):{enabled:false},
@@ -3710,7 +3776,7 @@ app.get('/api/health',async(_req,res)=>{
       crmAdminLockPolicyPaused:ADMIN_LOCK_POLICY_PAUSED,
       oemEmailSchedule:{enabled:scheduledJobsEnabled,mailConfigured:ticketEmailConfiguration().configured,timeZone:'Asia/Kolkata',hour:17},
       cdirRosterRevision,
-      performance:{databasePool:{total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount},reportLane:reportLane.stats(),attendanceCache:attendanceAnswerCache.stats(),attendanceAnswers:attendanceReadyAnswers.stats(),attendanceDays:attendanceDayPieces.stats(),otDays:otDayCards.stats(),attendanceReads:attendanceReadTimes.stats(),otReads:otWeekReadTimes.stats(),requestFeedCache:requestFeedCache.stats,slowRequestThresholdMs},
+      performance:{databasePool:{total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount},reportLane:reportLane.stats(),attendanceCache:attendanceAnswerCache.stats(),attendanceAnswers:attendanceReadyAnswers.stats(),attendanceDays:attendanceDayPieces.stats(),otDays:otDayCards.stats(),attendanceReads:attendanceReadTimes.stats(),otReads:otWeekReadTimes.stats(),requestFeedCache:requestFeedCache.stats,slowRequestThresholdMs,prebuild:prebuildStats(),otSteps:otStepsStats()},
     });
   }catch(error){
     databaseReady=false;
@@ -4268,7 +4334,7 @@ async function cdirDirectory(){
   const masters=await cdirMasterRecords();
   if(!masters[CDIR_MASTERS.site].length&&!masters[CDIR_MASTERS.employee].length)
     return JSON.parse(await fs.readFile(path.join(root,'public','cd','directory-data.json'),'utf8'));
-  return cdirDirectoryFromMasters(masters,{generated:`${formatDisplayDate(new Date())} (live from Masters)`});
+  return cdirDirectoryFromMasters(masters,{generated:`${formatDisplayDateTime(new Date())} (live from Masters)`});
 }
 
 registerCdirEmployeeEdit(app,{pool,requireSession,loadMasters:cdirMasterRecords,auditChangedFields,loadViewer:currentUserRecord});
@@ -5206,6 +5272,12 @@ async function vehicleTransferPmLogins(client,site){
   return [...new Set(logins)];
 }
 
+// The MIS head's logins, for the one-date OTP at a card (owner, 9 Dec 2026; shared/hr-deputations.mjs ONE_DAY_OTP_HEAD).
+async function oneDayOtpHeadLogins(client){
+  const {rows}=await client.query(`SELECT record_data FROM master_records WHERE master_name='Users & employees'`);
+  return [...new Set(rows.map(row=>row.record_data||{}).filter(isOneDayOtpHead).map(user=>String(user.login).trim().toLowerCase()))];
+}
+
 async function vehicleTransferMisLogins(client,site){
   const {rows}=await client.query(`SELECT record_data FROM master_records WHERE master_name='Users & employees'`);
   const logins=[];
@@ -5914,7 +5986,9 @@ async function sendRequestEventReports(){
   return {skipped:true,reason:'Individual events use alerts; reports are consolidated at scheduled times.'};
 }
 
-app.post('/api/reports/director/send-test',requireSuper,async(req,res,next)=>{
+// The Director report bundle stores report files of every site and answers with their links, so only an MIS administrator
+// starts it (owner, 7 Dec 2026, with "SIGN-IN"). Until that day any login with the Reports menu could, by a hand-made request.
+app.post('/api/reports/director/send-test',requireSuper,requireMisAdministrator,async(req,res,next)=>{
   try{
     const recipientPhone=String(req.body?.recipientPhone||'').trim();
     const recipientName=String(req.body?.recipientName||'Director test recipient').trim()||'Director test recipient';
@@ -5926,7 +6000,7 @@ app.post('/api/reports/director/send-test',requireSuper,async(req,res,next)=>{
   }catch(error){next(error)}
 });
 
-app.post('/api/reports/director/send-email-test',requireSuper,async(req,res,next)=>{
+app.post('/api/reports/director/send-email-test',requireSuper,requireMisAdministrator,async(req,res,next)=>{
   try{
     const recipientEmail=String(req.body?.recipientEmail||'').trim();
     const now=req.body?.now?new Date(req.body.now):new Date();
@@ -8056,7 +8130,7 @@ app.get('/api/mis-ticket-sites',requireSession,async(req,res,next)=>{
  try{const scope=await logBookScope(req.session);let sites=scope.sites;if(sites===null){const {rows}=await pool.query("SELECT DISTINCT site FROM mis_log_books WHERE book_date>=$$2026-11-01$$ AND deleted_at IS NULL UNION SELECT record_data->>'site' AS site FROM master_records WHERE master_name='Equipment master'");sites=[...new Set(rows.map(row=>displaySiteName(row.site)).filter(Boolean))];if(!sites.length)sites=['Not assigned'];}res.set('Cache-Control','no-store').json({sites:sites.length?sites.map(displaySiteName):['Not assigned']});}catch(error){next(error)}
 });
 app.get('/api/mis-admin/status',requireSession,requireMisAdministrator,async(req,res,next)=>{
- try{const {rows}=await pool.query(`SELECT current_database() AS database,NOW() AS checked_at,(SELECT count(*)::int FROM mis_log_books WHERE book_type='vehicle' AND book_date>=$$2026-11-01$$ AND deleted_at IS NULL) AS vlb,(SELECT count(*)::int FROM mis_log_books WHERE book_type='equipment' AND book_date>=$$2026-11-01$$ AND deleted_at IS NULL) AS elb,(SELECT count(*)::int FROM mis_scan_cards c WHERE ${operationalScanSql('c')}) AS scans`);res.set('Cache-Control','no-store').json({...rows[0],connected:true,hotScanStorage:Boolean(scanImageStorage),scanBackupUrl:'/?page=scan-backup'});}catch(error){next(error)}
+ try{const {rows}=await activeBookReader(pool).query(`SELECT current_database() AS database,NOW() AS checked_at,(SELECT count(*)::int FROM mis_log_books WHERE book_type='vehicle' AND book_date>=$$2026-11-01$$ AND deleted_at IS NULL) AS vlb,(SELECT count(*)::int FROM mis_log_books WHERE book_type='equipment' AND book_date>=$$2026-11-01$$ AND deleted_at IS NULL) AS elb,(SELECT count(*)::int FROM mis_scan_cards c WHERE ${operationalScanSql('c')}) AS scans`);res.set('Cache-Control','no-store').json({...rows[0],connected:true,hotScanStorage:Boolean(scanImageStorage),scanBackupUrl:'/?page=scan-backup'});}catch(error){next(error)}
 });
 app.post('/api/mis-admin/backup',requireSession,requireMisAdministrator,async(req,res,next)=>{
  try{const {filePath,...result}=await createStoredBackup({triggerType:'MIS manual backup',actor:req.session});req.audit={eventType:'Administration',module:'MIS Full Backup',action:'Create database recovery backup',targetReference:result.fileName};res.status(201).json(result);}catch(error){next(error)}
@@ -8106,8 +8180,14 @@ attendanceApproval.start();
 // Owner, 27 Nov 2026: Pulse-II is the master of trip card attendance. A change HR Pulse makes (present / absent) is asked
 // for here, approved with the RHR's OTP and kept here, so both always say the same (shared/hr-attendance-change.mjs).
 // logBooks and approvalOtpDelivery are set below; both are read only when a request comes.
-registerHrAttendanceChange(app,{requireHr:requireHrAttendance(),changes:createHrAttendanceChange({pool,approvers:()=>attendanceApproval.approvers(),
- deliverOtp:request=>approvalOtpDelivery.send(request),sendText:(chatId,text,options)=>misTelegram.sendText(chatId,text,options),ensure:()=>logBooks.initialize()})});
+// Sanction results (owner, 5 Dec 2026): after a critical OTP passes, its PDF goes to each person on the MIS bot (shared/sanction-results.mjs).
+const sanctionResultTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
+async function sendSanctionResultPdf({logins,buffer,filename,caption,eventKey}){const sent=[];for(const login of logins)if(await sanctionResultTelegram.send(login,caption,`${eventKey}:${login}`,{document:{buffer,filename}}))sent.push(login);return sent;}
+// Send a PDF on the MIS bot (owner, 5 Dec 2026): Mohit or Manish Chadda pick people and attach a PDF; the same outbox sender.
+registerTelegramSendPdf(app,{sender:createTelegramSendPdf({pool,approvers:()=>attendanceApproval.approvers(),sendPdf:sendSanctionResultPdf}),requireSession});
+const hrAttendanceChanges=createHrAttendanceChange({pool,approvers:()=>attendanceApproval.approvers(),sendPdf:sendSanctionResultPdf,
+ deliverOtp:request=>approvalOtpDelivery.send(request),sendText:(chatId,text,options)=>misTelegram.sendText(chatId,text,options),ensure:()=>logBooks.initialize()});
+registerHrAttendanceChange(app,{requireHr:requireHrAttendance(),changes:hrAttendanceChanges});
 // After every production release the workflow reports what it deployed; the owner gets it on Telegram.
 registerReleaseReport(app,{verifyIdentity:releaseIdentity,ownerLogins:()=>ownerTelegramLogins(pool),
  telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),audit:releaseAudit});
@@ -8127,6 +8207,8 @@ const logBookScope=session=>{
 // hrCopy is read when a person presses Refresh at a card, by which time the copy from HR Pulse (below) exists.
 registerErpEmployees(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,hrCopy:()=>hrEmployeeCopy});
 registerEmployeeMasterDoor(app,{door:employeeMasterDoor,requireSession,requireAdministrator});
+// C-Dir against HR Pulse: a comparison that changes nothing (shared/cdir-hr-compare.mjs).
+registerCdirHrCompare(app,{pool,requireSession,requireAdministrator});
 registerEmployeeMaster(app,{pool,requireSession,requireAdministrator,door:employeeMasterDoor});
 // HR's all-sites Excel as the Employee Master: preview and apply (shared/hr-employee-master.mjs).
 registerHrMasterImport(app,{pool,requireSession,requireAdministrator,door:employeeMasterDoor});
@@ -8137,7 +8219,7 @@ pulseBreakdownMirror=String(process.env.PULSE_BREAKDOWN_MIRROR||'').trim().toLow
 // A closed batch is told to HR Pulse for its approval on Telegram (server/services/hr-batch-outbox.mjs). Like the site-move
 // outbox it is made further down, with the HR connection; it is read only when a batch is closed or reopened.
 let hrBatchOutbox=null;
-const logBooks=registerLogBooks(app,{imageStorage:scanImageStorage,pool,requireSession,requireAdministrator,pulseMasterSync,breakdownMirror:pulseBreakdownMirror,getSiteScope:logBookScope,sendDeletionOtp:request=>sendScopedDeletionOtp({pool,...request}),approvalOtp:{pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request)},batchEvents:()=>hrBatchOutbox});
+const logBooks=registerLogBooks(app,{imageStorage:scanImageStorage,pool,requireSession,requireAdministrator,pulseMasterSync,breakdownMirror:pulseBreakdownMirror,getSiteScope:logBookScope,sendDeletionOtp:request=>sendScopedDeletionOtp({pool,...request}),approvalOtp:{pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request)},tripExceptionOtp:{deliver:request=>tripExceptionOtpDelivery.send(request)},sheetOtpChanges:hrAttendanceChanges,batchEvents:()=>hrBatchOutbox});
 // PM approvals by OTP for express site transfers and new equipment raised from a VLB/ELB batch.
 // Telegram first, WhatsApp fallback. Pulse is the only Equipment master: vehicle transfers are
 // completed in Pulse through its MIS bridge (switch on the Pulse Master Sync page); new assets are
@@ -8162,11 +8244,17 @@ app.put('/api/pulse-transfer-write',requireSession,requireAdministrator,async(re
     changedFields:[{field:'Send vehicle transfers to Pulse',before:before.on?'ON':'OFF',after:saved.on?'ON':'OFF'}]};
   res.json({...saved,mode:await pulseMasterWriter.transferMode(),waiting:await transferPulseQueue.waiting()});
 }catch(error){next(error)}});
+// Trip Timing exception codes (owner, spec 2026-12-03): Telegram only, no WhatsApp.
+const tripExceptionOtpDelivery=createOtpDelivery({pool,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)})});
 const expressOtpDeps={pool,requireSession,accessContext:vehicleTransferAccessContext,pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),pulseWriter:pulseMasterWriter,ensureSchema:()=>logBooks.initialize()};
 // Fetch from Pulse-II with OTP: the one way a worker's site changes (owner, 22 Nov 2026). The OTP goes to the
 // Project Manager of the site the worker is leaving, by the same delivery as a vehicle transfer.
 // The re-check of saved cards against Employee Master and the one correction run (owner, 22 Nov 2026).
 registerCaliberRecheck(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope});
+// Category transfer (owner, 7 Dec 2026): a machine in the wrong book is moved in the MIS after an OTP. Nothing goes to Pulse.
+registerCategoryTransfer(app,{pool,requireSession,getSiteScope:logBookScope,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),
+ whatsapp:{async send(to,otp){const result=await sendMetaWhatsAppTemplate({to,templateKey:'passwordResetOtp',purpose:'pmApprovalOtp',parameters:[otp]});return Boolean(result?.sent??result?.messageId??result);}},
+ audit:(req,{action,reference,details})=>{req.audit={eventType:'Master data',module:'Machine Roster',action,targetType:'Equipment',targetReference:reference,details};}});
 // VTC Master and OD Master (owner, 28 Nov 2026): their days are present in attendance (shared/attendance-masters.mjs).
 // The day writer runs even while scheduled jobs are off (production runs with them off, 28 Nov 2026): it only adds the
 // arrived days of saved records and skips a day already written, so a running VTC reaches the muster every day.
@@ -8176,12 +8264,19 @@ registerAttendanceMasters(app,{pool,requireSession,requireAdministrator,getSiteS
 // the biometric punches, the Public Holiday calendar, and a lock only a Director's OTP opens (shared/final-roster.mjs).
 // Leave Master, for other staff (owner, 28 Nov 2026): the rule per work type (OB, Coal) and each person's leaves; the roster works out
 // which leave days are paid (shared/leave-master.mjs). finalRoster is set on the next line and read when a leave changes.
-const leaveMaster=createLeaveMaster({pool,monthLocked:place=>finalRoster.monthLocked(place),approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)});
+const leaveMaster=createLeaveMaster({pool,monthPaid:place=>finalRoster.monthPaid(place),approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)});
 registerLeaveMaster(app,{leave:leaveMaster,requireSession,requireAdministrator,getSiteScope:logBookScope});
-const finalRoster=createFinalRoster({pool,leaveFor:place=>leaveMaster.forSite(place),attendanceRead:read=>logBooks.attendanceRead(read),approvers:()=>attendanceApproval.approvers(),ensureApproval:()=>attendanceApproval.ensure(),deliverOtp:request=>approvalOtpDelivery.send(request),
+const finalRoster=createFinalRoster({pool,noPhFor:site=>payLists.forSite(site),sendPdf:sendSanctionResultPdf,leaveFor:place=>leaveMaster.forSite(place),attendanceRead:read=>logBooks.attendanceRead(read),approvers:()=>attendanceApproval.approvers(),ensureApproval:()=>attendanceApproval.ensure(),deliverOtp:request=>approvalOtpDelivery.send(request),
  // A roster whose salary sheet the Director has approved is not unlocked; salaryApproval is set below and read when a request comes.
- salaryApproved:place=>salaryApproval.approvedFor(place)});
+ salaryApproved:place=>salaryApproval.approvedFor(place),
+ // A fix for a locked month waits for the re-run; only a month whose bank file went to the bank is closed to it (salaryBank is made below).
+ monthPaid:(place,db)=>salaryBank.paidFor(place,db)});
 registerFinalRoster(app,{roster:finalRoster,requireSession,requireAdministrator,getSiteScope:logBookScope});
+// The No-PH list (RHR's OTP) and the Mess exemption list (Mohit Chadda's OTP), site-wise (owner, 4 Dec 2026): shared/pay-lists.mjs.
+// The PDF of every list change sanctioned with its OTP goes to Mohit Chadda through the MIS bot (owner, 5 Dec 2026).
+const payLists=createPayLists({pool,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),
+ sendPdf:sendSanctionResultPdf});
+registerPayLists(app,{lists:payLists,requireSession,requireAdministrator,getSiteScope:logBookScope});
 // Salary processing, payroll steps 5 to 8 (owner, 28 Nov 2026): salary master, other income and deductions, the salary sheet from the
 // locked roster, saved calculations and the PF / TDS reports, for the site's Office HR, RHR and Directors (shared/salary-calc.mjs).
 // Telegram notice at each salary stage (owner, 30 Nov 2026): one summary per person and site, to the person whose turn it is
@@ -8193,16 +8288,21 @@ salaryNotices.start();
 // HR Pulse's loans and salary advances in Salary Processing (owner, 1 Dec 2026): the month's dues come from HR Pulse, and what the
 // Director's approval deducted goes back to it through a queue (server/routes/salary-hr-loans.mjs). Started once HR's connection exists below.
 const salaryHrLoans=createSalaryHrLoans({pool,live:isLiveSlot(),hr:{configured:()=>hrEmployeeSync.configured(),loanDues:month=>hrEmployeeSync.loanDues(month),sendLoanRecoveries:body=>hrEmployeeSync.sendLoanRecoveries(body)}});
-const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans});
+const salaryHrIncrements=createSalaryHrIncrements({hr:{configured:()=>hrEmployeeSync.configured(),incrementArrears:month=>hrEmployeeSync.incrementArrears(month)}});
+const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans,hrIncrements:salaryHrIncrements,payLists});
 registerSalary(app,{salary,requireSession});
 // Finance bank file and release bank file, payroll steps 11 and 13 (owner, 29 Nov 2026): one line per salary to be paid, written at the
 // Director's approval and at a release from the hold salary ledger; Finance exports them, matched to what was approved (shared/salary-bank.mjs).
-const salaryBank=createSalaryBank({pool,salary,approvers:()=>attendanceApproval.approvers(),loginNames:()=>attendanceApproval.loginNames()});
+const salaryBank=createSalaryBank({pool,salary,approvers:()=>attendanceApproval.approvers(),loginNames:()=>attendanceApproval.loginNames(),waitingFixes:place=>finalRoster.waitingCount(place)});
 registerSalaryBank(app,{bank:salaryBank,requireSession});
 // Salary approval, payroll steps 4, 9 and 10 (owner, 28 Nov 2026): RHR reviews and holds, the Director approves, a hold is released
 // and an approved sheet opened again only with a Director's OTP (shared/salary-approval.mjs). Step 12, the hold salary ledger, is here too.
 const salaryApproval=createSalaryApproval({pool,salary,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank,notices:salaryNotices,hrLoans:salaryHrLoans});
 registerSalaryApproval(app,{approval:salaryApproval,requireSession});
+// Re-run salary for the month with one OTP (owner, 5 Dec 2026): a locked month re-locked with today's rules and its sheets replaced, site by
+// site, after the OTP of Mohit / Manish Chadda; the result PDF to them, Rohit and each site's Office HR and RHR (shared/salary-rerun.mjs).
+const salaryRerun=createSalaryRerun({pool,roster:finalRoster,salary,approval:salaryApproval,bank:salaryBank,hrLoans:salaryHrLoans,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),sendPdf:sendSanctionResultPdf});
+registerSalaryRerun(app,{rerun:salaryRerun,requireSession});
 // Payroll Dashboard, Sr No wise (owner, 2 Dec 2026): Sr 1 is the salary status of each site, read live. Reads only.
 // Its "Waiting with" column is the Salary Tracker's own line of each site (the tracker is made just below).
 registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary,tracker:{places:asked=>salaryTracker.places(asked)},attendanceRead:read=>logBooks.attendanceRead(read)}),requireSession});
@@ -8215,7 +8315,7 @@ const salaryTracker=createSalaryTracker({pool,approvers:()=>attendanceApproval.a
 registerSalaryTracker(app,{tracker:salaryTracker,requireSession});
 // Two-way with HR Pulse: a site move made here with an OTP is sent to HR Pulse at once (the outbox is made further down, with the HR connection).
 let hrSiteMoveOutbox=null;
-registerEmployeeSiteMoves(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),afterMove:()=>hrSiteMoveOutbox?.flush()});
+registerEmployeeSiteMoves(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),headLogins:oneDayOtpHeadLogins,afterMove:()=>hrSiteMoveOutbox?.flush()});
 registerVehicleTransferExpress(app,{...expressOtpDeps,auditEvent:(req,{action,reference,details})=>{req.audit={eventType:'Vehicle transfer',module:'Vehicle transfers',action,targetType:'Vehicle transfer',targetReference:reference,changedFields:details?.changedFields||[],details};},
   notify:async(client,transfer)=>{const recipients=await vehicleTransferPmLogins(client,transfer.destination);await addTicketNotificationsBestEffort(client,recipients,transfer.transferNo,`Express transfer ${transfer.transferNo}: ${transfer.equipment} joined ${transfer.destination} from ${transfer.source} with source-site PM OTP approval.`,null,{whatsapp:false});}});
 // Written-machine aliases (card "L21" = Pulse DEMO21-00179) learned once in scan review and applied to every later card.
@@ -8235,6 +8335,10 @@ if(attendanceDayStoreEnabled())logBooks.attendanceDayStore.start();
 // are new, changed or locked again are stored again, and after 04:30 IST every locked day of the last 45 days is checked.
 // OPERATIONS_DAY_STORE=0 switches it off (the reports then read every day live).
 if(operationsDayStoreEnabled())logBooks.operationsDayStore.start();
+// The 4 a.m. run (owner, 3 Dec 2026: "fetch the data every day at 4 a.m."): from 04:00 IST the log book pieces of the last
+// 45 days are built, the default 11 days first, and every 10 minutes the changed days of those 11 are built again. One
+// server at a time, live slot only. REPORT_PREBUILD=0 switches it off (Trip Timing & Gap and Loading then read live).
+if(reportPrebuildEnabled()&&isLiveSlot())logBooks.reportPrebuild.start();
 // Equipment list check: Equipment Deployment (Pulse-II) against the Pulse equipment list every six
 // hours; a difference raises a pop-up notice and a Telegram message until the lists agree.
 const equipmentMismatchWhatsApp={async send(login,message){
@@ -8254,6 +8358,13 @@ const driveSpaceTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.drain(
 const driveSpaceAlert=createDriveSpaceAlert({pool,live:isLiveSlot(),
  alert:async(message,key)=>{for(const login of await releaseApproverLogins(pool)){try{await driveSpaceTelegram.send(login,message,`${key}:${login}`);}catch{/* the next person is still told */}}}});
 scheduleBackgroundStart(()=>driveSpaceAlert.start(),120000);
+// Caliber's stock exchange filings (A34, Mr Mohit Chadda 10 Dec 2026): the live server reads NSE's public announcements feed every
+// 5 minutes and tells him each new filing of the company once. Nobody reached (Telegram not connected, or the line switched OFF):
+// the filing is tried again at the next check while the exchange still lists it.
+const exchangeFilingWatch=createExchangeFilingWatch({pool,live:isLiveSlot(),
+ alert:async(message,key)=>{let reached=false;for(const login of EXCHANGE_FILING_LOGINS){try{reached=await driveSpaceTelegram.send(login,message,`${key}:${login}`)||reached;}catch{/* the next person is still told */}}
+  if(!reached)throw new Error('nobody reached');}});
+scheduleBackgroundStart(()=>exchangeFilingWatch.start(),135000);
 // December VLB / ELB cards still on Day, Night or 12 Hrs (A31, owner 3 Dec 2026): the live server counts them once, at
 // 10:00 IST on 10 Dec 2026, and tells the release approvers. It changes no card.
 const shiftRuleReminder=createShiftRuleReminder({pool,live:isLiveSlot(),
@@ -8265,7 +8376,7 @@ const automationCentre=createAutomationCentre({pool,ensureSchema:()=>logBooks.in
   pool.query('SELECT setting_value FROM app_settings WHERE setting_key=$1',['mis_deletion_whatsapp']).then(result=>result.rows[0]?.setting_value,()=>null)]);
  return {whatsappSettings,whatsappConfigured:metaWhatsAppConfiguration(whatsappEnv).configured,misTelegram:{enabled:Boolean(misBot?.enabled&&misBot?.webhookReady)},
   pulseTelegram:telegramConfiguration(),pulseTelegramPurpose:purpose=>telegramPurposeEnabled(whatsappSettings,purpose),vlbAlerts,vlbAlertsRunning:process.env.VLB_BATCH_ALERTS!=='0',scanBatchReportRunning:scanBatchReportEnabled(),healthReportRunning:healthReportEnabled()&&isLiveSlot(),
-  driveSpace:driveSpaceAlert.status(),shiftRuleReminder:shiftRuleReminder.status(),hrDayWatch:hrDayWatch.last(),salaryNotices:{running:isLiveSlot()},scheduledJobs:scheduledJobsEnabled,emailConfigured:ticketEmailConfiguration().configured,deletionWhatsApp:deletion?.enabled===true};
+  driveSpace:driveSpaceAlert.status(),exchangeFilings:exchangeFilingWatch.status(),shiftRuleReminder:shiftRuleReminder.status(),hrDayWatch:hrDayWatch.last(),salaryNotices:{running:isLiveSlot()},scheduledJobs:scheduledJobsEnabled,emailConfigured:ticketEmailConfiguration().configured,deletionWhatsApp:deletion?.enabled===true};
 }});
 // Site-wise batch completion report on Telegram to the owner: one message per VLB batch when it is closed (MIS_SCAN_BATCH_REPORT=off stops it).
 // The Automation Centre sends a sample of it on request.
@@ -8281,7 +8392,7 @@ app.get('/api/diagnostics/speed-test',requireSession,requireMisAdministrator,asy
   res.set('Cache-Control','no-store').json(await healthReporter.preview());
  }catch(error){next(error);}
 });
-registerAutomationCentre(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram});
+registerAutomationCentre(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram,exchangeFilingWatch});
 scheduleBackgroundStart(()=>automationCentre.start(),180000);
 // Equipment alias OTP rule (EQUIPMENT_ALIAS_OTP): aliases saved on a reviewer's choice alone go back to pending once the rule is on; weekly mapping summary to the approver and the MIS managers.
 if(aliasOtpEnabled())scheduleBackgroundStart(()=>demoteUnapprovedAliases(pool).catch(e=>console.error('Alias demotion failed:',e?.message||e)),60000);
@@ -8305,6 +8416,9 @@ const erpMasters=registerErpMasters(app,{pool,config:savedOracleConfig,requireSe
 // Employee Master is copied from HR Pulse every minute (owner, 23 Nov 2026; server/services/hr-employee-minute-copy.mjs).
 // When it stops, holds a change or cannot copy, the release approvers (the owner's logins and Mr Mohit Chadda) are told on Telegram.
 const hrEmployeeSync=createHrEmployeeSync({pool});
+// Working at another site (HR Pulse, owner 8 Dec 2026): the entries in force, read every minute for the card checks and the roster.
+const hrDeputationWatch=createHrDeputationWatch({hr:hrEmployeeSync});
+scheduleBackgroundStart(()=>hrDeputationWatch.start(),15000);
 salaryHrLoans.start();
 const hrEmployeeCopyTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
 const hrEmployeeCopy=createHrEmployeeMinuteCopy({pool,hr:hrEmployeeSync,live:isLiveSlot(),
@@ -8814,6 +8928,7 @@ const AUDIT_EXPORT_COLUMNS=[
   {label:'HTTP status',key:'statusCode'},
   {label:'Reason / details',key:'reason'},
   {label:'Changes',key:'changedFields'},
+  {label:'Details',key:'details'},
   {label:'IP address',key:'ipAddress'},
   {label:'Device ID',key:'deviceId'},
   {label:'Session ID',key:'sessionId'},
@@ -8837,6 +8952,7 @@ const USER_ACTIVITY_EXPORT_COLUMNS=[
 function auditExportCell(event,key){
   if(key==='occurredAt')return formatDisplayDateTime(event.occurredAt);
   if(key==='changedFields')return Array.isArray(event.changedFields)&&event.changedFields.length?JSON.stringify(event.changedFields):'';
+  if(key==='details')return auditDetailsText(event.details,event.module);
   const transferFields={sourceLocation:'Source location',destinationLocation:'Destination location',workCompleted:'Work completed',workPending:'Work pending'};
   if(transferFields[key])return Array.isArray(event.changedFields)?event.changedFields.find((change)=>change.field===transferFields[key])?.after||'':'';
   return event[key]??'';
@@ -9165,11 +9281,6 @@ async function loadOemEmailData(){
   return {requests:await attachDailyRemarks(requestsVisibleGlobally(requests)),equipment:records('Equipment master'),contacts:records('OEM master'),shifts:records('Shift master')};
 }
 void initializeDatabase();
-if(releaseWindowTrigger.state.configured){
-  setStaggeredInterval(()=>{
-    if(databaseReady)void releaseWindowTrigger.tick().catch(error=>console.error('Release window trigger failed.',error.message));
-  },60*1000,7_000);
-}
 if(scheduledJobsEnabled){
   setStaggeredInterval(()=>{
     if(!databaseReady)return;

@@ -57,12 +57,33 @@ export function auditChangedFields(before = {}, after = {}) {
     .map((field) => ({ field: auditText(field, 80), before: auditValue(field, previous[field]), after: auditValue(field, next[field]) }));
 }
 
-export function auditSubmittedFields(body = {}) {
+// The salary screens (owner, 6 Dec 2026, "Yes, build both", part 2). Until then "Changes" copied what such a screen sent:
+// the amounts of other income and deductions, and of a salary master line its fixed salary, other income, PAN, UAN and
+// bank. Now a request of these addresses keeps who (the line's user), the site, month, sheet no., employee no., remark and
+// reason, and what kind of step it was; every other field it sent is named with "[not recorded]". Lines written before
+// stay as they are.
+const PAYROLL_BODY_PATHS = Object.freeze(["/api/salary", "/api/integrations/hr/salary-hold"]);
+export const PAYROLL_BODY_FIELDS = Object.freeze([
+  "site", "sites", "month", "scheme", "calcNo", "fileNo", "arNo", "number", "employeeId", "id", "holdId", "deleteId", "request",
+  "reason", "remark", "source", "purpose", "kind", "action", "apply", "confirmation", "from", "to", "date", "payDate", "arrearDate",
+]);
+export const AUDIT_NOT_RECORDED = "[not recorded]";
+const PAYROLL_FIELD_SET = new Set(PAYROLL_BODY_FIELDS);
+export function auditPayrollPath(path = "") {
+  const route = String(path).replace(/\/+$/, "");
+  return PAYROLL_BODY_PATHS.some((base) => route === base || route.startsWith(base + "/"));
+}
+
+// The fields a request sent, for "Changes". path: the request's address (a salary screen keeps only PAYROLL_BODY_FIELDS).
+export function auditSubmittedFields(body = {}, {path = ""} = {}) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return [];
+  const payroll = auditPayrollPath(path);
   return Object.keys(body).slice(0, 40).map((field) => ({
     field: auditText(field, 80),
     before: "",
-    after: auditValue(field, body[field]),
+    after: payroll && !SENSITIVE_FIELD.test(field) && !PAYROLL_FIELD_SET.has(field)
+      ? (body[field] === undefined || body[field] === null || body[field] === "" ? "" : AUDIT_NOT_RECORDED)
+      : auditValue(field, body[field]),
   }));
 }
 
@@ -116,6 +137,8 @@ export function auditRouteDetails(method = "", path = "") {
   if (route.includes("admin-locks")) return { module: "Authentication", eventType: "Security", action: verb === "GET" ? "View administrator locks" : "Unlock administrator accounts" };
   if (route.startsWith("/api/user-sessions")) return { module: "User sessions", eventType: "Security", action: verb === "DELETE" ? "Force close session" : "View user sessions" };
   if (route.startsWith("/api/user-activity")) return { module: "User activity", eventType: "Activity", action: "Record user activity" };
+  // Prints and downloads (owner, 7 Dec 2026: "Yes, record them"; shared/print-download-log.mjs). The route names its own line.
+  if (route === "/api/print-download-log") return { module: "Prints and downloads", eventType: "Report", action: "Print or download" };
   if (route.startsWith("/api/backups")) {
     const action = verb === "DELETE" && !route.includes("/pc-keys") ? "Delete backup"
       : route.endsWith("/settings") ? (verb === "GET" ? "View backup schedule" : "Update backup schedule")
@@ -130,6 +153,10 @@ export function auditRouteDetails(method = "", path = "") {
     return {module:"Backup",eventType:"Administration",action};
   }
   if (route.startsWith("/api/oracle")) return { module: "Oracle synchronization", eventType: "Integration", action: verb === "GET" ? "View Oracle data" : "Synchronize master data" };
+  // A report Pulse-II sent as a link, opened or refused (owner, 7 Dec 2026: "SIGN-IN"; shared/report-link.mjs).
+  // Whatever the letter case after /api/: a try by another spelling of the address opens nothing, and is written as a
+  // refused try and not dropped as an Activity event.
+  if (/^\/api\/reports\/links\//i.test(route)) return { module: "Report links", eventType: "Report", action: "Open a report link" };
   if (route.startsWith("/api/exports")) return { module: "Reports", eventType: "Report", action: "Generate report" };
   if (route.startsWith("/api/reports")) return { module: "Reports", eventType: "Report", action: verb === "GET" ? "View report data" : "Generate or send report" };
   const segment = decodeURIComponent(route.split("/")[2] || "Application").replace(/[-_]+/g, " ");
@@ -181,7 +208,7 @@ export function auditPayrollRefusal(method = "", path = "", {statusCode = 0, sig
   const route = String(path).replace(/\/+$/, "") || "/";
   const family = PAYROLL_REFUSALS.find(([base]) => route === base || route.startsWith(base + "/"));
   if (!family) return null;
-  return {eventType: family[1], module: family[2], action: requestWords(method, route), changedFields: auditSubmittedFields({...plainObject(query), ...plainObject(body)})};
+  return {eventType: family[1], module: family[2], action: requestWords(method, route), changedFields: auditSubmittedFields({...plainObject(query), ...plainObject(body)}, {path: route})};
 }
 
 // The same refusal met again and again (a person pressing Save five times) is recorded once in ten minutes. The gate

@@ -7,6 +7,8 @@ import {buildManpowerWeek} from '../server/rules/manpower-week.mjs';
 test('weekly text read preserves bigint IDs, ordering, fields and SQL site/date/deletion filters',async t=>{
  const db=new PGlite();t.after(()=>db.close());
  await db.exec('CREATE TABLE mis_log_books(id BIGINT,book_no TEXT,book_type TEXT,book_date DATE,site TEXT,asset_id BIGINT,data JSONB,deleted_at TIMESTAMPTZ)');
+ await db.exec(`CREATE TABLE mis_vlb_batches(id UUID PRIMARY KEY,deleted_at TIMESTAMPTZ);
+  CREATE TABLE mis_elb_batch_entries(batch_id UUID,logbook_id BIGINT);`);
  for(const [id,site,date,deleted] of [['9007199254740993','Sasti OC','2026-11-10',null],['2','Sasti OC','2026-11-10',null],['3','Jayant OC','2026-11-10',null],['4','Sasti OC','2026-11-09',null],['5','Sasti OC','2026-11-10','2026-11-11']]){
   await db.query("INSERT INTO mis_log_books VALUES($1::bigint,$1::text,'vehicle',$2,$3,$1::bigint,$4,$5)",[id,date,site,JSON.stringify({employeeId:'21',privateExtra:'omit',trips:[{tripCount:2}]}),deleted]);
  }

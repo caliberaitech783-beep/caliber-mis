@@ -3,7 +3,7 @@ import {StepBackButton} from './step-back.jsx';
 import {DateShiftGrid,dateShiftGrid,dateLine,siteDateLine} from './date-shift-grid.jsx';
 import {OPERATIONAL_START} from '../shared/operational-start.mjs';
 import {displaySiteName} from '../shared/region-scope.mjs';
-import {STAGE_LABELS,PENDING_STAGES,TARGET_HOURS,GOOD_PERCENT,POOR_PERCENT,MAX_DAYS,displayDate,sitesInsights,shiftsInsight} from '../shared/batch-status-report.mjs';
+import {STAGE_LABELS,PENDING_STAGES,TARGET_HOURS,GOOD_PERCENT,POOR_PERCENT,MAX_DAYS,displayDate,sitesInsights,shiftsInsight,batchDetailHere,detailWithItems} from '../shared/batch-status-report.mjs';
 import {startVisiblePoll} from './visible-poll.mjs';
 import {LIVE_REFRESH_MS,siteLiveCells,siteLockCells,lastLockLabel,batchLiveCell,liveSummary,agoLabel} from '../shared/batch-status-live.mjs';
 import {RECENT_WINDOWS} from '../shared/recent-activity.mjs';
@@ -12,6 +12,7 @@ import './batch-status-report.css';
 
 // Batch Status & Turnaround, four steps: every site, one site shift by shift, one batch, and every action in that batch.
 // A report only: it reads batches and their history and changes nothing.
+// One download when it opens holds all four steps (owner, 7 Dec 2026): no press waits for the server.
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const monthStart=date=>{const first=date.slice(0,8)+'01';return first<OPERATIONAL_START?OPERATIONAL_START:first;};
 const request=async(url,token,signal)=>{const r=await fetch(url,{headers:{Authorization:`Bearer ${token}`},signal});const data=await r.json();if(!r.ok)throw Error(data.error||'Unable to load report.');return data;};
@@ -19,6 +20,9 @@ const blank=v=>v===null||v===undefined||v==='';
 const column=(key,label,value,render)=>({key,label,value:value||(r=>blank(r[key])?'—':r[key]),...(render?{render}:{})});
 const when=iso=>iso?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(iso)).replaceAll('/','-').replace(',',''):'—';
 const EVERY='*';
+// The Item column of a batch's action list is read apart, behind the steps. A read that fails is tried again by itself
+// after these waits (a server busy or restarting for a moment) before the column says it could not be read.
+const ITEM_RETRY_MS=[3000,8000];
 const stageBadge=r=><span className={'bs-stage bs-stage-'+r.stage}>{r.stageLabel}</span>;
 const flagged=(text,bad)=>bad?<span className="bs-late">{text}</span>:text;
 
@@ -51,7 +55,7 @@ export const actionColumns=[column('sr','Sr'),column('at','Time',r=>when(r.at)),
 export default function BatchStatusReport({session,ReportSection,embedded=false,paused=false,initialFrom='',initialTo=''}){
  const [filters,setFilters]=useState(()=>({from:initialFrom||monthStart(today()),to:initialTo||today()})),[result,setResult]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [run,setRun]=useState(()=>({query:new URLSearchParams({from:initialFrom||monthStart(today()),to:initialTo||today()}).toString(),at:0}));
- const [siteKey,setSiteKey]=useState(''),[stage,setStage]=useState(''),[batchId,setBatchId]=useState(''),[detail,setDetail]=useState(null),[detailError,setDetailError]=useState(''),[actionStage,setActionStage]=useState('');
+ const [siteKey,setSiteKey]=useState(''),[stage,setStage]=useState(''),[batchId,setBatchId]=useState(''),[served,setServed]=useState(null),[actionStage,setActionStage]=useState('');
  const query=useMemo(()=>new URLSearchParams(filters).toString(),[filters]);
  useEffect(()=>{
   setResult(null);setBusy(false);if(!run||run.query!==query)return;
@@ -59,12 +63,6 @@ export default function BatchStatusReport({session,ReportSection,embedded=false,
   request('/api/reports/batch-status?'+query,session.token,c.signal).then(data=>{if(!c.signal.aborted)setResult({query,data});}).catch(e=>{if(!c.signal.aborted)setError(e.message);}).finally(()=>{if(!c.signal.aborted)setBusy(false);});
   return()=>c.abort();
  },[run,query,session.token]);
- useEffect(()=>{
-  setDetail(null);setDetailError('');if(!batchId)return;
-  const c=new AbortController();
-  request('/api/reports/batch-status/batch?id='+encodeURIComponent(batchId),session.token,c.signal).then(data=>{if(!c.signal.aborted)setDetail(data);}).catch(e=>{if(!c.signal.aborted)setDetailError(e.message);});
-  return()=>c.abort();
- },[batchId,session.token]);
 
  const [live,setLive]=useState(null),[liveError,setLiveError]=useState('');
  const reportShown=Boolean(result);
@@ -81,6 +79,29 @@ export default function BatchStatusReport({session,ReportSection,embedded=false,
  },[reportShown,session.token,paused]);
  const set=(key,value)=>{setFilters(f=>({...f,[key]:value}));setError('');setBatchId('');setActionStage('');};
  const report=result?.query===query&&!busy?result.data:null;
+ // Steps 3 and 4 are worked out here from the reading that came with the report (report.details; owner, 7 Dec 2026, asked
+ // whether a batch's timeline should open the old way too: "Yes, do it"), as on the time of that reading like Steps 1 and
+ // 2: pressing a batch never waits for the server. The batch route is still asked for the batch opened, behind the steps:
+ // for the Item column of its action list, the one thing that reading does not hold, and for the whole batch when the
+ // report came from a server that sends no such reading. Nothing on screen waits for it but that column.
+ const reading=report?.asOf||'';
+ useEffect(()=>{
+  setServed(null);if(!batchId||!reading)return;
+  // itemsOnly: the steps are already on screen from the reading, so only the Item column waits for this read.
+  const c=new AbortController(),itemsOnly=Boolean(report.details?.batches?.[batchId]?.times);let again,tries=0;
+  const ask=()=>request('/api/reports/batch-status/batch?id='+encodeURIComponent(batchId),session.token,c.signal).then(data=>{if(!c.signal.aborted)setServed({id:batchId,data});}).catch(e=>{
+   if(c.signal.aborted)return;
+   if(itemsOnly&&tries<ITEM_RETRY_MS.length)again=setTimeout(ask,ITEM_RETRY_MS[tries++]);else setServed({id:batchId,error:e.message});});
+  ask();
+  return()=>{c.abort();clearTimeout(again);};
+ },[batchId,reading,session.token]);
+ const asked=served?.id===batchId?served:null;
+ const here=useMemo(()=>report&&batchId?batchDetailHere(report.details,batchId,Date.parse(report.asOf)):null,[report,batchId]);
+ const detail=useMemo(()=>here?detailWithItems(here,asked?.data):asked?.data||null,[here,asked]);
+ const detailError=!here&&asked?.error||'';
+ // The Item column: on its way ('…' in the lines that wait for it), read, or not readable (the lines keep '—').
+ const items=!here?'':asked?.data?'read':asked?.error?'failed':'reading';
+ const itemsNote=items==='reading'?' The Item column is being read.':items==='failed'?' The Item column could not be read ('+asked.error+'); every other column is complete.':'';
  const valid=filters.from>=OPERATIONAL_START&&filters.to>=filters.from&&(Date.parse(filters.to)-Date.parse(filters.from))/86400000<MAX_DAYS;
  const period=displayDate(filters.from)+' to '+displayDate(filters.to),asOf=report?' · as on '+when(report.asOf):'';
  const site=report&&siteKey&&siteKey!==EVERY?report.sites.find(s=>s.siteKey===siteKey):null,siteLabel=siteKey===EVERY?'All sites':site?.site||'';
@@ -92,7 +113,7 @@ export default function BatchStatusReport({session,ReportSection,embedded=false,
  const crumbs=[['All sites',()=>openSite('')],...(siteKey?[[siteLabel,()=>{setBatchId('');setActionStage('');}]]:[]),...(batchId?[[detail?detail.batch.name:'Batch',()=>setActionStage('')]]:[]),...(actionStage?[[actionStage===EVERY?'All actions':actionStage+' actions',null]]:[])];
  // One step back: the step before the one on screen, as in the line of steps above the table.
  const back=level>1?crumbs[level-2][1]:null,backTo=level>1?'Back to '+crumbs[level-2][0]:'';
- const actions=detail?detail.actions.filter(a=>actionStage===EVERY||a.stage===actionStage):[];
+ const actions=detail?detail.actions.filter(a=>actionStage===EVERY||a.stage===actionStage).map(a=>items==='reading'&&blank(a.item)?{...a,item:'…'}:a):[];
  // Step 2 is the date by shift table of the OT report: in each shift box the stage of its batch and the hours (shift end
  // to locked, or pending since shift end; red above the target). Pressing a box opens that batch below. Smart Print still
  // carries every column of the shift lines.
@@ -146,10 +167,10 @@ export default function BatchStatusReport({session,ReportSection,embedded=false,
   {report&&level>=3&&!detail&&!detailError&&<p role="status">Reading the batch…</p>}
   {report&&level>=3&&detail&&<>
    <p className="bs-insight">{detail.insight}</p>
-   <ReportSection key={'bs-timeline-'+batchId} title={'Step 3 · '+detail.batch.name+' · timeline'} category="batch-status-timeline" description={batchLine} rows={detail.timeline} columns={timelineColumns} rowKey={r=>r.id} showSearch={false} emptyMessage="No milestones."/>
+   <ReportSection key={'bs-timeline-'+batchId} title={'Step 3 · '+detail.batch.name+' · timeline'} category="batch-status-timeline" description={batchLine+(here?asOf:'')} rows={detail.timeline} columns={timelineColumns} rowKey={r=>r.id} showSearch={false} emptyMessage="No milestones."/>
    <ReportSection key={'bs-stages-'+batchId} title="Time taken in each stage" category="batch-status-stages" description={'Clock time is from one lock to the next. Work on website counts the gaps between saves up to '+detail.idleLimitMinutes+' minutes; longer gaps are waiting. Press a stage to see its actions.'} rows={detail.stages} columns={stageColumns} rowKey={r=>r.id} isTotalRow={r=>r.stage==="Whole batch"} rowClassName={r=>(r.stage==='Whole batch'?'bs-total':'')+(actionStage&&(r.stage==='Whole batch'?actionStage===EVERY:r.stage===actionStage)?' report-row-picked':'')} onRowClick={r=>setActionStage(r.stage==='Whole batch'?EVERY:r.stage)} showSearch={false} emptyMessage="No stages."/>
    <ReportSection key={'bs-rework-'+batchId} title="Rework in this batch" category="batch-status-rework" description="Counted from the batch history." rows={detail.rework} columns={reworkColumns} rowKey={r=>r.id} showSearch={false} emptyMessage="No rework."/>
   </>}
-  {report&&level>=4&&detail&&<ReportSection key={'bs-actions-'+batchId+'-'+actionStage} title={'Step 4 · '+detail.batch.name+' · '+(actionStage===EVERY?'every action':actionStage+' actions')} category="batch-status-actions" description={batchLine+' · A gap of more than '+detail.idleLimitMinutes+' minutes between two actions is counted as waiting, not as work.'} rows={actions} columns={actionColumns} rowKey={r=>r.id} rowClassName={r=>r.waiting?'bs-waiting':''} emptyMessage="No actions recorded in this stage."/>}
+  {report&&level>=4&&detail&&<ReportSection key={'bs-actions-'+batchId+'-'+actionStage} title={'Step 4 · '+detail.batch.name+' · '+(actionStage===EVERY?'every action':actionStage+' actions')} category="batch-status-actions" description={batchLine+' · A gap of more than '+detail.idleLimitMinutes+' minutes between two actions is counted as waiting, not as work.'+itemsNote} rows={actions} columns={actionColumns} rowKey={r=>r.id} rowClassName={r=>r.waiting?'bs-waiting':''} emptyMessage="No actions recorded in this stage."/>}
  </section>;
 }

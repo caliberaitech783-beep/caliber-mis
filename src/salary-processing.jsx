@@ -9,27 +9,32 @@
 // Scheme not set lists the people with no scheme, to give them one. PF and TDS stay one report for the location.
 // Rule: shared/salary-calc.mjs; routes: server/routes/salary.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {SCHEMES,SCHEME_LABEL,RUN_SCHEME_LABEL,SKILLS,PT_STATES,MESS_UNITS,PAY,HPC_RATES,ORIGIN_LABEL,salaryHeads,readMasterSheet,readBankSheet,checkMasterLine,quickMasterLine,pickChanges,sitePtState,REMARK_MIN} from '../shared/salary-calc.mjs';
+import {SCHEMES,SCHEME_LABEL,fixedScheme,RUN_SCHEME_LABEL,SKILLS,PT_STATES,MESS_UNITS,PAY,HPC_RATES,ORIGIN_LABEL,salaryHeads,readMasterSheet,readBankSheet,checkMasterLine,quickMasterLine,pickChanges,sitePtState,REMARK_MIN} from '../shared/salary-calc.mjs';
 import {REGION_DATA} from '../shared/region-scope.mjs';
 import {monthLabel,OT_PAID} from '../shared/final-roster.mjs';
 import {OFFICE_MAY_SAVE} from '../shared/salary-approval.mjs';
 import SalaryApproval from './salary-approval.jsx';
+import SalaryRerun from './salary-rerun.jsx';
 import {BankFile,HoldLedger} from './salary-bank.jsx';
 import TableSmartPrint from './table-smart-print.jsx';
 import MasterImportPreview from './master-import-preview.jsx';
 import {defaultImportSelection,selectedImportRecords,UPDATE_IMPORT_LABELS} from './master-import-preview.mjs';
 import {MASTER_GROUPS,MASTER_STATES,masterTiles,masterGroups,masterGroupTotal,filterMaster} from '../shared/salary-master-drill.mjs';
+import {loadSalarySheet} from './salary-sheet-source.mjs';
 import './caliber-recheck.css';
 import './attendance-masters.css';
 import './final-roster.css';
 
-const inr=value=>value===''||value===null||value===undefined?'':'₹'+Math.round(Number(value)||0).toLocaleString('en-IN');
+// Paise only when an amount has some (the mess to the paisa: ₹102.50 stays ₹102.50).
+const inr=value=>{if(value===''||value===null||value===undefined)return '';const v=Math.round((Number(value)||0)*100)/100;return '₹'+(Number.isInteger(v)?v.toLocaleString('en-IN'):v.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}));};
 const shortDate=date=>date?String(date).slice(8,10)+'-'+String(date).slice(5,7)+'-'+String(date).slice(0,4):'';
 const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const roleText=role=>(role.administrator?'MIS administrator':role.officeHr?'Office HR (prepares)':role.rhr?'RHR (reviews)':role.director?'Director (approves)':'')+(role.finance?(role.view?' · ':'')+'Finance (bank file)':'');
 const money=(key,label)=>({key,label,value:r=>r[key]??'',render:r=>r[key]===''||r[key]===undefined?'':inr(r[key])});
-const DEDUCTIONS=[money('epf','EPF'),money('esic','ESIC'),money('pt','Professional Tax'),money('mess','Food (mess)'),money('tds','TDS (new regime)'),money('salaryAdvance','Salary advance'),money('loanAdvance','Loan advance'),money('otherDeduction','Other deduction')];
+// A person on the site's Mess exemption list (owner, 4 Dec 2026) pays no mess: the sheet says why the mess is nil.
+const MESS={...money('mess','Food (mess)'),render:r=>r.mess===''||r.mess===undefined?'':r.messExempt?<span>{inr(r.mess)}<span className="cr-sub">Mess exemption list</span></span>:inr(r.mess)};
+const DEDUCTIONS=[money('epf','EPF'),money('esic','ESIC'),money('pt','Professional Tax'),MESS,money('tds','TDS (new regime)'),money('salaryAdvance','Salary advance'),money('loanAdvance','Loan advance'),money('otherDeduction','Other deduction')];
 const IDENTITY=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId||''},{key:'aadhaar',label:'Aadhaar no.',value:r=>r.aadhaar||''},{key:'uan',label:'UAN no.',value:r=>r.uan||''},{key:'name',label:'Name',value:r=>r.name||''},{key:'designation',label:'Designation',value:r=>r.designation||''}];
 const BANK=[{key:'ifsc',label:'IFSC code',value:r=>r.ifsc||''},{key:'accountNo',label:'Account no.',value:r=>r.accountNo||''},{key:'bankName',label:'Bank name',value:r=>r.bankName||''}];
 const TABS=[['sheet','Salary sheet'],['employee','Employee salary'],['review','Review and approval'],['ledger','Hold salary ledger'],['bank','Bank file'],['released','Released hold salaries'],['master','Salary master'],['adjust','Other income and deductions'],['pf','PF report'],['tds','TDS report']];
@@ -40,7 +45,7 @@ const tabsFor=(role,scheme)=>!role.view?TABS.filter(([key])=>FINANCE_TABS.includ
 const totalRow=(lines,totals,label)=>lines.length?[{total:true,name:label,...totals,deductions:totals.deductions}]:[];
 // The scheme choice: HPC and Non-HPC; Scheme not set for those who prepare or review; and the calculation saved before the
 // split by scheme, only for a month that has one.
-const SCHEME_CHOICES=[['HPC','HPC','Wage rate × payable days'],['FIX','Non-HPC (Fixed)','Fixed salary ÷ month days × payable days'],['NONE','Scheme not set','Choose HPC or Non-HPC for each person'],
+const SCHEME_CHOICES=[['HPC','HPC','Wage rate × payable days'],['FIX','Non-HPC (Fixed)','Fixed salary ÷ month days × payable days'],['SITE','Site Staff','Fixed salary ÷ month days × payable days, no PH'],['NONE','Scheme not set','Choose HPC, Non-HPC or Site Staff for each person'],
  ['ALL','HPC + Non-HPC','Saved before the split by scheme']];
 const schemeName=scheme=>scheme==='NONE'?'Scheme not set':RUN_SCHEME_LABEL[scheme]||'';
 // The people of one scheme in the salary master list (ALL: everybody).
@@ -84,6 +89,8 @@ export default function SalaryProcessing({session,ReportSection}){
  },[site,stampKey,Boolean(opened?.role.view)]);
  // Each scheme's readiness for the month (owner, 1 Dec 2026): ready to process, blocked and why, or saved.
  const [ready,setReady]=useState(null);
+ // Re-run salary for the month with one OTP (owner, 5 Dec 2026): the panel above Step 1 (src/salary-rerun.jsx).
+ const [rerunOpen,setRerunOpen]=useState(false);
  useEffect(()=>{
   setReady(null);
   if(!opened?.role.view)return;
@@ -99,7 +106,7 @@ export default function SalaryProcessing({session,ReportSection}){
  const savedRuns=r=>Object.values(r.runs||{});
  const siteColumns=[{key:'site',label:'Location',value:r=>r.site},{key:'role',label:'Your role',value:r=>roleText(r.role)},
   {key:'roster',label:'Final Attendance Roster',value:r=>r.rosterLocked?'Locked for salary':'Not locked',render:r=><span className={'fr-state '+(r.rosterLocked?'fr-locked':'fr-open')}>{r.rosterLocked?'Locked for salary':'Not locked'}</span>},
-  runCell('HPC'),runCell('FIX'),...(sites.some(s=>s.runs?.ALL)?[runCell('ALL')]:[]),
+  runCell('HPC'),runCell('FIX'),runCell('SITE'),...(sites.some(s=>s.runs?.ALL)?[runCell('ALL')]:[]),
   {key:'employees',label:'Emp.',value:r=>savedRuns(r).length?savedRuns(r).reduce((t,run)=>t+(run.totals.employees||0),0):''},
   {key:'toPay',label:'To pay',value:r=>savedRuns(r).length?savedRuns(r).reduce((t,run)=>t+(run.totals.toPay||0),0):'',render:r=>savedRuns(r).length&&r.role.view?inr(savedRuns(r).reduce((t,run)=>t+(run.totals.toPay||0),0)):''}];
  const runColumns=[{key:'calcNo',label:'Calc no.',value:r=>r.calcNo},{key:'site',label:'Location',value:r=>r.site},{key:'month',label:'Month',value:r=>r.monthLabel},{key:'scheme',label:'Scheme',value:r=>r.schemeLabel||''},{key:'stage',label:'Approval',value:r=>r.stage||''},{key:'schemes',label:'Employees by scheme',value:r=>r.schemes},
@@ -114,11 +121,13 @@ export default function SalaryProcessing({session,ReportSection}){
      It is a preview while the roster is live and is saved (SC number) only once the roster is locked for salary. The saved sheet goes to RHR for review and to the Director for approval; Finance then exports the bank file, and a held salary is paid after its release from the hold salary ledger. Financial year {data?.financialYear||''}.</p></div>
    <div className="am-head-tools">
     <label>Payroll month<input type="month" value={month} min="2026-11" onChange={e=>{if(e.target.value){setMonth(e.target.value);setNotice('');}}}/></label>
+    {sites.some(s=>s.role.view)&&<button type="button" aria-expanded={rerunOpen} onClick={()=>setRerunOpen(!rerunOpen)}>{rerunOpen?'Close the re-run':'Re-run salary for the month'}</button>}
     <button type="button" disabled={busy} onClick={()=>changed('')}>{busy?'Reading…':'Refresh'}</button>
    </div>
   </header>
   {error&&<p className="cr-error" role="alert">{error}</p>}
   {notice&&<p className="am-notice" role="status">{notice}</p>}
+  {rerunOpen&&sites.some(s=>s.role.view)&&<SalaryRerun key={'rerun'+month} ask={ask} month={month} ReportSection={ReportSection} onChanged={changed} onClose={()=>setRerunOpen(false)}/>}
   <ReportSection key="sp-sites" reportKey="Salary Processing locations" title={`Step 1 · Locations · ${monthLabel(month)}`} category="salary-locations" dataReady={!busy} recordDateFilter={false}
    description="The locations you handle salary for: whether the attendance roster is locked, whether Office HR has saved the calculation, and who has the sheet now. Press a location to open it."
    rows={sites} columns={siteColumns} rowKey={r=>r.siteKey} rowClassName={r=>r.site===site?'report-row-picked':''} onRowClick={r=>{setSite(r.site);setNotice('');if(!r.role.view)setTab('bank');else if(!r.role.prepare&&(r.role.rhr||r.role.director))setTab('review');}}
@@ -137,15 +146,15 @@ export default function SalaryProcessing({session,ReportSection}){
      </button>;})}
    </div>
    {chosen==='NONE'&&people?.schemes?.NONE>0&&<p className="sp-excluded-note" role="status"><strong>Salary is not processed for these {people.schemes.NONE.toLocaleString('en-IN')} {people.schemes.NONE===1?'person':'people'}</strong>{ready?.noScheme?.withDays?` (${ready.noScheme.withDays} of them have payable days in ${monthLabel(month)})`:''}. They are in neither the HPC nor the Non-HPC calculation until they get a scheme: choose HPC or Non-HPC (Fixed) on each line below and save.</p>}
-   {(chosen==='HPC'||chosen==='FIX')&&ready?.schemes?.[chosen]&&<p className={ready.schemes[chosen].state==='ready'?'am-notice':'am-note'} role="status">
+   {(chosen==='HPC'||chosen==='FIX'||chosen==='SITE')&&ready?.schemes?.[chosen]&&<p className={ready.schemes[chosen].state==='ready'?'am-notice':'am-note'} role="status">
     <strong>{RUN_SCHEME_LABEL[chosen]}:</strong> {ready.schemes[chosen].reason}.{ready.schemes[chosen].state==='ready'?' Open Salary sheet and save the calculation to process it.':''}{ready.schemes[chosen].noBank?` ${ready.schemes[chosen].noBank} without bank details: they are held by the system at the Director's approval until the account is entered.`:''}</p>}
    {chosen!=='NONE'&&chosen!=='ALL'&&opened.role.view&&people?.schemes?.NONE>0&&<p className="cr-refused">{people.schemes.NONE} {people.schemes.NONE===1?'person of':'people of'} {opened.site} {people.schemes.NONE===1?'has':'have'} no salary scheme yet and {people.schemes.NONE===1?'is':'are'} in neither calculation. Give them a scheme under "Scheme not set".</p>}
    {chosen==='ALL'&&<p className="am-note">{opened.runs.ALL.calcNo} was saved before salary was split by scheme: it holds both schemes for {monthLabel(month)} and is reviewed, approved and paid as it is. To save HPC and Non-HPC separately instead, delete it while it is with Office HR (Employee salary).</p>}
-   <div className="am-actions" role="tablist" aria-label="Salary sections">{tabs.map(([key,label])=><button type="button" key={key} role="tab" aria-selected={shown===key} className={shown===key?'cr-run':''} onClick={()=>setTab(key)}>{label}</button>)}</div>
+   <div className="am-actions" role="tablist" aria-label="Salary sections">{tabs.map(([key,label])=><button type="button" key={key} role="tab" aria-selected={shown===key} className={shown===key?'cr-run':''} onClick={()=>{setTab(key);setNotice('');}}>{label}</button>)}</div>
    {shown==='sheet'&&<Sheet key={'sheet'+site+month+chosen+stampKey} ask={ask} site={opened} month={month} scheme={chosen} ReportSection={ReportSection} onChanged={changed}/>}
    {shown==='employee'&&<EmployeeSalary key={'employee'+site+month+chosen+stampKey} ask={ask} site={opened} month={month} scheme={chosen} onChanged={changed}/>}
-   {shown==='review'&&<SalaryApproval key={'review'+site+month+chosen+stampKey} ask={ask} site={opened} month={month} scheme={chosen} ReportSection={ReportSection} onChanged={changed}/>}
-   {shown==='ledger'&&<HoldLedger key={'ledger'+site+month+chosen+stampKey} ask={ask} site={opened} month={month} scheme={chosen} ReportSection={ReportSection} onChanged={changed}/>}
+   {shown==='review'&&<SalaryApproval key={'review'+site+month+chosen+stampKey} ask={ask} site={opened} month={month} scheme={chosen} ReportSection={ReportSection} onChanged={changed} said={notice}/>}
+   {shown==='ledger'&&<HoldLedger key={'ledger'+site+month+chosen+stampKey} ask={ask} site={opened} month={month} scheme={chosen} ReportSection={ReportSection} onChanged={changed} said={notice}/>}
    {shown==='bank'&&<BankFile key={'bank'+site+month+chosen+stampKey} ask={ask} site={opened} month={month} scheme={chosen} kind="main" ReportSection={ReportSection} onChanged={changed}/>}
    {shown==='released'&&<BankFile key={'released'+site+month+chosen+stampKey} ask={ask} site={opened} month={month} scheme={chosen} kind="release" ReportSection={ReportSection} onChanged={changed}/>}
    {shown==='master'&&<Master key={'master'+site+chosen+stampKey} ask={ask} site={opened} scheme={chosen} data={people} ReportSection={ReportSection} onChanged={changed}/>}
@@ -198,7 +207,7 @@ function Arrears({ask,site,month,number,onChanged}){
 function EmployeeSalary({ask,site,month,scheme,onChanged}){
  const [sheet,setSheet]=useState(null),[pick,setPick]=useState(''),[query,setQuery]=useState(''),[payDate,setPayDate]=useState(today()),[reason,setReason]=useState(''),[confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const label=schemeName(scheme);
- const calculate=async()=>{setBusy(true);setError('');try{setSheet(await ask(`/api/salary/calculate?site=${encodeURIComponent(site.site)}&month=${month}&scheme=${scheme}`));}catch(e){setError(e.message);}finally{setBusy(false);}};
+ const calculate=async()=>{setBusy(true);setError('');try{setSheet(await loadSalarySheet(ask,`/api/salary/calculate?site=${encodeURIComponent(site.site)}&month=${month}&scheme=${scheme}`));}catch(e){setError(e.message);}finally{setBusy(false);}};
  useEffect(()=>{void calculate();},[]);
  if(error&&!sheet)return <p className="cr-error" role="alert">{error}</p>;
  if(!sheet)return <p className="cr-progress" role="status">Working out the salary of {site.site}…</p>;
@@ -258,18 +267,29 @@ function EmployeeSalary({ask,site,month,scheme,onChanged}){
 // saved before the split by scheme (ALL) keeps the HPC sheet, Non-HPC sheet and combined report of that calculation.
 function Sheet({ask,site,month,scheme,ReportSection,onChanged}){
  const [sheet,setSheet]=useState(null),[pick,setView]=useState('HPC'),[payDate,setPayDate]=useState(today()),[busy,setBusy]=useState(false),[error,setError]=useState('');
- useEffect(()=>{let live=true;ask(`/api/salary/calculate?site=${encodeURIComponent(site.site)}&month=${month}&scheme=${scheme}`).then(a=>{if(live)setSheet(a);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false};},[]);
+ useEffect(()=>{let live=true;loadSalarySheet(ask,`/api/salary/calculate?site=${encodeURIComponent(site.site)}&month=${month}&scheme=${scheme}`).then(a=>{if(live)setSheet(a);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false};},[]);
  if(error&&!sheet)return <p className="cr-error" role="alert">{error}</p>;
  if(!sheet)return <p className="cr-progress" role="status">Working out the {schemeName(scheme)} salary of {site.site}…</p>;
  const view=scheme==='ALL'?pick:scheme,label=schemeName(scheme);
  const lines=view==='BOTH'?sheet.lines:sheet.lines.filter(l=>l.scheme===view);
  const sum=key=>lines.reduce((total,l)=>total+(Number(l[key])||0),0);
  const totals=Object.fromEntries(['earning','basic','otherAllowance','earnedOtherIncome','otherIncome','arrear','gross','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','exGratia','toPay','fixedSalary'].map(k=>[k,sum(k)]));
- const days={key:'payableDays',label:'Payable days',value:r=>r.total?'':r.payableDays},monthDays={key:'monthDays',label:'Month days',value:r=>r.total?'':r.monthDays};
- const tail=[{...money('deductions','Total deductions')},money('net','Net'),...(OT_PAID?[{key:'otDays',label:'OT days',value:r=>r.total?'':r.otDays}]:[]),{key:'phWorkedDays',label:'PH days',value:r=>r.total?'':r.phWorkedDays},money('exGratia','Ex-gratia'),money('toPay','Total pay'),...BANK];
- const columns=view==='HPC'?[...IDENTITY,monthDays,days,{key:'perDay',label:'Wage rate',value:r=>r.total?'':r.perDay,render:r=>r.total?'':<span>{inr(r.perDay)}<span className="cr-sub">{r.skill} category</span></span>},money('earning','Wage earning'),money('earnedOtherIncome','Earned other income'),money('otherIncome','Other income'),money('arrear','Arrear'),money('gross','Gross salary'),...DEDUCTIONS,...tail]
-  :view==='FIX'?[...IDENTITY,monthDays,days,money('fixedSalary','Fixed monthly salary'),{key:'perDay',label:'Per day salary',value:r=>r.total?'':r.perDay,render:r=>r.total?'':'₹'+Number(r.perDay).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})},money('earning','Salary earning'),money('earnedOtherIncome','Earned other income'),money('otherIncome','Other income'),money('arrear','Arrear'),money('gross','Gross salary'),...DEDUCTIONS,...tail]
-  :[...IDENTITY,{key:'schemeLabel',label:'Salary type',value:r=>r.schemeLabel||''},{key:'rate',label:'Wage rate',value:r=>r.total?'':r.rate,render:r=>r.total?'':<span>{inr(r.rate)}<span className="cr-sub">{r.skill} category{r.scheme==='FIX'?` · per day ${inr(r.perDay)}`:''}</span></span>},
+ // Owner, 4 Dec 2026: the PH days are shown inside the working (payable) days; a PH worked is also a day apart, paid as ex-gratia.
+ // A person on the site's No-PH list (owner, 4 Dec 2026) has no PH in the working days: the sheet says so, and how many were not paid.
+ // Final PH rule (owner, 5 Dec 2026; shared/final-roster.mjs dayTotals), the same columns as the Final Attendance Roster:
+ // Working days = the payable days less the PH not worked but paid (phDays − phWorkedDays); PH day = every paid PH, worked
+ // or not (phDays); Working days + PH day = Total days. The amounts are unchanged: the wage is still paid on the payable
+ // days (working days + the PH not worked) and a PH worked once more as ex-gratia, outside gross and PF.
+ const phNotWorked=r=>Math.max(0,(Number(r.phDays)||0)-(Number(r.phWorkedDays)||0));
+ // From 7 Dec 2026 a PH not worked but paid (PH-P) is out of the payable days and paid as ex-gratia (phPaidDays): such a line's
+ // payable days are already its working days. A line saved before (no phPaidDays) still has its PH-P inside them.
+ const working=r=>r.phPaidDays!==undefined&&r.phPaidDays!==null?Number(r.payableDays)||0:Math.max(0,Math.round(((Number(r.payableDays)||0)-phNotWorked(r))*100)/100);
+ const phIn={key:'phDays',label:'PH day',value:r=>r.total?'':r.phDays??'',render:r=>r.total?'':r.noPh?<span>{r.phDays??0}<span className="cr-sub">No-PH list{r.phNotPaid?` · ${r.phNotPaid} PH not paid`:''}</span></span>:r.phDays??''};
+ const days={key:'payableDays',label:view==='SITE'?'Payable days (no PH)':'Working days',value:r=>r.total?'':view==='SITE'?r.payableDays:working(r)},monthDays={key:'monthDays',label:'Month days',value:r=>r.total?'':r.monthDays};
+ const tail=[{...money('deductions','Total deductions')},money('net','Net'),...(OT_PAID?[{key:'otDays',label:'OT days',value:r=>r.total?'':r.otDays}]:[]),...(view==='SITE'?[]:[{key:'phWorkedDays',label:'PH worked (ex-gratia days)',value:r=>r.total?'':r.phWorkedDays},{key:'phPaidDays',label:'PH not worked (ex-gratia days)',value:r=>r.total?'':r.phPaidDays??''}]),{key:'totalDays',label:'Total days',value:r=>r.total?'':r.totalDays??r.payableDays},money('exGratia','Ex-gratia'),money('toPay','Total pay'),...BANK];
+ const columns=view==='HPC'?[...IDENTITY,monthDays,days,phIn,{key:'perDay',label:'Wage rate',value:r=>r.total?'':r.perDay,render:r=>r.total?'':<span>{inr(r.perDay)}<span className="cr-sub">{r.skill} category</span></span>},money('earning','Wage earning'),money('earnedOtherIncome','Earned other income'),money('otherIncome','Other income'),money('arrear','Arrear'),money('gross','Gross salary'),...DEDUCTIONS,...tail]
+  :fixedScheme(view)?[...IDENTITY,monthDays,days,...(view==='SITE'?[{key:'phNotPaid',label:'PH not paid',value:r=>r.total?'':r.phNotPaid??''}]:[phIn]),money('fixedSalary','Fixed monthly salary'),{key:'perDay',label:'Per day salary',value:r=>r.total?'':r.perDay,render:r=>r.total?'':'₹'+Number(r.perDay).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})},money('earning','Salary earning'),money('earnedOtherIncome','Earned other income'),money('otherIncome','Other income'),money('arrear','Arrear'),money('gross','Gross salary'),...DEDUCTIONS,...tail]
+  :[...IDENTITY,{key:'schemeLabel',label:'Salary type',value:r=>r.schemeLabel||''},{key:'rate',label:'Wage rate',value:r=>r.total?'':r.rate,render:r=>r.total?'':<span>{inr(r.rate)}<span className="cr-sub">{r.skill} category{fixedScheme(r.scheme)?` · per day ${inr(r.perDay)}`:''}</span></span>},
     {key:'basicDays',label:'A – Basic days',value:r=>r.total?'':r.basicDays,render:r=>r.total?'':<span>{r.basicDays}{r.unitDays!==null&&r.unitDays!==undefined?<span className="cr-sub">unit days {r.unitDays}</span>:r.payableDays>PAY.basicDays?<span className="cr-sub">of {r.payableDays} paid</span>:null}</span>},
     money('basic','A – Basic'),money('otherAllowance','B – Other allowance'),money('earnedOtherIncome','Earned other income'),money('otherIncome','Other income'),money('arrear','Arrear'),money('gross','Gross salary'),...DEDUCTIONS,money('deductions','Total deduction'),money('net','Net earning'),money('exGratia','Ex-gratia'),money('toPay','To pay'),...BANK];
  const problemColumns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name},{key:'designation',label:'Designation',value:r=>r.designation},{key:'payableDays',label:'Payable days',value:r=>r.payableDays},{key:'problem',label:'Why the salary cannot be worked out',value:r=>r.problem}];
@@ -290,17 +310,20 @@ function Sheet({ask,site,month,scheme,ReportSection,onChanged}){
    <span className={'fr-state '+(sheet.locked?'fr-locked':'fr-open')}>{sheet.locked?'From the locked roster':'Preview: roster not locked'}</span>
    {sheet.saved&&<span className="fr-state fr-locked">Saved as {sheet.saved.calcNo} · {sheet.saved.savedBy} · {stamp(sheet.saved.savedAt)} · {sheet.saved.stage}</span>}
   </div>
+  {sheet.sheetSource==='saved'&&<p className="am-notice" role="status">Showing authoritative saved salary sheet {sheet.sheetVersion}. Every laptop, print and export uses these same saved employees and totals.</p>}
   {sheet.problems.length>0&&<ReportSection key="sp-problems" reportKey="Salary master missing" title={`${scheme==='ALL'?'':label+' · '}People with payable days and no usable salary master (${sheet.problems.length})`} category="salary-problems" recordDateFilter={false}
    description="Complete the missing details for the employees listed below, then open the sheet again." rows={sheet.problems} columns={problemColumns} rowKey={r=>r.number} emptyMessage=""/>}
   {sheet.noScheme?.length>0&&<p className="cr-refused">{sheet.noScheme.length} {sheet.noScheme.length===1?'person has':'people have'} payable days and no salary scheme, so {sheet.noScheme.length===1?'is':'are'} not on this sheet: {people(sheet.noScheme)}. Give them a scheme under "Scheme not set".</p>}
   {sheet.elsewhere?.length>0&&<p className="am-note">{sheet.elsewhere.length} {label} {sheet.elsewhere.length===1?'person is':'people are'} already in the other scheme's calculation of {monthLabel(month)} and {sheet.elsewhere.length===1?'is':'are'} paid there, not here: {sheet.elsewhere.slice(0,20).map(p=>`${p.employeeId} ${p.name} (${p.calcNo})`).join(', ')}.</p>}
   {sheet.noBank>0&&<p className="cr-refused">{sheet.noBank} {sheet.noBank===1?'person has':'people have'} no bank account no. or IFSC in the salary master. The salary can be worked out, but the bank file cannot pay them: at the Director's approval such a salary is put on hold by the system until the account is entered.</p>}
   {/* Owner, 30 Nov 2026: Maharashtra PT has a slab for women (nil up to ₹25,000 a month), read from the gender in Employee Master. */}
+  {sheet.hrIncrements?.problem&&<p className="cr-error" role="alert">{sheet.hrIncrements.problem} The salary sheet cannot be saved until HR Pulse answers.</p>}
+  {sheet.hrIncrements?.people>0&&<p className="cr-note">{sheet.hrIncrements.people} {sheet.hrIncrements.people===1?'person is':'people are'} paid a salary increment arrear approved in HR Pulse › Salary Increment (Arrear column).</p>}
   {sheet.noGender?.length>0&&<p className="cr-refused">{sheet.noGender.length} {sheet.noGender.length===1?'person':'people'} with Maharashtra Professional Tax {sheet.noGender.length===1?'has':'have'} no gender in Employee Master, so {sheet.noGender.length===1?'is':'are'} taxed on the general slab, not the slab for women: {sheet.noGender.slice(0,20).map(p=>`${p.employeeId} ${p.name}`).join(', ')}{sheet.noGender.length>20?` and ${sheet.noGender.length-20} more`:''}. HR fills in the gender in HR Pulse.</p>}
   {scheme==='ALL'&&<div className="am-actions">{[['HPC','HPC sheet'],['FIX','Non-HPC (fixed) sheet'],['BOTH','Salary report (HPC + Non-HPC)']].map(([key,name])=><button type="button" key={key} className={view===key?'cr-run':''} onClick={()=>setView(key)}>{name}</button>)}</div>}
   <ReportSection key={'sp-sheet-'+view} reportKey={'Salary sheet '+view} title={`Step 2 · ${view==='BOTH'?'Salary report – HPC and Non-HPC':'Salary sheet – '+SCHEME_LABEL[view]} · ${site.site} · ${monthLabel(month)}`} category={'salary-sheet-'+view} recordDateFilter={false}
    description={view==='BOTH'?'A – Basic = wage rate × Basic days (payable days up to 26; unit days for a salary below the HPC rate). B – Other allowance = earning − Basic. EPF = 12% of Basic, ₹3,000 above ₹25,000.'
-    :`${view==='HPC'?'Wage earning = wage rate':'Salary earning = fixed salary ÷ month days (exact, not rounded)'} × payable days. Gross = earning + other income. Net = gross − total deductions. Ex-gratia = ${OT_PAID?'(OT days + PH days)':'PH days'} × rate. Total pay = net + ex-gratia.`}
+    :`${view==='HPC'?'Wage earning = wage rate':'Salary earning = fixed salary ÷ month days (exact, not rounded)'} × payable days${view==='SITE'?' (Site Staff: a public holiday is not paid; a PH worked is paid as the day worked, with no ex-gratia)':' (a public holiday not worked is not in the salary: it is paid as ex-gratia)'}. Gross = earning + other income. Net = gross − total deductions. Ex-gratia = ${OT_PAID?'(OT days + PH worked + PH not worked but paid)':'(PH worked + PH not worked but paid)'} × rate${view==='SITE'?' (none for Site Staff)':''}. Total days = working days + PH days. Total pay = net + ex-gratia.`}
    rows={[...lines,...totalRow(lines,totals,`Total · ${lines.length} employees`)]} columns={columns} rowKey={r=>r.total?'total':r.number} rowClassName={r=>r.total?'tt-total':''} isTotalRow={r=>Boolean(r.total)}
    emptyMessage={view==='BOTH'?'Nobody on the sheet.':`No ${SCHEME_LABEL[view]} employee on the sheet.`}/>
   {site.role.prepare&&<div className="am-form">
@@ -329,9 +352,9 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
  const m=key=>r=>r.master?.[key]??'';
  // Dropdowns on every line (owner, 30 Nov 2026): picks[number] holds what Office HR chose; nothing is saved until "Save".
  const [picks,setPicks]=useState({});
- const ptDefault=sitePtState(REGION_DATA.find(r=>r.sites.includes(site.site))?.state);
+ const ptRegion=REGION_DATA.find(r=>r.sites.includes(site.site)),ptDefault=sitePtState(ptRegion?.state,ptRegion?.code);
  const current=(r,key)=>picks[r.number]?.[key]!==undefined?picks[r.number][key]:r.master?.[key]??(key==='ptState'?ptDefault:'');
- const choose=(r,key)=>event=>{const value=event.target.value;setPicks(all=>({...all,[r.number]:{...all[r.number],[key]:value,...(key==='scheme'&&value==='FIX'?{skill:''}:{})}}));};
+ const choose=(r,key)=>event=>{const value=event.target.value;setPicks(all=>({...all,[r.number]:{...all[r.number],[key]:value,...(key==='scheme'&&fixedScheme(value)?{skill:''}:{})}}));};
  const edit=site.role.prepare;
  const stop=event=>event.stopPropagation();
  const changed=people.filter(p=>picks[p.number]&&pickChanges(p,picks[p.number]));
@@ -343,8 +366,8 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
  };
  const columns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name,render:r=><span>{r.name}<span className="cr-sub">{r.designation}</span></span>},
   {key:'scheme',label:'Scheme',value:r=>SCHEME_LABEL[current(r,'scheme')]||'',render:r=>edit&&!r.master?.scheme?<select aria-label={`Scheme of ${r.name}`} value={current(r,'scheme')} onClick={stop} onChange={choose(r,'scheme')}><option value="">Choose…</option>{SCHEMES.map(s=><option key={s} value={s}>{SCHEME_LABEL[s]}</option>)}</select>:SCHEME_LABEL[current(r,'scheme')]||''},
-  {key:'skill',label:'Skill',value:r=>current(r,'scheme')==='FIX'?'':current(r,'skill'),render:r=>current(r,'scheme')==='FIX'?'—':edit&&!r.master?.skill?<select aria-label={`Skill category of ${r.name}`} value={current(r,'skill')} onClick={stop} onChange={choose(r,'skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s} value={s}>{s} · ₹{HPC_RATES[HPC_RATES.length-1].rates[s]}</option>)}</select>:current(r,'skill')},
-  {key:'fixedSalary',label:'Fixed salary',value:r=>current(r,'fixedSalary')||'',render:r=>edit&&!r.master?.fixedSalary&&current(r,'scheme')==='FIX'?<input type="number" min={1} step={1} aria-label={`Fixed monthly salary of ${r.name}`} value={current(r,'fixedSalary')||''} onClick={stop} onChange={choose(r,'fixedSalary')} style={{width:'7rem'}}/>:current(r,'scheme')==='FIX'&&current(r,'fixedSalary')?inr(current(r,'fixedSalary')):''},
+  {key:'skill',label:'Skill',value:r=>fixedScheme(current(r,'scheme'))?'':current(r,'skill'),render:r=>fixedScheme(current(r,'scheme'))?'—':edit&&!r.master?.skill?<select aria-label={`Skill category of ${r.name}`} value={current(r,'skill')} onClick={stop} onChange={choose(r,'skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s} value={s}>{s} · ₹{HPC_RATES[HPC_RATES.length-1].rates[s]}</option>)}</select>:current(r,'skill')},
+  {key:'fixedSalary',label:'Fixed salary',value:r=>current(r,'fixedSalary')||'',render:r=>edit&&!r.master?.fixedSalary&&fixedScheme(current(r,'scheme'))?<input type="number" min={1} step={1} aria-label={`Fixed monthly salary of ${r.name}`} value={current(r,'fixedSalary')||''} onClick={stop} onChange={choose(r,'fixedSalary')} style={{width:'7rem'}}/>:current(r,'scheme')==='FIX'&&current(r,'fixedSalary')?inr(current(r,'fixedSalary')):''},
   {key:'monthlyOtherIncome',label:'Other income / month',value:r=>current(r,'monthlyOtherIncome')||'',render:r=>edit?<input type="number" min={0} step={1} aria-label={`Monthly other income of ${r.name}`} value={current(r,'monthlyOtherIncome')||''} onClick={stop} onChange={choose(r,'monthlyOtherIncome')} style={{width:'7rem'}}/>:current(r,'monthlyOtherIncome')?inr(current(r,'monthlyOtherIncome')):''},
   {key:'ptState',label:'PT state',value:r=>current(r,'ptState'),render:edit?r=><select aria-label={`PT state of ${r.name}`} value={current(r,'ptState')} onClick={stop} onChange={choose(r,'ptState')}>{PT_STATES.map(s=><option key={s}>{s}</option>)}</select>:undefined},
   {key:'mess',label:'Mess',value:r=>!r.master?'':r.master.messUnit==='none'?'None':`₹${r.master.messAmount} per ${r.master.messUnit}`},
@@ -394,7 +417,7 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
   try{const saved=await ask('/api/salary/master/bank',{method:'POST',body:JSON.stringify({site:site.site,lines})});setBankImporting(null);onChanged(`Bank details imported for ${site.site}: ${saved.changed} employees updated${saved.unchanged?`, ${saved.unchanged} already matched`:''}. Salary Processing will use these details employee-wise.`);}
   catch(e){setError(e.message);setProblems(e.problems||[]);}finally{setBusy(false);}
  };
- const set=key=>event=>{const value=event.target.value;setForm({...form,[key]:value,...(key==='scheme'&&value==='FIX'?{skill:''}:{})});};
+ const set=key=>event=>{const value=event.target.value;setForm({...form,[key]:value,...(key==='scheme'&&fixedScheme(value)?{skill:''}:{})});};
  const chosen=people.find(p=>p.number===picked);
  // Drill-down (owner, 1 Dec 2026): tiles → a group → one figure → the people → one person's line. shared/salary-master-drill.mjs.
  const [drill,setDrill]=useState({by:'designation',group:null,state:''}),listTop=useRef(null);
@@ -431,7 +454,7 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
    <div className="am-actions"><button type="button" disabled={busy||!lines.length} onClick={()=>void saveBankImport(lines)}>{busy?'Saving…':`Update bank details of ${lines.length} employee${lines.length===1?'':'s'}`}</button><button type="button" disabled={busy} onClick={()=>setBankImporting(null)}>Cancel</button></div></div>;})()}
   {site.role.prepare&&<details className="am-form">
    <summary>Import the salary master from Excel (optional: the master builds itself from HR Pulse and the designation rule)</summary>
-   <p className="am-note">Columns: EMP ID, SCHEME (HPC or FIX), SKILL (A to D), FIXED SALARY, OTHER INCOME (a month), PT STATE (Madhya Pradesh, Maharashtra or None), MESS UNIT (day, month or none), MESS AMOUNT, PF (Y / N), PAN, UAN, BANK, ACCOUNT NO, IFSC, AADHAAR. Employee ID and Scheme are needed; Skill is needed only for HPC, and Fixed Salary only for Non-HPC. A file with any wrong line saves nothing. Only the last four digits of Aadhaar are kept.</p>
+   <p className="am-note">Columns: EMP ID, SCHEME (HPC, FIX or SITE_STAFF), SKILL (A to D), FIXED SALARY, OTHER INCOME (a month), PT STATE (Madhya Pradesh, Maharashtra or None), MESS UNIT (day, month or none), MESS AMOUNT, PF (Y / N), PAN, UAN, BANK, ACCOUNT NO, IFSC, AADHAAR. Employee ID and Scheme are needed; Skill is needed only for HPC, and Fixed Salary only for Non-HPC. A file with any wrong line saves nothing. Only the last four digits of Aadhaar are kept.</p>
    <div className="am-actions"><input ref={file} type="file" accept=".xlsx" hidden onChange={importFile}/><button type="button" disabled={busy} onClick={()=>file.current?.click()}>{busy?'Reading…':'Choose the Excel file'}</button></div>
   </details>}
   {importing&&(()=>{const lines=selectedImportRecords(importing.preview,importSelected);return <div className="am-form"><h3>Import preview · {importing.name}</h3><p className="am-note">Lines of people who already have a salary master line update it; the others are added. Problem lines cannot be saved. Only ticked lines are saved.</p>
@@ -468,7 +491,7 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
    <div className="am-grid">
     <label>Scheme<select value={form.scheme} onChange={set('scheme')}>{SCHEMES.map(s=><option key={s} value={s}>{SCHEME_LABEL[s]}</option>)}</select></label>
     {form.scheme==='HPC'&&<label>Skill category (HPC rate)<select required value={form.skill} onChange={set('skill')}><option value="">Choose…</option>{SKILLS.map(s=><option key={s}>{s}</option>)}</select></label>}
-    {form.scheme==='FIX'&&<label>Fixed monthly salary (₹)<input type="number" required min={1} step={1} value={form.fixedSalary} onChange={set('fixedSalary')}/></label>}
+    {fixedScheme(form.scheme)&&<label>Fixed monthly salary (₹)<input type="number" required min={1} step={1} value={form.fixedSalary} onChange={set('fixedSalary')}/></label>}
     <label>Other income per month (₹, paid pro rata)<input type="number" min={0} step={1} value={form.monthlyOtherIncome} onChange={set('monthlyOtherIncome')}/></label>
     <label>PT state<select value={form.ptState} onChange={set('ptState')}>{PT_STATES.map(s=><option key={s}>{s}</option>)}</select></label>
     <label>Mess deduction<select value={form.messUnit} onChange={set('messUnit')}>{MESS_UNITS.map(u=><option key={u} value={u}>{u==='none'?'None':'Per '+u}</option>)}</select><small>HR Pulse's Mess Master sets it when the joining form names Camp / Non-Camp or the mess plan</small></label>

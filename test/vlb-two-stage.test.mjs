@@ -7,6 +7,7 @@ import {LOG_BOOK_SCHEMA,registerLogBooks} from '../server/routes/log-book.mjs';
 import {twoStageEnabled,validateFleetEntry,buildMachineSnapshot,buildFleetList,closureBlockers,fleetProgress,activeSiteHolds,holdSummary,machineReportRows} from '../server/rules/vlb-two-stage.mjs';
 process.env.BATCH_COVERAGE_STOP_FROM='off'; // Every machine needs an answer before lock / close: covered in batch-fleet-coverage.test.mjs.
 process.env.VLB_BATCH_ORDER_FROM='off'; // The configured shift-order gate is covered separately.
+process.env.BATCH_MODULES_TOGETHER='off'; // the stage order is tested here; the four modules worked together are in batch-modules-together.test.mjs
 process.env.VLB_BATCH_LOCK_PAUSE_UNTIL='off'; // The stage locks are tested here; the five-day pause is covered in batch-lock-pause.test.mjs.
 process.env.VLB_MULTI_DAY_BATCHES_UNTIL='off'; // The seven-day multi-day window is covered in multi-day-batches.test.mjs.
 
@@ -137,7 +138,7 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
  assert.equal((await createBatch(tomorrow)).status,409);
  // 14 Nov 2026: a shift was locked with 42 scanned trip cards still in review. A card still waiting in a
  // scan entry for this site/date/shift now holds Lock VLB; another shift's or another site's does not.
- await db.exec("CREATE TABLE mis_scan_batches(id UUID PRIMARY KEY,kind TEXT NOT NULL,name TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),expected_context JSONB);CREATE TABLE mis_scan_cards(id UUID PRIMARY KEY,batch_id UUID NOT NULL,filename TEXT NOT NULL DEFAULT '',status TEXT NOT NULL,duplicate_of UUID,review_note TEXT NOT NULL DEFAULT '',raw_fields JSONB NOT NULL DEFAULT '{}')");
+ await db.exec("CREATE TABLE mis_scan_batches(id UUID PRIMARY KEY,kind TEXT NOT NULL,name TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),expected_context JSONB);CREATE TABLE mis_scan_cards(id UUID PRIMARY KEY,batch_id UUID NOT NULL,filename TEXT NOT NULL DEFAULT '',logbook_id BIGINT,revision INTEGER NOT NULL DEFAULT 1,status TEXT NOT NULL,duplicate_of UUID,review_note TEXT NOT NULL DEFAULT '',raw_fields JSONB NOT NULL DEFAULT '{}')");
  const scanEntry=async(name,context,statuses)=>{const id=randomUUID();await db.query('INSERT INTO mis_scan_batches(id,kind,name,expected_context) VALUES($1,$2,$3,$4)',[id,'vehicle',name,JSON.stringify(context)]);for(const status of statuses)await db.query('INSERT INTO mis_scan_cards(id,batch_id,status) VALUES($1,$2,$3)',[randomUUID(),id,status]);return id;};
  const waitingEntry=await scanEntry('CMLL/2026-12-18/SASTI OB/S1/ALICE/B02',{bookDate:'2026-12-18',location:'Sasti OB',cardShift:'I',confirmed:true},['review','review','error','posted','rejected']);
  const otherShiftScan=await scanEntry('other shift',{bookDate:'2026-12-18',location:'Sasti OC',cardShift:'II'},['review']);
@@ -155,6 +156,14 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
  assert.equal(vlbLocked.status,200,JSON.stringify(vlbLocked.data));
  assert.equal(vlbLocked.data.stage,'lmv_open');
  assert.equal(vlbLocked.data.canClose,false);
+ const deletableLmv=await call('/api/log-books/lmv','POST',lmv());
+ assert.equal(deletableLmv.status,201,JSON.stringify(deletableLmv.data));
+ const deleteLmv='/api/log-books/lmv/'+deletableLmv.data.id;
+ assert.equal((await call(deleteLmv,'DELETE',{revision:99},'bob')).status,409,'stale revisions cannot delete LMV');
+ const removedLmv=await call(deleteLmv,'DELETE',{revision:deletableLmv.data.revision},'bob');
+ assert.equal(removedLmv.status,200,JSON.stringify(removedLmv.data));
+ assert.ok((await db.query('SELECT deleted_at FROM mis_log_books WHERE id=$1',[deletableLmv.data.id])).rows[0].deleted_at);
+ assert.equal((await call(deleteLmv,'DELETE',{revision:deletableLmv.data.revision},'bob')).status,404);
  const savedLmv=await call('/api/log-books/lmv','POST',lmv());
  assert.equal(savedLmv.status,201,JSON.stringify(savedLmv.data));
  assert.equal((await createBatch(tomorrow)).status,409,'locking VLB alone does not release the next report date');
@@ -200,12 +209,12 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
  assert.match(nextDlb.data.stageWait,/Lock ELB/);
  assert.equal((await call(nextPath+'/fleet/'+ids['VPC-019']+'/draft','PUT',{draft:{skipped:true}},'bob')).status,409);
  assert.equal((await call(nextPath+'/close','POST',{},'bob')).status,409);
- assert.equal((await call('/api/log-books/lmv','POST',lmv())).status,409);
+ assert.equal((await call('/api/log-books/lmv','POST',{...lmv(),meterGapReasons:{Kmr:{reason:'Trial run after repair'},Hmr:{reason:'Trial run after repair'}}})).status,409);
  assert.equal((await call('/api/log-books/lmv/'+savedLmv.data.id,'DELETE',{revision:savedLmv.data.revision})).status,409);
  assert.ok(lockedDlb.data.vlb_locked_at);assert.ok(lockedDlb.data.dlb_locked_at);assert.equal(lockedDlb.data.canClose,true);assert.equal(lockedDlb.data.canContinue,false);
  assert.deepEqual(lockedDlb.data.machines.map(m=>[m.label,m.trips,m.sourceCards]),[['VPC-019',8,1],['VPC-077',4,1]]);
- assert.deepEqual(lockedDlb.data.fleet.map(r=>[r.door,r.trips]),[['VPC-019',8],['VPC-077',4],['D1',0],['DR1',0]],'manual ELB contains loaders and unused site equipment');
- assert.equal(lockedDlb.data.fleetProgress.total,4);
+ assert.deepEqual(lockedDlb.data.fleet.map(r=>[r.door,r.trips]),[['VPC-019',8],['VPC-077',4],['D1',0]],'manual ELB contains loaders and unused ELB equipment; the drill belongs to DLB');
+ assert.equal(lockedDlb.data.fleetProgress.total,3);
  // The batch page reads the batch every 10 s. A read writes the machine list only when a machine is
  // missing from it, in one statement, and uses one connection that it always returns.
  const fleetWrites=()=>statements.filter(sql=>sql.includes('INSERT INTO mis_vlb_batch_fleet')).length;
@@ -217,13 +226,13 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
  }
  await db.query("DELETE FROM mis_vlb_batch_fleet WHERE batch_id=$1 AND door='D1'",[created.data.id]);
  statements.length=0;
- assert.deepEqual((await call(batch)).data.fleet.map(r=>[r.door,r.trips]),[['VPC-019',8],['VPC-077',4],['D1',0],['DR1',0]],'a machine missing from the list is added by the read');
+ assert.deepEqual((await call(batch)).data.fleet.map(r=>[r.door,r.trips]),[['VPC-019',8],['VPC-077',4],['D1',0]],'a machine missing from the list is added by the read');
  assert.equal(fleetWrites(),1,'all missing machines are added in one statement');
- statements.length=0;assert.equal((await call(batch)).data.fleet.length,4);assert.equal(fleetWrites(),0);
+ statements.length=0;assert.equal((await call(batch)).data.fleet.length,3);assert.equal(fleetWrites(),0);
  statements.length=0;taken=returned=0;
  assert.equal((await call('/api/vlb-batches/not-a-batch')).status,400);assert.deepEqual([taken,returned],[1,1],'a refused read returns its connection too');
  await db.query('DELETE FROM mis_vlb_batch_fleet WHERE batch_id=$1 AND asset_id=$2',[created.data.id,ids.D1]);
- assert.deepEqual((await call(batch)).data.fleet.map(row=>row.door),['VPC-019','VPC-077','D1','DR1'],'an older open batch automatically gains its missing zero-trip site equipment');
+ assert.deepEqual((await call(batch)).data.fleet.map(row=>row.door),['VPC-019','VPC-077','D1'],'an older open batch automatically gains its missing zero-trip site equipment');
  assert.equal((await call(batch+'/lock-vlb','POST',{})).status,409,'cannot lock twice');
  assert.equal((await call('/api/log-books/vehicle','POST',card('V1',[{equipmentName:'V19',tripCount:1}]))).status,409,'VLB frozen after lock');
  const fleet=assetId=>batch+'/fleet/'+assetId;
@@ -256,7 +265,7 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
  let closeTry=await call(batch+'/close','POST',{});assert.equal(closeTry.status,409);assert.match(closeTry.data.error,/VPC-077 loaded 4 trips, no ELB saved/);
  const elbForm=await call('/api/log-books/equipment','POST',{bookDate:'2026-12-18',location:'Sasti OC',assetId:ids['VPC-077'],employeeId:ids.alice,shiftId:ids['Shift A'],shiftHours:8,openingHmr:40,closingHmr:44,shiftStatus:'working',requestKey:randomUUID()});
  assert.equal(elbForm.status,201,JSON.stringify(elbForm.data));
- view=await call(batch);assert.deepEqual(view.data.fleetProgress,{total:4,saved:2,remaining:0,optionalUnsaved:2,skipped:0,drafts:0,loaders:2});assert.deepEqual(view.data.closeBlockers,[]);
+ view=await call(batch);assert.deepEqual(view.data.fleetProgress,{total:3,saved:2,remaining:0,optionalUnsaved:1,skipped:0,drafts:0,loaders:2});assert.deepEqual(view.data.closeBlockers,[]);
  const relief={...editInput,additionalCard:true,employeeId:ids.bob,openingHmr:505,closingHmr:508,requestKey:randomUUID()};
  const over=await call(fleet(ids['VPC-019']),'POST',{...relief,closingHmr:508.001});
  assert.equal(over.status,409,JSON.stringify(over.data));
@@ -307,7 +316,7 @@ test('two-stage batch: holds wait for transfer, lock builds the fleet, stepper e
 
  assert.equal(closed.data.audit.find(entry=>entry.action==='saved_and_locked').actor,'admin');
  assert.equal((await call(nextPath)).data.stageWait,'');
- const nextFleet=await call(nextPath+'/fleet/'+ids['VPC-019'],'POST',{shiftStatus:'working',employeeId:ids.alice,openingHmr:200,closingHmr:205},'bob');
+ const nextFleet=await call(nextPath+'/fleet/'+ids['VPC-019'],'POST',{shiftStatus:'working',employeeId:ids.alice,openingHmr:200,closingHmr:205,meterGapReasons:{Hmr:{reason:'Meter replaced or reset'}}},'bob');
  assert.equal(nextFleet.status,200,JSON.stringify(nextFleet.data));
  const closedNext=await call(nextPath+'/close','POST',{},'bob');
  assert.equal(closedNext.status,200,JSON.stringify(closedNext.data));

@@ -106,11 +106,10 @@ function TableView({ sections, columns, onFilteredRows, toolbarAfterCount, toolb
   const rows = useMemo(() => sections.filter((section) => section.type === "tbody").flatMap((section) => tableElements(section.props.children)), [sections]);
   const dataRows = useMemo(() => rows.filter(isDataRow), [rows]);
   const dateColumn = useMemo(() => primaryRecordDateColumn(columns), [columns]);
-  const disabledDateKey = disableDateColumnFilter ? dateColumn?.key : undefined;
-  const filterableColumns = useMemo(() => columns.filter((column) => column.key !== disabledDateKey), [columns, disabledDateKey]);
+  // Every data heading now offers its menu, including dates (owner, 8 Dec 2026).
+  const filterableColumns = columns;
   const effectiveFilters = useMemo(() => Object.fromEntries(filterableColumns.map((column) => [column.key, column.header.props.onFilterChange ? column.header.props.filterValue || "" : filters[column.key] || ""])), [filterableColumns, filters]);
   const updateFilter = (key, value) => {
-    if (key === disabledDateKey) return;
     const column = columns.find((item) => item.key === key);
     if (column?.header.props.onFilterChange) column.header.props.onFilterChange(value);
     else setFilters((current) => ({ ...current, [key]: value }));
@@ -122,11 +121,12 @@ function TableView({ sections, columns, onFilteredRows, toolbarAfterCount, toolb
     onClearToolbarFilters?.();
   };
   // No direction is a heading click: low to high, high to low, then the opening order (nextSort).
-  const applySort = (key, direction) => {
+  // `then` comes from the sort box only: the second and third column of a custom sort.
+  const applySort = (key, direction, then) => {
     const column = columns.find((item) => item.key === key);
     const external = column?.header.props.onSort || (!key && columns.find((item) => item.header.props.onSort)?.header.props.onSort);
     if (external) { setSort({ key: "", direction: "asc" }); external(key, direction); }
-    else setSort((current) => direction || !key ? { key, direction: direction || "asc" } : nextSort(current, key, defaultSort));
+    else setSort((current) => direction || !key ? { key, direction: direction || "asc", ...(key && Array.isArray(then) && then.length ? { then } : {}) } : nextSort(current, key, defaultSort));
     setDialog("");
   };
   const localFilters = Object.fromEntries(filterableColumns.filter((column) => !column.header.props.onFilterChange).map((column) => [column.key, filters[column.key]]));
@@ -159,7 +159,7 @@ function TableView({ sections, columns, onFilteredRows, toolbarAfterCount, toolb
   const filterSignature = JSON.stringify(effectiveFilters);
   useEffect(() => {
     if (pageSize) setVisibleRowLimit(pageSize);
-  }, [pageSize, filterSignature, activeSite, sort.key, sort.direction]);
+  }, [pageSize, filterSignature, activeSite, sort.key, sort.direction, (sort.then || []).length]);
   let remainingRows = pageSize ? visibleRowLimit : Number.POSITIVE_INFINITY;
   const renderedBodySelections = new Map([...bodySelections].map(([section, selected]) => {
     const actual = selected.filter(isDataRow);
@@ -224,13 +224,12 @@ function TableView({ sections, columns, onFilteredRows, toolbarAfterCount, toolb
     setVisible(view.visible.length ? view.visible : allColumnKeys);
     const localOnly = {};
     columns.forEach((column) => {
-      if (column.key === disabledDateKey) return;
       const value = view.filters[column.key] || "";
       if (column.header.props.onFilterChange) column.header.props.onFilterChange(value);
       else if (value) localOnly[column.key] = value;
     });
     setFilters(localOnly);
-    applySort(view.sort.key, view.sort.direction);
+    applySort(view.sort.key, view.sort.direction, view.sort.then);
     if (recordDateFilter !== false && dateControl) dateControl.onChange(view.dateRange || "");
   };
   // Plain <th> headings become sort-and-filter headers (or sort buttons when no FilterableHeader is supplied);
@@ -244,7 +243,7 @@ function TableView({ sections, columns, onFilteredRows, toolbarAfterCount, toolb
       const column = columns.find((item) => item.index === index);
       if (cell.type !== "th" || !column || span > 1 || cell.props.onSort || !tableCellText(cell).trim() || column.label === "Actions") return cell;
       const active = sort.key === column.key;
-      if (FilterableHeader && column.key !== disabledDateKey) {
+      if (FilterableHeader) {
         return <FilterableHeader key={cell.key ?? column.key} label={column.label} sortKey={column.key} sort={sort} onSort={applySort}
           open={openFilter === column.key} onToggle={(key) => setOpenFilter((current) => current === key ? null : key)}
           values={columnValues[column.key] || []} filterValue={filters[column.key] || ""} onFilterChange={(value) => updateFilter(column.key, value)}
@@ -268,7 +267,7 @@ function TableView({ sections, columns, onFilteredRows, toolbarAfterCount, toolb
       <Menu resetLabel="Reset table" activeFilterCount={Object.values(effectiveFilters).filter(Boolean).length} onColumns={() => setDialog("columns")} onFilter={() => setDialog("filter")} onSort={() => setDialog("sort")} onClearSort={() => applySort("", "asc")} onReset={reset} onSaveReport={SavedReports ? () => setSavedReportDialog("save") : undefined} onSavedReports={SavedReports ? () => setSavedReportDialog("saved") : undefined} />
       {(exportData || printData) && <ExportMenu title={exportTitle || printTitle} columns={(exportData || printData).columns} rows={(exportData || printData).rows} reportGrouping={reportGrouping} smartPrintColumns={smartPrintData.columns} smartPrintRows={smartPrintData.rows} smartPrintItem />}
       {dialog === "columns" && <ColumnsDialog columns={columns} visibleColumnKeys={visible} layoutStore={layoutStore} onApply={(keys) => { setVisible(keys); setDialog(""); }} onClose={() => setDialog("")} />}
-      {dialog === "sort" && <SortDialog columns={columns} sort={sort.key ? sort : externalSort || sort} onApply={applySort} onClose={() => setDialog("")} />}
+      {dialog === "sort" && <SortDialog columns={columns} sort={sort.key ? sort : externalSort || sort} onApply={applySort} multi={!columns.some((column) => column.header.props.onSort)} onClose={() => setDialog("")} />}
       {SavedReports && <SavedReports title={reportTitle} tableKey={reportTitle} columns={columns} open={savedReportDialog} onOpenChange={setSavedReportDialog} currentView={currentView} onApply={applySavedView} canPrint={canPrintReport} onPrint={printCurrentView} />}
       <FilterDialog columns={filterColumns} rows={[...dataRows, ...filterRows]} filters={effectiveFilters} onFilterChange={updateFilter} onClearFilters={clearFilters} open={dialog === "filter"} onOpenChange={(open) => setDialog(open ? "filter" : "")} hideTrigger dialogMode />
     </div>

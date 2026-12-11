@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 // Owner, 17-18 Nov 2026: work the BD hours filled from Pulse out again after the machine match fix (PR 413), on every
 // card a save filled from Pulse (ELB, VLB, LMV; machine entry, form and scanned cards), every site, every date.
 //   GET  /api/admin/elb-pulse-repair?from=&to=&site=[&kind=]   dry run for one site: every card that would change, old
@@ -71,7 +72,7 @@ export function registerElbPulseRepair(app,{pool,protect,readBreakdownRows}){
  app.get('/api/admin/elb-pulse-repair/sites',...protect,guard,async(req,res)=>{
   try{
    const input=dates(req.query);
-   const {rows}=await pool.query(`SELECT site,book_type,COUNT(*)::int AS cards FROM mis_log_books WHERE deleted_at IS NULL AND book_date BETWEEN $1 AND $2 AND data->>'breakdownHoursSource'='pulse' GROUP BY site,book_type`,[input.from,input.to]);
+   const {rows}=await activeBookReader(pool).query(`SELECT site,book_type,COUNT(*)::int AS cards FROM mis_log_books WHERE deleted_at IS NULL AND book_date BETWEEN $1 AND $2 AND data->>'breakdownHoursSource'='pulse' GROUP BY site,book_type`,[input.from,input.to]);
    const sites={};
    for(const r of rows){const key=canonicalSiteName(r.site)||r.site;const s=sites[key]||={site:key,names:[],cards:0,byKind:{}};if(!s.names.includes(r.site))s.names.push(r.site);s.cards+=r.cards;s.byKind[r.book_type]=(s.byKind[r.book_type]||0)+r.cards;}
    res.set('Cache-Control','no-store').json({...input,sites:Object.values(sites).sort((a,b)=>b.cards-a.cards)});

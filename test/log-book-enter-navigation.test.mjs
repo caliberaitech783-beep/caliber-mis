@@ -1,3 +1,5 @@
+import {loadingMachines} from '../shared/equipment-kind.mjs';
+import {cardOperatorsLabel} from '../shared/one-elb-card-per-person.mjs';
 import {TableSmartPrint} from './helpers/smart-print-stub.mjs';
 import {ActionsTable} from './helpers/actions-table-stub.mjs';
 import {SortableHeader,sortRowsBlanksLast} from './helpers/sortable-table-stub.mjs';
@@ -109,8 +111,10 @@ function harness({saveOptions={}}={}){
   const slots=[],effects=[];let cursor=0;
   const state=initial=>{const index=cursor++;if(!(index in slots))slots[index]=typeof initial==='function'?initial():initial;return[slots[index],value=>{slots[index]=typeof value==='function'?value(slots[index]):value}]};
   const Null=()=>null;
- const scope={confirmedManualLogBook,saveManualLogBook:(save,options)=>saveManualLogBook(save,{...options,...saveOptions}),transferPeriodLabel,assetForSiteOnDate,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,idleShiftHours,MANUAL_SHIFTS,manualShiftChoices,manualShiftWindow,lmvBatchDuty,LMV_NOT_IN_SHIFT_B,EIGHT_HOURS_ONLY,newRulesApplyOn,isJayantSite,compactLogBookLabel,tripSerialNumber,validateTripEquipment,resolveTripEquipment,blankJob,blankBreakdown,padManualRows,continueManualRemark,logBookEmployees,manualTimeValue,resolveShiftTime,shiftTimeInputValue,timeWithinShift,React,useEffect:(run,deps)=>effects.push({run,deps}),useRef:value=>state(()=>({current:value}))[0],useState:state,blankTrip,nextTripEntry,TRIP_CARD_ROWS,tripCardForRow,vlbCountedTrips,...rules,canonicalSiteName,missingAssetMessage,advanceLogBookField,focusNextLogBookField,isEmptyTripPlaceholder,advanceEquipmentLogBookField};
-  for(const name of ['WorkOrderJobSelect','ManualLogBookDetails','BreakdownHoursField','SmartSelect','DoorCombobox','EmployeeIdLookup','ManualBookDate','Plus','Save','Trash2','RotateCcw','BookOpen','Search','ChevronsLeft','ChevronsRight','Pencil','Printer','X','LogOut','Info','ListFilter'])scope[name]=Null;
+ const scope={cardOperatorsLabel,confirmedManualLogBook,saveManualLogBook:(save,options)=>saveManualLogBook(save,{...options,...saveOptions}),transferPeriodLabel,assetForSiteOnDate,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,idleShiftHours,MANUAL_SHIFTS,manualShiftChoices,manualShiftWindow,lmvBatchDuty,LMV_NOT_IN_SHIFT_B,EIGHT_HOURS_ONLY,newRulesApplyOn,isJayantSite,compactLogBookLabel,tripSerialNumber,validateTripEquipment,resolveTripEquipment,loadingMachines,blankJob,blankBreakdown,padManualRows,continueManualRemark,logBookEmployees,manualTimeValue,resolveShiftTime,shiftTimeInputValue,timeWithinShift,React,useEffect:(run,deps)=>effects.push({run,deps}),useRef:value=>state(()=>({current:value}))[0],useState:state,blankTrip,nextTripEntry,TRIP_CARD_ROWS,tripCardForRow,vlbCountedTrips,...rules,canonicalSiteName,missingAssetMessage,advanceLogBookField,focusNextLogBookField,isEmptyTripPlaceholder,advanceEquipmentLogBookField};
+  for(const name of ['WorkOrderJobSelect','ManualLogBookDetails','BreakdownHoursField','SmartSelect','DoorCombobox','EmployeeIdLookup','ManualBookDate','MeterFaultApproval','Plus','Save','Trash2','RotateCcw','BookOpen','Search','ChevronsLeft','ChevronsRight','Pencil','Printer','X','LogOut','Info','ListFilter'])scope[name]=Null;
+  // The previous readings of the machine are read from the server (src/previous-readings.jsx); none here.
+  Object.assign(scope,{PreviousReadings:()=>null,usePreviousReadings:()=>({loading:false,error:'',cards:[],previous:{},key:''}),useOpeningFromPrevious:()=>{},useGapReasons:()=>({reasons:[],other:'Other',limit:{hours:10,km:50}})});
   const Component=new Function(...Object.keys(scope),code+';return LogBookForm')(...Object.values(scope));
   const render=(kind='vehicle',props={})=>{cursor=0;effects.length=0;return Component({kind,session:{token:'test'},...props})};
   render();slots[2]={sites:[],assets:[],employees:[],shifts:[],workOrders:[]};slots[9]=false;
@@ -199,7 +203,7 @@ test('from 1 December an LMV card takes only the shift its batch allows, and VLB
 test('ELB shares VLB keyboard flow and controls while retaining equipment fields',()=>withFrames(flush=>{
  const app=harness(),tree=app.render('equipment');
  const fields=all(tree,node=>node.props.label&&node.props.children);
- const labels=['Book date','Equipment','Wo.Cont.','Employee ID / Caliber ID','Shift','Shift Hrs','Job Card no.','Opening HMR','Closing HMR','Remark'];
+ const labels=['Book date','Equipment','Wo.Cont.','Employee ID / Caliber ID','Shift','Opening HMR','Closing HMR','Shift Hrs','Job Card no.','Remark'];
  const ordered=fields.filter(node=>labels.includes(node.props.label));
  assert.deepEqual(ordered.map(node=>node.props.label),labels);
  assert.equal(fields.find(node=>node.props.label==='Location').props.children.props.readOnly,true);
@@ -220,11 +224,13 @@ test('ELB shares VLB keyboard flow and controls while retaining equipment fields
 test('rendered VLB header follows the requested sequence and driver is explicitly skipped',()=>{
   const tree=harness().render();
   const fields=all(tree,node=>node.props.label&&node.props.children);
-  assert.deepEqual(fields.slice(0,17).filter(node=>!['Doc type','Book no.','Driver name'].includes(node.props.label)).map(node=>node.props.label),[
+  // 'Driver of another site' (9 Dec 2026, the Fetch box of a manual card) is skipped by Enter, like Driver name.
+  assert.deepEqual(fields.slice(0,18).filter(node=>!['Doc type','Book no.','Driver name','Driver of another site'].includes(node.props.label)).map(node=>node.props.label),[
     'Location','Book date','Project name','Door no.','Wo.Cont.','Employee ID / Caliber ID','Shift','Shift Hrs','A Form no. (Trip Card)',
     'Opening KMR','Closing KMR','Opening HMR','Closing HMR','Remark',
   ]);
   assert.equal(fields.find(node=>node.props.label==='Driver name').props.skipEnter,true);
+  assert.equal(fields.find(node=>node.props.label==='Driver of another site').props.skipEnter,true);
   for(const label of ['Shift Hrs','Shift']) {
     const dropdown=fields.find(node=>node.props.label===label).props.children;
     assert.doesNotMatch(String(dropdown.props.onChange),/focusNextLogBookField/,'arrow changes must not move focus');
@@ -445,4 +451,17 @@ test('With the shared report table, saved log books get the VLB column filters a
  assert.equal(list.columns.at(-1).render(list.rows[0]).props.children,'Open');
  assert.equal(report('equipment').columns.find(column=>column.key==='employee').label,'Operator');
  assert.equal(all(app.render('vehicle',{ReportSection}),node=>node.type===SortableHeader).length,0,'no second, hand-drawn table');
+});
+
+
+test('ELB Manual second operator selection is optional and refuses the primary operator',()=>{
+ const app=harness();app.slots[0]={...app.slots[0],location:'Sasti OC',employeeId:'1'};
+ app.slots[2]={...app.slots[2],employees:[{id:'1',name:'First',site:'Sasti OC'},{id:'2',name:'Second',site:'Sasti OC'}]};
+ const select=()=>all(app.render('equipment'),node=>node.props['aria-label']==='Second operator name (optional)')[0];
+ assert.ok(select());select().props.onChange({target:{value:'1'}});
+ assert.equal(app.slots[0].secondOperatorId,'');
+ assert.match(app.slots[6],/two different operators/);
+ select().props.onChange({target:{value:'2'}});assert.equal(app.slots[0].secondOperatorId,'2');
+ select().props.onChange({target:{value:''}});assert.equal(app.slots[0].secondOperatorId,'');
+ assert.equal(all(app.render('vehicle'),node=>node.props['aria-label']==='Second operator name (optional)').length,0);
 });

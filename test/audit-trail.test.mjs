@@ -212,7 +212,7 @@ test("the Audit Trail page stays responsive with hundreds of events", () => {
   const page = source.slice(source.indexOf("const auditValueCache = new WeakMap();"), source.indexOf("function sessionAgeLabel("));
   assert.match(page, /function auditEventValues\(event\) \{\n  let values = auditValueCache\.get\(event\);/, "display values are computed once per event");
   assert.match(page, /const valueFor = \(event, key\) => auditEventValues\(event\)\[key\] \|\| "—";/, "cells, filters and sorting read the cache");
-  assert.doesNotMatch(page, /values=\{\[\.\.\.new Set\(events\.map/, "header value lists are no longer rebuilt for all 26 columns on every render");
+  assert.doesNotMatch(page, /values=\{\[\.\.\.new Set\(events\.map/, "header value lists are no longer rebuilt for all 27 columns on every render");
   assert.match(page, /values=\{openFilter === key \? headerValuesFor\(key\) : NO_FILTER_VALUES\}/, "only the open column builds its value list, once");
   assert.match(page, /const headerValueCache = useMemo\(\(\) => new Map\(\), \[events\]\);/);
   assert.match(page, /const filtered = useMemo\(\(\) => events\.filter\(/);
@@ -225,8 +225,9 @@ test("the Audit Trail page stays responsive with hundreds of events", () => {
 
 test('background jobs display server context without inventing device or user metadata', async () => {
   const {auditDeviceDetails}=await import('../shared/device-details.mjs');
+  const {auditDetailsText}=await import('../shared/audit-details.mjs');
   const source=client.slice(client.indexOf('function auditEventValues('),client.indexOf('\nfunction AuditTrailPage'));
-  const values=new Function('auditValueCache','auditDeviceDetails','auditTimestampLabel','auditChangeAfter','auditChangesLabel',source+'; return auditEventValues;')(new WeakMap(),auditDeviceDetails,value=>value,(changes=[],field)=>changes.find(change=>change.field===field)?.after||'—',changes=>changes.map(change=>change.field).join(','));
+  const values=new Function('auditValueCache','auditDeviceDetails','auditTimestampLabel','auditChangeAfter','auditChangesLabel','auditDetailsText',source+'; return auditEventValues;')(new WeakMap(),auditDeviceDetails,value=>value,(changes=[],field)=>changes.find(change=>change.field===field)?.after||'—',changes=>changes.map(change=>change.field).join(','),auditDetailsText);
   const system=values({requestMethod:'SYSTEM',changedFields:[],reason:'{"checked":452,"updated":0}'});
   assert.equal(system.deviceType,'Server');
   for(const field of ['platform','browser','ipAddress','deviceId','sessionId','statusCode','sourceLocation','workCompleted']) assert.equal(system[field],'Not applicable',field);
@@ -236,4 +237,8 @@ test('background jobs display server context without inventing device or user me
   assert.equal(user.sourceLocation,'Site A');
   assert.equal(user.statusCode,200);
   assert.equal(user.workPending,'Not recorded');
+  // The safe details of the action, in words (shared/audit-details.mjs); a line written before 6 Dec 2026 has none.
+  assert.equal(user.details,'');
+  const held=values({requestMethod:'POST',module:'Salary approval',changedFields:[],details:{employee:'ABDUL MAJID',remark:'Bank account under correction',heldAs:'RHR'}});
+  assert.equal(held.details,'Employee: ABDUL MAJID · Remark: Bank account under correction · Held as: RHR');
 });

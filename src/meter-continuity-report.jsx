@@ -1,3 +1,4 @@
+import MeterGapReasonsEditor from './meter-gap-reasons-editor.jsx';
 import React,{useEffect,useMemo,useState} from 'react';
 import {OPERATIONAL_START,monthStartDate} from '../shared/operational-start.mjs';
 import {CLASS_LABELS,DEFAULT_TOLERANCE} from '../shared/meter-continuity-report.mjs';
@@ -15,7 +16,7 @@ const signed=v=>v===null||v===undefined?'—':(v>0?'+':'')+v;
 export const cardColumns=[column('date','Date'),column('shift','Shift',r=>SHIFT_LABELS[r.shift]||r.shift),column('door','Tipper'),column('driver','Driver on card',r=>r.driver?`${r.driver}${r.driverId?' ('+r.driverId+')':''}`:'—'),
  column('bookNo','Card'),column('source','Source'),column('previousBookNo','Previous card',r=>r.previousBookNo?`${r.previousBookNo} (${r.previousDate}, ${SHIFT_LABELS[r.previousShift]||r.previousShift})`:'—'),
  column('previousClosingKmr','Prev. closing KMR'),column('openingKmr','Opening KMR'),column('kmGap','KM gap',r=>signed(r.kmGap)),
- column('previousClosingHmr','Prev. closing HMR'),column('openingHmr','Opening HMR'),column('hourGap','HMR gap',r=>signed(r.hourGap)),column('statusLabel','Result')];
+ column('previousClosingHmr','Prev. closing HMR'),column('openingHmr','Opening HMR'),column('hourGap','HMR gap',r=>signed(r.hourGap)),column('statusLabel','Result'),column('gapReason','Reason for the difference',r=>r.gapReason||'—')];
 export const summaryColumns=label=>[column('label',label),column('cards','Cards'),column('compared','Compared'),column('matches','Match'),column('tolerance','Within tolerance'),column('negatives','Below previous'),column('jumps','Jumps'),column('noReading','Reading missing'),column('issueRate','Issue %'),column('averageAbsKmGap','Avg. KM gap'),column('averageAbsHourGap','Avg. HMR gap')];
 
 export default function MeterContinuityReport({session,ReportSection,onSelect,reportId}){
@@ -49,5 +50,6 @@ export default function MeterContinuityReport({session,ReportSection,onSelect,re
   <nav className="production-tabs meter-tabs" aria-label="Meter continuity views">{tabs.map(([id,label])=><button key={id} type="button" aria-current={tab===id?'page':undefined} onClick={()=>setTab(id)}>{label}</button>)}</nav>
   <p className="meter-legend">{Object.entries(CLASS_LABELS).map(([key,label])=><span key={key} className={'meter-status meter-status-'+key}>{label}</span>)}</p>
   <ReportSection title={tab==='cards'?'Meter continuity, card by card':tab==='drivers'?'Meter continuity by driver':'Meter continuity by tipper'} category={'meter-continuity-'+tab} description={description} columns={columns} rows={rows} rowKey={r=>r.id||r.key} rowClassName={r=>r.status?'meter-row-'+r.status:''} emptyMessage={report?'No cards in this range.':'Run the report to see results.'}/>
+  <MeterGapReasonsEditor session={session}/>
  </section>;
 }

@@ -41,7 +41,10 @@ test("Breakdown status tabs use roving focus and identify their panel", () => {
 
 test("a UI deployment notice leaves the signed-in browser session in place", () => {
   const versionCheck = readFileSync(new URL('../src/site-update-notice.jsx',import.meta.url),'utf8');
-  assert.doesNotMatch(versionCheck, /window\.location|Refresh now/);
+  // Owner, 7 Dec 2026: Reload now beside Later. The one reload is the button's, after a yes; nothing reloads by itself.
+  assert.equal(versionCheck.match(/window\.location/g).length, 1);
+  assert.match(versionCheck, /const reload=\(\)=>\{if\(window\.confirm\([^)]*\)\)window\.location\.reload\(\)\}/);
+  assert.match(versionCheck, /onClick=\{reload\}[^>]*>Reload now<\/button>/);
   assert.doesNotMatch(versionCheck, /removeItem\("nerveCenterSession"\)/);
   assert.doesNotMatch(versionCheck, /authToken = ""/);
 });

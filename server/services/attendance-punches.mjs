@@ -28,6 +28,20 @@ export function punchBlocks(from,to,size=PUNCH_BLOCK_DAYS){
  for(let n=Math.floor(dayNumber(from)/size);n*size<=dayNumber(to);n++)out.push([addDays(BLOCK_START,n*size),addDays(BLOCK_START,n*size+size-1)]);
  return out;
 }
+// Old dates are kept longer (owner, 6 Dec 2026, asked "keep old-date punches for 30 minutes?": "Yes, build all"). A month's
+// read asks HR Pulse for eight blocks, two at a time: 10 to 29 seconds on live whenever the 5 minutes had passed. A block
+// whose every date is more than OLD_PUNCH_DAYS days before today (India) is now kept 30 minutes; today and the 7 days
+// before it stay at 5 minutes. The cost, as told to him: a punch HR corrects for an old date shows here up to 30 minutes
+// late. The Azure setting ATTENDANCE_OLD_PUNCH_KEEP_MINUTES moves the minutes (5 to 240); "off" keeps every block 5 minutes.
+export const OLD_PUNCH_DAYS=7;
+export const OLD_PUNCH_KEEP_MS=30*60_000;
+export function oldPunchKeepMs(setting=process.env.ATTENDANCE_OLD_PUNCH_KEEP_MINUTES,recentMs=5*60_000){
+ const value=String(setting??'').trim().toLowerCase();
+ if(value==='off')return recentMs;
+ const minutes=value?Number(value):NaN;
+ return Math.max(recentMs,Number.isFinite(minutes)&&minutes>=5&&minutes<=240?Math.round(minutes*60_000):OLD_PUNCH_KEEP_MS);
+}
+const indiaDate=ms=>new Date(Number(ms)+330*60_000).toISOString().slice(0,10);
 const IMPORTED_PUNCHES_SQL="SELECT caliber_code,punch_date::text AS date,in_time,out_time,site FROM mis_biometric_punches WHERE punch_date BETWEEN $1 AND $2 LIMIT 100001";
 const addDays=(date,days)=>new Date(Date.parse(date+'T00:00:00Z')+days*86400000).toISOString().slice(0,10);
 
@@ -45,8 +59,10 @@ export const punchKeysBetween=(keys,from,to)=>keys.filter(key=>{const date=key.s
 
 // hrPunches: ({from,to}) => HR Pulse's answer (createHrEmployeeSync().biometricPunches); none = machine punches not read.
 // Returns read({from,to}) => the punch keys of the dates.
-export function createAttendancePunches({pool,hrPunches=null,waitMs=10_000,keepMs=5*60_000,failedKeepMs=60_000,now=Date.now}={}){
+// oldKeepMs: how long a block of old dates is kept (see OLD_PUNCH_DAYS); the blocks of the last days are kept keepMs.
+export function createAttendancePunches({pool,hrPunches=null,waitMs=10_000,keepMs=5*60_000,oldKeepMs=oldPunchKeepMs(undefined,keepMs),oldDays=OLD_PUNCH_DAYS,failedKeepMs=60_000,now=Date.now}={}){
  const kept=new Map();
+ const keepFor=to=>to<addDays(indiaDate(now()),-oldDays)?Math.max(keepMs,oldKeepMs):keepMs;
  const machineChunk=(from,to)=>{
   const id=from+'|'+to,held=kept.get(id);
   if(held&&held.until>now())return held;
@@ -57,7 +73,7 @@ export function createAttendancePunches({pool,hrPunches=null,waitMs=10_000,keepM
    new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('HR Pulse took too long')),waitMs);}),
   ]).finally(()=>clearTimeout(timer));
   // ok: false once HR Pulse did not answer for this block (it is then asked again after failedKeepMs).
-  const entry={ok:true,until:now()+keepMs};
+  const entry={ok:true,until:now()+keepFor(to)};
   entry.days=days.catch(()=>{entry.ok=false;entry.until=now()+failedKeepMs;return [];});
   kept.set(id,entry);
   for(const [key,value] of kept)if(value.until<=now()&&key!==id)kept.delete(key);

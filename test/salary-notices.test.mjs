@@ -45,6 +45,11 @@ test('the summary: the site on top, one line per sheet, and the tab to open',()=
  assert.match(text,/Open: Masters › Salary Processing › Review and approval$/);
 });
 
+test('a sheet saved again by a re-run says so, with the reason',()=>{
+ const text=noticeMessage({site:'Majri OC',items:[{kind:'saved',month:'2026-11',calcNo:'SC-0004',details:{by:'Office HR',rerun:true,reason:'OT hard rule',employees:112,toPay:3842610}}]});
+ assert.match(text,/saved again by the re-run of the month \(OT hard rule\) · 112 employees · to pay ₹38,42,610\. Waiting for your review/);
+});
+
 const PEOPLE=[{number:'8812',name:'Ramesh Yadav',designation:'Dumper Operator',gender:'Male'},{number:'2602',name:'Anita Wankhede',designation:'Store keeper',gender:'Female'},
  {number:'3301',name:'Prakash Rao',designation:'Supervisor',gender:'M'},{number:'4410',name:'Sunita Meshram',designation:'Clerk',gender:''}];
 const MASTER=[{employeeId:'CMPL8812',scheme:'FIX',skill:'C',fixedSalary:42270,ptState:'Maharashtra',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455'},

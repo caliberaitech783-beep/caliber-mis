@@ -7,6 +7,7 @@ import {equipmentGroupName} from '../shared/equipment-group.mjs';
 import {fleetDoorKey} from '../shared/scan-fleet-door.mjs';
 import {shiftDisplayName} from '../shared/shift-master.mjs';
 import {bookShiftCode} from '../shared/trip-card-rules.mjs';
+import {compactLogBookLabel} from '../shared/log-book-labels.mjs';
 
 export const EVERY='*';
 // The reports whose table already has one line per log book or per finding, with its date, site, door and shift:
@@ -72,19 +73,33 @@ export function stepItems(id,{records=[],cards=[],report={rows:[]},assets=[],shi
 
 // What is open: a site (or EVERY), a date and shift (or EVERY for all of them) and an equipment category (or EVERY).
 export function openedItems(items,{site,slot,category}={}){
- return items.filter(i=>(!site||site===EVERY||i.siteKey===site)&&(!slot||slot===EVERY||slotKey(i)===slot)&&(!category||category===EVERY||i.category===category));
+ return items.filter(i=>(!site||site===EVERY||i.siteKey===site)&&(!slot||slot===EVERY||slotKey(i)===slot||slot===i.date+'|*')&&(!category||category===EVERY||i.category===category));
 }
 export const slotKey=i=>i.date+'|'+i.shift;
 
 const tally=list=>({count:list.length,assets:new Set(list.map(i=>i.assetId?'#'+i.assetId:fleetDoorKey(i.door)||text(i.door)).filter(Boolean)).size,dates:new Set(list.map(i=>i.date).filter(Boolean)).size});
 const byText=(a,b)=>String(a).localeCompare(String(b),undefined,{numeric:true});
 // One line per site, per date and shift, or per equipment category, with the line of all of them last.
-export function stepLines(items,by){
+export function stepLines(items,by,metrics=[]){
+ const summarize=list=>({
+  ...tally(list),
+  ...Object.fromEntries(metrics.map(({key,index})=>{
+   let total=null;
+   for(const item of list){
+    const value=item.source[index];
+    if(value==null||String(value).trim()===''||!Number.isFinite(Number(value)))continue;
+    const number=key==='km'?Number(Number(value).toFixed(3)):Number(value);
+    if(key!=='trips'&&number<0)continue;
+    total=(total??0)+number;
+   }
+   return [key,total==null?null:Number(total.toFixed(3))];
+  }))
+ });
  const groups=new Map();
  for(const i of items){const key=by==='site'?i.siteKey:by==='category'?i.category:slotKey(i)+(by==='slot-site'?'|'+i.siteKey:'');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(i);}
- const rows=[...groups.entries()].map(([key,list])=>({id:key,key,site:list[0].site,date:list[0].date,shift:list[0].shift,category:list[0].category,...tally(list)}));
+ const rows=[...groups.entries()].map(([key,list])=>({id:key,key,site:list[0].site,date:list[0].date,shift:list[0].shift,category:list[0].category,...summarize(list)}));
  rows.sort(by==='category'?(a,b)=>b.count-a.count||byText(a.category,b.category):by==='site'?(a,b)=>byText(a.site,b.site):(a,b)=>byText(a.key,b.key));
- return {rows,total:{id:'total',key:EVERY,total:true,site:'All sites',category:'All categories',...tally(items)}};
+ return {rows,total:{id:'total',key:EVERY,total:true,site:'All sites',category:'All categories',...summarize(items)}};
 }
 
 // The lines of every step that is open (owner, 18 Nov 2026, second stage: the server works them out and sends only these,
@@ -98,9 +113,19 @@ export function stepLevels(id,{items,report,build},{site='',slot=null,category='
  const slots=stepLines(siteItems,many?'slot-site':'slot');
  if(!slot?.key)return {sites,slots,categories:null,table:null,siteLabel};
  const slotItems=openedItems(slot.siteKey?openedItems(siteItems,{site:slot.siteKey}):siteItems,{slot:slot.key});
- const categories=stepLines(slotItems,'category');
+ const metrics=['vehicle','equipment'].includes(id)?[
+  {key:'km',label:'Total KM',index:report.columns.indexOf('KM')},
+  {key:'hours',label:'Total running hours',index:report.columns.findIndex(column=>compactLogBookLabel(column)==='Running HRS')},
+  {key:'trips',label:'Total trips',index:report.columns.indexOf('Trips')},
+ ].filter(({index})=>index>=0):[];
+ const categories=stepLines(slotItems,'category',metrics);
+ if(metrics.length)categories.metrics=metrics.map(({key,label})=>({key,label}));
  if(!category)return {sites,slots,categories,table:null,siteLabel};
  const table=stepTable(id,report,openedItems(slotItems,{category}),build);
+ // The complete day view names each row's equipment category beside its shift.
+ if(['vehicle','equipment'].includes(id)&&/^\d{4}-\d{2}-\d{2}\|\*$/.test(slot.key)&&category===EVERY){
+  return {sites,slots,categories,table:{columns:[...table.columns,'Equipment category'],rows:slotItems.map(i=>[...i.source,i.category]),note:table.note||''},siteLabel};
+ }
  return {sites,slots,categories,table:{columns:table.columns,rows:table.rows,note:table.note||''},siteLabel};
 }
 

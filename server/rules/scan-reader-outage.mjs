@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {operationalScanSql} from '../../shared/operational-start.mjs';
 import {scanLaneOf} from './scan-lanes.mjs';
 
@@ -59,11 +60,11 @@ export async function clearReaderOutage(pool,laneName){
 }
 const publicOutage=row=>({lane:row.lane,reason:row.reason,httpStatus:row.http_status,since:row.since,checkedAt:row.checked_at});
 export async function liveReaderOutages(pool){
- return (await pool.query(`SELECT o.lane,o.reason,o.http_status,o.detail,o.since,o.checked_at FROM mis_scan_reader_outages o WHERE ${fresh('o')} ORDER BY o.since`)).rows.map(row=>({...publicOutage(row),detail:row.detail}));
+ return (await activeBookReader(pool).query(`SELECT o.lane,o.reason,o.http_status,o.detail,o.since,o.checked_at FROM mis_scan_reader_outages o WHERE ${fresh('o')} ORDER BY o.since`)).rows.map(row=>({...publicOutage(row),detail:row.detail}));
 }
 // The outage that holds this site's cards, if any: its own lane or the shared queue.
 export async function readerOutageFor(pool,location){
- const row=(await pool.query(`SELECT o.lane,o.reason,o.http_status,o.since,o.checked_at FROM mis_scan_reader_outages o WHERE o.lane=ANY($1::text[]) AND ${fresh('o')} ORDER BY o.since LIMIT 1`,[[scanLaneOf(location),'*']])).rows[0];
+ const row=(await activeBookReader(pool).query(`SELECT o.lane,o.reason,o.http_status,o.since,o.checked_at FROM mis_scan_reader_outages o WHERE o.lane=ANY($1::text[]) AND ${fresh('o')} ORDER BY o.since LIMIT 1`,[[scanLaneOf(location),'*']])).rows[0];
  return row?publicOutage(row):null;
 }
 // Outages the administrators have not been told about yet (or not for three

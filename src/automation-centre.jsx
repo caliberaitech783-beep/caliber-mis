@@ -7,7 +7,6 @@ import './automation-centre.css';
 
 const TABS=['Overview','Rules','Messages sent','Equipment mismatch settings','Speed report people'];
 const stamp=value=>value?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(value)).replace(/\//g,'-').replace(',',''):'';
-const day=value=>value?stamp(value).slice(0,10):'';
 const number=value=>value===null||value===undefined?'—':Number(value).toLocaleString('en-IN');
 // The Telegram channel of a line: its name and posts, or the button to create one (16 Nov 2026).
 const ChannelLine=({row,onOpen})=>{
@@ -53,6 +52,11 @@ export default function AutomationCentre({session,onOpenPage}){
   if(!window.confirm(`Send a sample of ${row.code} ${row.name} to Telegram?\n\nThe report of the most recently closed batch goes to the same people as the real report. The real report of each batch is not changed.`))return;
   setBusy(true);setError('');setNotice('');
   try{const result=await request('/scan-batch-report/sample','POST',{});setNotice(`Sample sent on Telegram (${result.sent} chat${result.sent===1?'':'s'}): ${result.batch}.`)}catch(e){setError(e.message)}finally{setBusy(false)}};
+ // A34: the company's letter of 5 Dec 2026, marked as a sample, to the people a real filing goes to.
+ const sendFilingSample=async row=>{
+  if(!window.confirm(`Send a sample of ${row.code} ${row.name} to Telegram?\n\nThe company's letter of 5 Dec 2026, marked as a sample, goes to the same people as a real filing. Real filings are not changed.`))return;
+  setBusy(true);setError('');setNotice('');
+  try{const result=await request('/exchange-filing/sample','POST',{});setNotice(`Sample sent on Telegram: ${result.subject}.`)}catch(e){setError(e.message)}finally{setBusy(false)}};
  // A25: send the speed report of the time since the last report time, made now.
  const sendHealthSample=async row=>{
   if(!window.confirm(`Send a sample of ${row.code} ${row.name} to Telegram?\n\nThe report of the time since the last report time goes to the same people as the real report. The 10:00, 16:00 and 21:00 reports are not changed.`))return;
@@ -92,7 +96,7 @@ export default function AutomationCentre({session,onOpenPage}){
      <SortableHeader label="Sent to date" sortKey="sent" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="People" sortKey="people" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/></tr></thead>
     <tbody>{sortRows(rows,overviewSort,automationValue,false).map(row=><tr key={row.code}>
      <td>{row.number}</td>
-     <td><span className="automation-code">{row.code}</span> <b>{row.name}</b><small>{row.rule}</small>{row.editable&&<button type="button" className="automation-link" data-print-hide="" onClick={()=>setTab('Equipment mismatch settings')}>Change settings</button>}{row.key==='scan-batch-report'&&<button type="button" className="automation-link" data-print-hide="" disabled={busy} onClick={()=>void sendSample(row)}>Send sample to Telegram</button>}{row.key==='health-report'&&<><button type="button" className="automation-link" data-print-hide="" disabled={busy} onClick={()=>void sendHealthSample(row)}>Send sample to Telegram</button><button type="button" className="automation-link" data-print-hide="" onClick={()=>setTab('Speed report people')}>Change people</button></>}
+     <td><span className="automation-code">{row.code}</span> <b>{row.name}</b><small>{row.rule}</small>{row.editable&&<button type="button" className="automation-link" data-print-hide="" onClick={()=>setTab('Equipment mismatch settings')}>Change settings</button>}{row.key==='scan-batch-report'&&<button type="button" className="automation-link" data-print-hide="" disabled={busy} onClick={()=>void sendSample(row)}>Send sample to Telegram</button>}{row.key==='exchange-filing'&&<button type="button" className="automation-link" data-print-hide="" disabled={busy} onClick={()=>void sendFilingSample(row)}>Send sample to Telegram</button>}{row.key==='health-report'&&<><button type="button" className="automation-link" data-print-hide="" disabled={busy} onClick={()=>void sendHealthSample(row)}>Send sample to Telegram</button><button type="button" className="automation-link" data-print-hide="" onClick={()=>setTab('Speed report people')}>Change people</button></>}
       <ChannelLine row={row} onOpen={()=>setChannelRow(row)}/></td>
      <td>{row.category}</td><td><button type="button" role="switch" aria-checked={row.switchedOn} aria-label={'Switch '+row.code+' '+(row.switchedOn?'off':'on')} disabled={busy} className={'automation-switch '+(row.switchedOn?'is-on':'is-off')} onClick={()=>void toggle(row)}><span aria-hidden="true"></span>{row.switchedOn?'ON':'OFF'}</button>
       {row.notSendingReason&&<small className="automation-why">{row.notSendingReason}</small>}
@@ -111,7 +115,7 @@ export default function AutomationCentre({session,onOpenPage}){
      <SortableHeader label="Email" sortKey="sentEmail" sort={sentSort} onSort={changeSentSort} filterIcon={false}/><SortableHeader label="Total to date" sortKey="sent" sort={sentSort} onSort={changeSentSort} filterIcon={false}/><SortableHeader label="Counted from" sortKey="countedFrom" sort={sentSort} onSort={changeSentSort} filterIcon={false}/><SortableHeader label="Last sent" sortKey="lastSentAt" sort={sentSort} onSort={changeSentSort} filterIcon={false}/></tr></thead>
     <tbody>{sortRows(rows,sentSort,automationValue,false).map(row=><tr key={row.code}><td>{row.number}</td><td><span className="automation-code">{row.code}</span> <b>{row.name}</b>{row.countNote&&<small>{row.countNote}</small>}</td>
      <td className="automation-number">{number(row.sentTelegram)}</td><td className="automation-number">{number(row.sentWhatsApp)}</td><td className="automation-number">{number(row.sentEmail)}</td>
-     <td className="automation-number"><b>{number(row.sent)}</b></td><td>{day(row.countedFrom)}</td><td>{stamp(row.lastSentAt)}</td></tr>)}</tbody>
+     <td className="automation-number"><b>{number(row.sent)}</b></td><td>{stamp(row.countedFrom)}</td><td>{stamp(row.lastSentAt)}</td></tr>)}</tbody>
      <tfoot><tr className="automation-total-row"><td></td><td><b>Total</b></td><td className="automation-number">{number(totals.sentTelegram)}</td><td className="automation-number">{number(totals.sentWhatsApp)}</td><td className="automation-number">{number(totals.sentEmail)}</td><td className="automation-number"><b>{number(totals.sentToDate)}</b></td><td></td><td></td></tr></tfoot>
    </ActionsTable></div>
    <p className="automation-note">Pulse-II Telegram messages are counted from the first message ever sent. WhatsApp and Pulse Telegram messages are counted from the day shown, because the older delivery history had already been cleared before this page was made; from now on every day is kept.</p></>}

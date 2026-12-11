@@ -1,3 +1,5 @@
+import {normalizedSiteSql,siteSqlSpellings} from './site-location-sql.mjs';
+import {activeBookReader} from './active-log-books.mjs';
 import {operationalDate} from './operational-start.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {isUnloadingOnlyTrip} from './trip-card-rules.mjs';
@@ -74,22 +76,40 @@ export function withVlbTripCounts(records){
  });
 }
 
+// The site and door of every card with a trip waiting for its other half (the cards whose partners are read).
+export const handoverDoorKey=data=>keyFor(data);
+export function handoverKeys(records){
+ return new Set(records.filter(record=>record.data?.location&&record.data?.door&&record.data.timeMode!=='without'&&(record.data.trips||[]).some(row=>validTripTimes(row)&&Boolean(row.loadingTime&&!isUnloadingOnlyTrip(row))!==Boolean(row.unloadingTime))).map(record=>keyFor(record.data)));
+}
+// withVlbTripHandovers with the partner cards already read (3 Dec 2026: Trip Timing's step thread links the cards it holds;
+// the server reads the partners as text and hands them over). Partners at a site and door with no open trip among the
+// records are left out, so handing over more partners than needed changes nothing.
+export function linkWithPartners(records,partners=[]){
+ const keys=handoverKeys(records);
+ if(!keys.size)return linkVlbTripHandovers(records);
+ const all=new Map(partners.filter(row=>row?.data&&keys.has(keyFor(row.data))).map(row=>[String(row.id),row]));
+ for(const row of records)all.set(String(row.id),row);
+ const linked=new Map(linkVlbTripHandovers([...all.values()]).map(row=>[String(row.id),row]));
+ return records.map(row=>linked.get(String(row.id)));
+}
+
 export async function withVlbTripHandovers(client,records,permittedSites=null){
  if(!records.length)return records;
  // Complete trips never enter the handover queue. Most manual saves need only
  // their own counts, not every historical card's trips and copied Pulse feed.
- const keys=new Set(records.filter(record=>record.data?.location&&record.data?.door&&record.data.timeMode!=='without'&&(record.data.trips||[]).some(row=>validTripTimes(row)&&Boolean(row.loadingTime&&!isUnloadingOnlyTrip(row))!==Boolean(row.unloadingTime))).map(record=>keyFor(record.data)));
+ const keys=handoverKeys(records);
  if(!keys.size)return linkVlbTripHandovers(records);
  // Match with the same JavaScript site/door rules as the linker. Fetch only
  // identity fields first so aliases and arbitrarily old open trips still work.
- const candidates=(await client.query(`SELECT data->>'location' AS location,data->>'door' AS door,array_agg(id) AS ids FROM mis_log_books
+ const candidates=(await activeBookReader(client).query(`SELECT data->>'location' AS location,data->>'door' AS door,array_agg(id) AS ids FROM mis_log_books
  WHERE book_type='vehicle' AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND ($1::text[] IS NULL OR site=ANY($1::text[]))
+ AND ${normalizedSiteSql("data->>'location'")}=ANY($2::text[])
  AND mis_vlb_has_handover_trip(data)
- GROUP BY data->>'location',data->>'door'`,[permittedSites])).rows;
+ GROUP BY data->>'location',data->>'door'`,[permittedSites,siteSqlSpellings(records.map(record=>record.data?.location).filter(Boolean))])).rows;
  // Send each raw spelling once, while retaining the primary-key lookup for the
  // selected cards. Grouping must not add a date limit or change FIFO ordering.
  const ids=candidates.filter(row=>keys.has(keyFor(row))).flatMap(row=>row.ids);
- const partial=ids.length?(await client.query('SELECT id,book_no,book_type,data FROM mis_log_books WHERE id=ANY($1::bigint[]) AND book_type=\'vehicle\' AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND ($2::text[] IS NULL OR site=ANY($2::text[]))',[ids,permittedSites])).rows:[];
+ const partial=ids.length?(await activeBookReader(client).query('SELECT id,book_no,book_type,data FROM mis_log_books WHERE id=ANY($1::bigint[]) AND book_type=\'vehicle\' AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND ($2::text[] IS NULL OR site=ANY($2::text[]))',[ids,permittedSites])).rows:[];
  const all=new Map(partial.map(row=>[String(row.id),row]));for(const row of records)all.set(String(row.id),row);
  const linked=new Map(linkVlbTripHandovers([...all.values()]).map(row=>[String(row.id),row]));
  return records.map(row=>linked.get(String(row.id)));

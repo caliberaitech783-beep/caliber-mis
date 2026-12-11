@@ -77,7 +77,7 @@ export function createAutomationCentre({pool,context,ensureSchema=async()=>{},lo
  return {overview,rollUp,counts,start,stop,ensure};
 }
 
-export function registerAutomationCentre(app,{pool,requireSession,requireAdministrator,centre,mismatchWorker=null,scanBatchReporter=null,healthReporter=null,misTelegram=null}){
+export function registerAutomationCentre(app,{pool,requireSession,requireAdministrator,centre,mismatchWorker=null,scanBatchReporter=null,healthReporter=null,misTelegram=null,exchangeFilingWatch=null}){
  const guard=[requireSession,requireAdministrator];
  const people=async settings=>mismatchWorker?.recipientCheck?mismatchWorker.recipientCheck(settings).catch(()=>null):null;
  app.get('/api/automation-centre',...guard,async(req,res,next)=>{try{req.audit=false;const settings=await readMismatchSettings(pool);res.set('Cache-Control','private, no-store').json({...await centre.overview(),mismatchSettings:settings,recipientCheck:await people(settings)});}catch(e){next(e);}});
@@ -86,7 +86,9 @@ export function registerAutomationCentre(app,{pool,requireSession,requireAdminis
   if(input.intervalHours!==undefined&&![1,2,3,4,6,8,12,24].includes(Number(input.intervalHours)))return res.status(400).json({error:'Choose how often to check: 1, 2, 3, 4, 6, 8, 12 or 24 hours.'});
   if(input.logins!==undefined&&!Array.isArray(input.logins)&&typeof input.logins!=='string')return res.status(400).json({error:'Enter the logins or mobile numbers separated by commas.'});
   const saved=await writeMismatchSettings(pool,{...await readMismatchSettings(pool),...input});
-  req.audit={eventType:'Administration',module:'Automation Centre',action:'Change equipment list mismatch automation',targetReference:'equipment-mismatch',details:saved};
+  req.audit={eventType:'Administration',module:'Automation Centre',action:'Change equipment list mismatch automation',targetReference:'equipment-mismatch',
+   // The people may be typed as mobile numbers: the Audit Trail keeps only how many (shared/audit-details.mjs).
+   details:{enabled:saved.enabled,intervalHours:saved.intervalHours,popup:saved.popup,telegram:saved.telegram,whatsapp:saved.whatsapp,people:saved.logins.length}};
   res.set('Cache-Control','private, no-store').json({...await centre.overview(),mismatchSettings:saved,recipientCheck:await people(saved)});
  }catch(e){next(e);}});
  // A24 "Send sample to Telegram": the batch completion report of the most recently closed batch.
@@ -106,6 +108,14 @@ export function registerAutomationCentre(app,{pool,requireSession,requireAdminis
   req.audit={eventType:'Administration',module:'Automation Centre',action:'Send sample A25 Speed report',targetReference:'health-report',details:result};
   if(!result.people)return res.status(409).json({error:'Nobody can receive it: no MIS login on the owner\'s mobile number or on the Speed report people tab was found.'});
   if(!result.sent)return res.status(409).json({error:'The sample was not sent. A25 may be switched OFF, or nobody on the list has connected Telegram.'});
+  res.set('Cache-Control','private, no-store').json(result);
+ }catch(e){next(e);}});
+ // A34 "Send sample to Telegram": the 5 Dec 2026 letter, marked as a sample, to the people a real filing goes to.
+ app.post('/api/automation-centre/exchange-filing/sample',...guard,async(req,res,next)=>{try{
+  if(!exchangeFilingWatch)return res.status(503).json({error:'The exchange filing watch is not running on this server.'});
+  const result=await exchangeFilingWatch.sendSample();
+  req.audit={eventType:'Administration',module:'Automation Centre',action:'Send sample A34 Caliber stock exchange filing',targetReference:'exchange-filing',details:result};
+  if(!result.sent)return res.status(409).json({error:'The sample was not sent. A34 may be switched OFF, or Mr Mohit Chadda\'s login (mohitchadda) has not connected Telegram.'});
   res.set('Cache-Control','private, no-store').json(result);
  }catch(e){next(e);}});
  // A25 people besides the owner: Pulse-II logins or mobile numbers, kept in app settings (16 Nov 2026).

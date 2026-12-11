@@ -104,7 +104,7 @@ test('the HR feed signs every locked site-day, and the signature moves with what
  assert.deepEqual(hrDaySignatures([],['majri ob|'+date]).map(d=>[d.siteKey,d.lines]),[['majri ob',0]]);
 });
 
-const fixture=async()=>{
+const fixture=async({sendPdf=null}={})=>{
  const db=new PGlite();
  await db.exec(`
   CREATE TABLE master_records(id BIGINT PRIMARY KEY,master_name TEXT,record_data JSONB);
@@ -120,7 +120,7 @@ const fixture=async()=>{
  const pool={query,connect:async()=>({query,release(){}})};
  const otps=[],texts=[],clock={now:Date.parse('2026-11-27T06:00:00Z')};
  let list=[{level:1,scope:'Sasti OC',login:'sasti.hr'},{level:3,scope:'WCL',login:'rhr.wcl'}];
- const changes=createHrAttendanceChange({pool,approvers:async()=>list,now:()=>clock.now,today:()=>'2026-11-27',log:()=>{},
+ const changes=createHrAttendanceChange({pool,approvers:async()=>list,now:()=>clock.now,today:()=>'2026-11-27',log:()=>{},sendPdf,
   deliverOtp:async request=>{otps.push(request);return {sentTo:request.logins,channels:['telegram'],failures:[]};},
   sendText:async(chatId,text)=>{texts.push({chatId,text});return true;}});
  const all={sites:null},ask=(input,extra={})=>changes.request({input:{site:'Sasti OC',date,shift:'S1',employeeId:'CMLL101',reason:'Card filled for the wrong day',...input},scope:all,actor:'Meena.HR',actorName:'Meena',...extra});
@@ -154,6 +154,7 @@ test('absent: the OTP goes to the RHR of the region, and only the right OTP make
 
  // "As the trip card says" takes it back.
  const back=await ask({mark:'card',reason:'Marked absent by mistake'});
+ assert.deepEqual([asked.sentTo,back.sentTo],[['rhr.wcl'],['mohitchadda','manishchadda']],'marking absent stays with RHR; taking the absent back is Absent to Present');
  await changes.verify({id:back.id,otp:otps.at(-1).otp,scope:all,actor:'meena.hr'});
  assert.deepEqual(await readHrAbsences(pool,{from:date,to:date}),[]);
  const listed=await changes.list({from:date,to:date,scope:all});
@@ -167,9 +168,13 @@ test('present: a Present entry is made in Pulse-II, and "as the trip card says" 
  await changes.verify({id:asked.id,otp:otps[0].otp,scope:all,actor:'meena.hr'});
  const rows=(await db.query("SELECT book_date::text AS date,site,shift,employee_id::text AS id,kind,reason,remarks,recorded_by FROM mis_shift_attendance")).rows;
  assert.deepEqual(rows.map(r=>[r.date,r.site,r.shift,r.id,r.kind,r.reason,r.recorded_by]),[[date,'sasti ob','S2','22',HR_PRESENT_KIND,HR_PRESENT_REASON,'hr-pulse:meena.hr']]);
- assert.match(rows[0].remarks,/HR Pulse · Meena · OTP from rhr\.wcl · Punched, card not made/);
+ // Absent to Present needs the OTP of Mohit / Manish Chadda on every path (owner, 4 and 5 Dec 2026): to them only, 60 minutes.
+ assert.deepEqual([otps[0].logins,asked.sentTo,Date.parse(asked.expiresAt)-Date.parse(asked.requestedAt)],[['mohitchadda','manishchadda'],['mohitchadda','manishchadda'],60*60000]);
+ assert.match(otps[0].message,/valid 60 minutes/);
+ assert.match(rows[0].remarks,/HR Pulse · Meena · OTP from mohitchadda, manishchadda · Punched, card not made/);
  await assert.rejects(ask({mark:'present',employeeId:'102',shift:'S2',reason:'Punched, card not made'}),refused(409,/already has a Present entry/));
  const back=await ask({mark:'card',employeeId:'102',shift:'S2',reason:'Present marked by mistake'});
+ assert.deepEqual(back.sentTo,['rhr.wcl'],'Present to Absent stays with RHR');
  await changes.verify({id:back.id,otp:otps.at(-1).otp,scope:all,actor:'meena.hr'});
  assert.equal((await db.query('SELECT count(*)::int AS n FROM mis_shift_attendance')).rows[0].n,0);
 });
@@ -185,6 +190,19 @@ test('refused: nothing to mark absent, an unknown or twice-listed person, anothe
  clock.now+=61_000;
  setApprovers([]);
  await assert.rejects(ask({mark:'absent'}),refused(409,/No RHR is set for Sasti OC/));
+});
+
+// Owner, 7 Dec 2026: a waiting request can be cancelled; its OTP stops working at once.
+test('a waiting request is cancelled: the OTP no longer works, nothing changes, and a new one can be asked at once',async()=>{
+ const {db,changes,otps,all,ask}=await fixture();
+ const asked=await ask({mark:'absent'});
+ await assert.rejects(changes.cancel({id:asked.id,scope:{sites:['majri ob']}}),refused(403,/outside your assigned access/));
+ const gone=await changes.cancel({id:asked.id,scope:all});
+ assert.equal(gone.cancelled,true);assert.equal(gone.status,'cancelled');
+ await assert.rejects(changes.verify({id:asked.id,otp:otps[0].otp,scope:all,actor:'meena.hr'}),refused(400,/cancelled/));
+ await assert.rejects(changes.cancel({id:asked.id,scope:all}),refused(409,/no longer waiting/));
+ assert.equal((await db.query("SELECT count(*)::int AS n FROM mis_hr_attendance_changes WHERE status='used'")).rows[0].n,0);
+ assert.ok((await ask({mark:'absent'})).id,'a new request is not held back by the cancelled one');
 });
 
 // Owner, 29 Nov 2026: frozen from Site HR's approval on; only a Director reopens it.
@@ -207,15 +225,18 @@ test('the OTP message names the change and what it does',()=>{
 test('the routes are HR Pulse\'s, the table is made with the log books, and every attendance read takes the changes',()=>{
  const server=source('server.mjs'),routes=source('server/routes/hr-attendance-change.mjs'),reports=source('server/routes/manpower-report-api.mjs');
  assert.match(server,/registerHrAttendanceChange\(app,\{requireHr:requireHrAttendance\(\)/);
- for(const path of ["app.post('/api/integrations/hr/attendance/change',requireHr","app.post('/api/integrations/hr/attendance/change/verify',requireHr","app.get('/api/integrations/hr/attendance/changes',requireHr"])assert.ok(routes.includes(path),path);
+ for(const path of ["app.post('/api/integrations/hr/attendance/change',requireHr","app.post('/api/integrations/hr/attendance/change/verify',requireHr","app.post('/api/integrations/hr/attendance/change/cancel',requireHr","app.get('/api/integrations/hr/attendance/changes',requireHr"])assert.ok(routes.includes(path),path);
  assert.match(source('server/routes/log-book.mjs'),/SHIFT_ATTENDANCE_SCHEMA\+HR_ATTENDANCE_CHANGE_SCHEMA/);
  assert.equal(reports.split('readHrAbsences(client,').length-1,5,'the full report, the weekly reads, the OT read, the attendance read and the dates the HR feed builds ahead');
  // 29 Nov 2026: OT is kept date by date; a change of a date or of the day beside it makes a new key for that date.
  assert.match(reports,/const parts=\{mastersKey,batches:batches\.filter\(b=>near\(b\.report_date\)\),entries:present\.filter\(r=>r\.date===date\),changes:hrAbsent\.filter\(c=>near\(c\.date\)\),/,'the changes beside a date are in its key');
  assert.match(reports,/plan\.key=otDateKey\(\{scopeSites:scope\.sites,sites,range,\.\.\.parts\}\)/,'a change makes a new key for a kept OT date');
- assert.match(reports,/plan\.punched,plan\.hrChanges\)/,'a change makes a new cache key');
+ // 6 Dec 2026: the parts of a week's key are one list, taken by the key with the people the week names and by the whole-masters key.
+ assert.match(reports,/inOrder\(plan\.punched\),inOrder\(plan\.hrChanges\),clockMark\(shifts,weekDates,now\)\];/,'a change makes a new cache key');
+ assert.match(reports,/fingerprint\('attendance-week-base',hr,scope\.sites\?\?null,plan\.range,restKey,\.\.\.parts\)/,'the key by people holds the changes');
+ assert.match(reports,/fingerprint\('attendance-week',hr,scope\.sites\?\?null,plan\.range,mastersKey,\.\.\.parts\)/,'the key by the whole masters holds the changes');
  // The HR feed's pieces (28 Nov 2026): a change of a date or of the day beside it makes a new key for that date's piece.
- assert.match(reports,/punched:punchKeysBetween\(punched,range\.contextFrom,range\.contextTo\),changes:data\.hrAbsent\.filter\(c=>near\(c\.date\)\)\}\)\}/);
+ assert.match(reports,/punched:punchKeysBetween\(punched,range\.contextFrom,range\.contextTo\),changes:data\.hrAbsent\.filter\(c=>near\(c\.date\)\),clock:clockMark\(shifts,\[date\],now\)\}\)\}/);
  assert.match(source('AGENTS.md'),/# Trip card attendance has one master: Pulse-II/);
  // Duty times (28 Nov 2026): the HR feed reads them, a times change makes a new answer key, and the answer is written with them.
  assert.match(reports,/readHrTimes\(client,\{from:filters\.contextFrom,to:filters\.contextTo\}\)/);
@@ -311,4 +332,36 @@ test('a table made before duty times gets the columns and the wider mark list',a
   VALUES('00000000-0000-4000-8000-000000000001','sasti ob','Sasti OC',$1,'S1','101','CMPL101','times','Late start','meena',ARRAY['rhr'],'x',now(),'used',now(),'06:00','14:30')`,[date]);
  assert.deepEqual((await readHrTimes(db,{from:date,to:date})).map(c=>[c.start,c.end]),[['06:00','14:30']]);
  await assert.rejects(db.query(`UPDATE mis_hr_attendance_changes SET mark='delete'`),/check/i);
+});
+
+// Owner, 5 Dec 2026: HR Pulse's Absent to Present is a critical OTP; its result goes as a PDF (in place of the text) to the
+// OTP people, Rohit Karade and the site's Site HR, Office HR and RHR. Marking absent stays with the RHR and its text.
+test('the result of an HR Pulse Absent to Present OTP goes as a PDF to the OTP people, Rohit Karade and the site HR heads',async()=>{
+ const pdfs=[];
+ const {changes,otps,texts,all,ask}=await fixture({sendPdf:async request=>{pdfs.push(request);return request.logins;}});
+ const asked=await ask({mark:'present',employeeId:'102',shift:'S2',reason:'Punched, card not made'});
+ const done=await changes.verify({id:asked.id,otp:otps[0].otp,scope:all,actor:'meena.hr'});
+ const to=['mohitchadda','manishchadda','rohitkarade','sasti.hr','rhr.wcl'];
+ assert.deepEqual([done.resultSentTo,pdfs.length,pdfs[0].logins,pdfs[0].eventKey],[to,1,to,'hr-attendance-change-result:'+asked.id]);
+ assert.match(pdfs[0].filename,/^Absent-to-Present-Sasti-OC-2026-11-27-\d{4}\.pdf$/);
+ assert.match(pdfs[0].caption,/^Pulse-II Absent → Present · Sasti OC\n1 day made Present \(HR Pulse attendance change\)\n10-11-2026 · CMPL102 Driver Two\n[\s\S]*For information: the work is done\.$/);
+ assert.equal(texts.length,0,'the PDF in place of the text message');
+ // Marking absent is the RHR's OTP: no result PDF, the text as before.
+ const absent=await ask({mark:'absent',employeeId:'101',shift:'S1'});
+ await changes.verify({id:absent.id,otp:otps.at(-1).otp,scope:all,actor:'meena.hr'});
+ assert.equal(pdfs.length,1);
+});
+
+// Owner, 7 Dec 2026: "the person who is taking the decision should know": the scheme and the tentative profit or loss of the
+// day go in the OTP message and back to HR Pulse's screen.
+test('a change asked from HR Pulse says the scheme and the tentative profit or loss of the day',async()=>{
+ const first=await fixture();
+ assert.equal('money' in await first.ask({mark:'absent'}),false,'no salary master on this server: no figure, never ₹0');
+ await first.db.close();
+ const {db,otps,ask}=await fixture();
+ await db.exec("CREATE TABLE mis_salary_master(employee_number TEXT PRIMARY KEY,scheme TEXT,skill TEXT,fixed_salary NUMERIC);INSERT INTO mis_salary_master VALUES('101','HPC','A',0);");
+ const asked=await ask({mark:'absent'});
+ assert.deepEqual(asked.money,{side:'profit',scheme:'HPC',rate:1341});
+ assert.match(otps.at(-1).message,/HPC · Tentative profit to the company if passed: ₹1,341 for 1 day/);
+ await db.close();
 });

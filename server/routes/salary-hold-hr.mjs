@@ -15,6 +15,7 @@
 //  POST /api/integrations/hr/salary-hold/otp/verify {id,otp}
 //  POST /api/integrations/hr/salary-hold/release  {holdId}                              a Director's ✅ Release tap on Telegram
 //  GET  /api/integrations/hr/salary-hold/events?trailAfter=&runAfter=                   what to tell on Telegram (key only)
+//  GET  /api/integrations/hr/salary-hold/lpc?site=&month=&scheme=                       the saved sheet's lines for HR Pulse's LPC Salary (key only, read only)
 import {timingSafeEqual} from 'node:crypto';
 import {SALARY_HOLD_LOGINS,NAMED_DIRECTORS} from '../../shared/salary-approval.mjs';
 
@@ -82,6 +83,11 @@ export function registerSalaryHoldHr(app,{approval,key=()=>process.env.HR_SYNC_K
   audit(req,'Ask a Director for the OTP to release a held salary',`${String(req.body?.calcNo||'').slice(0,20)} ${String(req.body?.site||'').slice(0,80)} ${String(req.body?.month||'').slice(0,7)}`,{employee:request.name,sentTo:request.sentTo,channels:request.channels});
   res.status(201).json({request,otp:sent?.otp||'',message:sent?.message||'',delivery:sent?.request||null,directors:sent?.logins||[]});
  }));
+ app.post(base+'/otp/cancel',guard(),wrap(async(req,res)=>{
+  const result=await approval.cancelOtp({id:req.body?.id,user:req.hrSalaryUser});
+  audit(req,'Cancel the OTP request to release a held salary',`${result.calcNo} ${result.site} ${result.month}`,{employee:result.name,reason:result.reason});
+  res.json(result);
+ }));
  app.post(base+'/otp/verify',guard(),wrap(async(req,res)=>{
   const result=await approval.verifyOtp({id:req.body?.id,otp:req.body?.otp,user:req.hrSalaryUser});
   audit(req,'Release a held salary with a Director\'s OTP',`${result.calcNo} ${result.site} ${result.month}`,{employee:result.name,remark:result.remark,directors:result.directors});
@@ -92,5 +98,6 @@ export function registerSalaryHoldHr(app,{approval,key=()=>process.env.HR_SYNC_K
   audit(req,'Release a held salary from Telegram',`${result.calcNo} ${result.site} ${result.month} ${result.employeeId}`,{employee:result.name,remark:result.remark,toPay:result.toPay});
   res.json(result);
  }));
+ app.get(base+'/lpc',guard(false),wrap(async(req,res)=>{res.json(await approval.lpcSheet({site:req.query.site,month:String(req.query.month||''),scheme:req.query.scheme}));}));
  app.get(base+'/events',guard(false),wrap(async(req,res)=>{res.json(await approval.events({trailAfter:req.query.trailAfter,runAfter:req.query.runAfter}));}));
 }

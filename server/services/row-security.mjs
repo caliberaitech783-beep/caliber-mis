@@ -2,6 +2,8 @@ import {AsyncLocalStorage} from 'node:async_hooks';
 import {SITE_ALIASES,canonicalSiteName} from '../../shared/site-location.mjs';
 import {ATTENDANCE_DAY_STORE_SCHEMA} from './attendance-day-store.mjs';
 import {OPERATIONS_DAY_STORE_SCHEMA} from './operations-day-store.mjs';
+import {REPORT_PIECES_SCHEMA} from './report-pieces.mjs';
+import {REPORT_KEPT_SCHEMA} from './report-kept.mjs';
 const requests=new AsyncLocalStorage();
 let rlsReady=false;
 export const rowSecurityContext=(req,_res,next)=>requests.run({req},next);
@@ -49,6 +51,30 @@ export async function initializeRowSecurity(pool,{enabled=false}={}){
  await client.query('CREATE POLICY mis_operations_day_site_scope ON mis_operations_day_records AS RESTRICTIVE USING(mis_security.site_allowed(site)) WITH CHECK(mis_security.site_allowed(site))');
  await client.query('ALTER TABLE mis_operations_day_records ENABLE ROW LEVEL SECURITY');
  await client.query('ALTER TABLE mis_operations_day_records FORCE ROW LEVEL SECURITY');
+ // The ready report pieces built at 4 a.m. hold card fields too: the same site rule.
+ await client.query(REPORT_PIECES_SCHEMA);
+ await client.query('DROP POLICY IF EXISTS mis_report_pieces_site_scope ON mis_report_pieces');
+ await client.query('DROP POLICY IF EXISTS mis_report_pieces_backend ON mis_report_pieces');
+ await client.query(`CREATE POLICY mis_report_pieces_backend ON mis_report_pieces AS PERMISSIVE TO "${role.name.replaceAll('"','""')}" USING(true) WITH CHECK(true)`);
+ await client.query('CREATE POLICY mis_report_pieces_site_scope ON mis_report_pieces AS RESTRICTIVE USING(mis_security.site_allowed(site)) WITH CHECK(mis_security.site_allowed(site))');
+ await client.query('ALTER TABLE mis_report_pieces ENABLE ROW LEVEL SECURITY');
+ await client.query('ALTER TABLE mis_report_pieces FORCE ROW LEVEL SECURITY');
+ // Kept pieces of OT, attendance and the Manpower views (server/services/report-kept.mjs) are built for a login's sites
+ // (sites) or for every site (NULL). A login sees one only when it may see every site it was built for; a piece for
+ // every site only an all-sites login (or the server itself, with no request) sees and writes.
+ await client.query(`CREATE OR REPLACE FUNCTION mis_security.sites_allowed(input text[]) RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $scope$
+  SELECT CASE WHEN COALESCE(current_setting('mis.request_scope',true),'')='' THEN true
+   WHEN current_setting('mis.request_scope',true)::jsonb->>'mode'='all' THEN true
+   WHEN input IS NULL THEN false
+   ELSE NOT EXISTS (SELECT 1 FROM unnest(input) AS listed(site) WHERE NOT mis_security.site_allowed(listed.site)) END $scope$`);
+ // One statement at a time: a database that prepares every query (PGlite) takes one command per query.
+ for(const statement of REPORT_KEPT_SCHEMA.split(';').map(text=>text.trim()).filter(Boolean))await client.query(statement);
+ await client.query('DROP POLICY IF EXISTS mis_report_kept_site_scope ON mis_report_kept');
+ await client.query('DROP POLICY IF EXISTS mis_report_kept_backend ON mis_report_kept');
+ await client.query(`CREATE POLICY mis_report_kept_backend ON mis_report_kept AS PERMISSIVE TO "${role.name.replaceAll('"','""')}" USING(true) WITH CHECK(true)`);
+ await client.query('CREATE POLICY mis_report_kept_site_scope ON mis_report_kept AS RESTRICTIVE USING(mis_security.sites_allowed(sites)) WITH CHECK(mis_security.sites_allowed(sites))');
+ await client.query('ALTER TABLE mis_report_kept ENABLE ROW LEVEL SECURITY');
+ await client.query('ALTER TABLE mis_report_kept FORCE ROW LEVEL SECURITY');
  await client.query('COMMIT');rlsReady=true;
  }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
 }

@@ -16,11 +16,11 @@ export async function withLmvEntrySite(options,session,read,storage){
   return site?{...options,lmvEntrySite:site}:{...options,sites:[...sites,options.accountLocation],lmvEntrySite:options.accountLocation};
  }
  if(sites.length===1)return {...options,lmvEntrySite:sites[0]};
- if(!sites.length)return options;
+ if(!sites.length||!read)return options;
  try{
   const batchId=(storage??sessionStorage).getItem('vlb-entry-batch:'+String(session.login||session.name||''));
   if(batchId){
-   const {batches}=await read('/api/vlb-batches');
+   const {batches}=await read('/api/vlb-batches?view=entry-picker');
    const batch=batches.find(row=>row.id===batchId);
    const site=batch&&siteOption(batch.site);
    if(site)return {...options,lmvEntrySite:site};

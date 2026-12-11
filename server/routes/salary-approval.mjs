@@ -135,10 +135,12 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
   const holds=(await liveHolds(pool,at)).map(holdOut),sheet=reviewSheet(run.lines,holds),turn=hasTurn(run.status,role);
   const outOfDate=run.status==='approved'?'':await stale(at,run);
   const requests=(await pool.query("SELECT * FROM mis_salary_otps WHERE site_key=$1 AND month=$2 AND calc_no=$3 AND status='sent' AND expires_at>$4 ORDER BY requested_at DESC",[at.siteKey,month,run.calc_no,iso()])).rows.map(otpOut);
-  const last=[...trail].reverse().find(step=>['sent-back','rhr-passed','approved','reopened','saved'].includes(step.action)&&step.calcNo===run.calc_no);
+  const last=[...trail].reverse().find(step=>['sent-back','rhr-passed','approved','reopened','re-run-reopened','saved'].includes(step.action)&&step.calcNo===run.calc_no);
   const approval=[...trail].reverse().find(step=>step.action==='approved'&&step.calcNo===run.calc_no);
   const exported=run.status==='approved'&&bank?await bank.exportedFor(pool,at):'';
-  return {site:at.site,month,monthLabel:monthLabel(month),scheme:at.scheme,schemeLabel:schemeName(at),role,trail,exported,
+  // A warning only (it refuses nothing): the fixes that wait for the re-run are not in this pay. Not read: no warning.
+  const waits=Number(await Promise.resolve().then(()=>roster?.waitingCount?.({site:at.site,month})).catch(()=>0))||0;
+  return {site:at.site,month,monthLabel:monthLabel(month),scheme:at.scheme,schemeLabel:schemeName(at),role,trail,exported,waitingFixes:waits,waitingPaid:waits>0&&Boolean(await bank?.paidFor?.({site:at.site,month})),
    run:{calcNo:run.calc_no,status:run.status,stage:STAGE[run.status]||run.status,turn:turnOf(run.status),payDate:run.pay_date,savedBy:run.saved_name||run.saved_by,savedAt:run.saved_at,
     approvedBy:run.status==='approved'?approval?.by||'':'',approvedAt:run.status==='approved'?approval?.at||null:null},
    rows:sheet.rows.map(row=>({...row,hold:row.hold&&{...row.hold,mine:!row.hold.fixed&&row.hold.byLogin===lower(user.login),byLogin:undefined}})),summary:sheet.summary,
@@ -293,6 +295,18 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
   return otpOut(saved);
  }
  // The OTP entered by the one who asked, or by a Director it was sent to. Wrong: counted, five at most.
+ // Cancel a waiting OTP request (owner, 7 Dec 2026): by the person who asked or a Director it was sent to; the OTP stops working at once.
+ // The hold, the sheet and the trail of what was done stay as they are: nothing was changed before the OTP.
+ async function cancelOtp({id,user}){
+  if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
+  await ensure();
+  const by=actor(user),row=(await pool.query('SELECT * FROM mis_salary_otps WHERE id=$1',[id])).rows[0];
+  if(!row)throw fail(404,'This OTP request was not found.');
+  if(by.login!==row.requested_by&&!(row.sent_to||[]).includes(by.login))throw fail(403,'Only the person who asked, or a Director it was sent to, can cancel this OTP request.');
+  const gone=(await pool.query("UPDATE mis_salary_otps SET status='cancelled' WHERE id=$1 AND status='sent' RETURNING id",[id])).rows[0];
+  if(!gone)throw fail(409,'This request is no longer waiting: it was used, replaced or cancelled already.');
+  return {...otpOut(row),site:row.site,month:row.month,calcNo:row.calc_no,cancelled:true};
+ }
  async function verifyOtp({id,otp,user}){
   if(!/^[0-9a-f-]{36}$/i.test(String(id||'')))throw fail(400,'Invalid OTP reference.');
   await ensure();
@@ -417,6 +431,19 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
   return {month,monthLabel:monthLabel(month),sheets:rows.map(row=>({site:row.site,scheme:row.scheme,schemeLabel:RUN_SCHEME_LABEL[row.scheme]||'',calcNo:row.calc_no,status:row.status,stage:STAGE[row.status]||row.status,
    employees:Number(row.totals?.employees)||0,toPay:Number(row.totals?.toPay)||0,onHold:Number(row.on_hold)||0,savedAt:row.saved_at}))};
  }
+ // HR Pulse › Payroll Management › LPC Salary (owner, 7 Dec 2026: "HPC & non_HPC ko LPC me convert karne ke liye tab do"):
+ // the saved sheet of a site, month and scheme, line by line, read only. No bank details, no holds, nothing changed.
+ const LPC_FIELDS=['employeeId','number','name','designation','schemeLabel','scheme','skill','rate','monthDays','payableDays','perDay','fixedSalary','earning','unitDays','basicDays','basic','otherAllowance',
+  'monthlyOtherIncome','earnedOtherIncome','otherIncome','arrear','gross','pfWage','pfFixed','epf','esic','pt','mess','tds','salaryAdvance','loanAdvance','otherDeduction','deductions','net','otDays','phWorkedDays','phPaidDays','totalDays','exGratia','toPay'];
+ async function lpcSheet({site,month,scheme}){
+  const at=place(site,month,scheme);
+  await ensure();
+  const run=await liveRun(pool,at);
+  const head={site:at.site,month:at.month,monthLabel:monthLabel(at.month),scheme:at.scheme,schemeLabel:schemeName(at)};
+  if(!run)return {...head,run:null,lines:[]};
+  const lines=(run.lines||[]).map(line=>Object.fromEntries(LPC_FIELDS.filter(key=>line[key]!==undefined).map(key=>[key,key==='number'?String(line[key]):line[key]])));
+  return {...head,run:{calcNo:run.calc_no,status:run.status,stage:STAGE[run.status]||run.status,savedBy:run.saved_name||run.saved_by,savedAt:run.saved_at,totals:run.totals||{}},lines};
+ }
  // What happened since HR Pulse last asked, for its CALIBER HR bot: the steps of the trail after trailAfter and the
  // sheets saved after runAfter (ids). With no cursor it answers only the newest ids, so nothing old is told.
  const FEED_ACTIONS=['held','released','ledger-released','rhr-passed','approved','sent-back','reopened'];
@@ -443,7 +470,22 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    saves:saves.map(run=>({id:String(run.id),site:run.site,month:run.month,monthLabel:monthLabel(run.month),scheme:RUN_SCHEME_LABEL[run.scheme]||'',calcNo:run.calc_no,by:run.saved_name||run.saved_by,
     employees:Number(run.totals?.employees)||0,toPay:Number(run.totals?.toPay)||0}))};
  }
- return {ensure,review,hold,unhold,pass,approve,sendBack,requestOtp,verifyOtp,approvedFor,ledger,releaseByHold,sheets,events};
+ // The re-run of the month (server/routes/salary-rerun.mjs) replaces a site's sheets inside its own transaction (client). An approved
+ // sheet is first taken back as when a Director opens it again, unless its bank file went out; the run's status is left to the job.
+ async function takeBackForRerun(client,run,{at,by,reason,rerunId}){
+  if(run.status!=='approved')return;
+  const exported=bank?await bank.exportedFor(client,{siteKey:run.site_key,month:run.month,scheme:run.scheme}):'';
+  if(exported)throw fail(409,`The approved sheet ${run.calc_no} of ${run.site} went to the bank in file ${exported}, so the month cannot be run again.`);
+  if(bank)await bank.onReopened(client,run,{at});
+  await loanSync(client,run,'withdraw');
+  // Its own step on the trail: the Director's reopening is 'reopened', with the Directors named; this one has no Director.
+  await note(client,run,{action:'re-run-reopened',role:'Re-run OTP',by,at,remark:reason,details:{rerunId}});
+ }
+ // kept: the re-run checked the sheet and its figures came out the same; it keeps its number and stage.
+ const noteRerun=(client,run,{by,at,remark='',details={},kept=false})=>note(client,run,{action:kept?'re-run-kept':'re-run',role:'Re-run OTP',by,at,remark,details});
+ // Every live hold of a site and month, whatever the scheme: the re-run stops a site where a held person would move scheme.
+ const liveHoldsFor=async(db,{siteKey,month})=>(await db.query('SELECT scheme,employee_number,employee_name FROM mis_salary_holds WHERE site_key=$1 AND month=$2 AND ended_at IS NULL ORDER BY id',[siteKey,month])).rows;
+ return {ensure,takeBackForRerun,noteRerun,liveHoldsFor,review,hold,unhold,pass,approve,sendBack,requestOtp,verifyOtp,cancelOtp,approvedFor,ledger,releaseByHold,sheets,events,lpcSheet};
 }
 
 export function registerSalaryApproval(app,{approval,requireSession,isAdministrator=session=>isMisAdministrator(session)}){
@@ -482,6 +524,11 @@ export function registerSalaryApproval(app,{approval,requireSession,isAdministra
   const body=req.body||{},request=await approval.requestOtp({...sheet(req),purpose:body.purpose,number:body.number,reason:body.reason});
   audit(req,request.purpose==='release'?'Ask a Director for the OTP to release a held salary':request.purpose==='ledger'?'Ask a Director for the OTP to release a held salary from the hold salary ledger':'Ask a Director for the OTP to open the approved salary sheet',`${clean(body.calcNo,20)} ${clean(body.site,80)} ${clean(body.month,7)}`,{employee:request.name,reason:request.reason,sentTo:request.sentTo,channels:request.channels});
   res.status(201).json({request});
+ }));
+ app.post('/api/salary/review/otp/cancel',requireSession,wrap(async(req,res)=>{
+  const result=await approval.cancelOtp({id:req.body?.id,user:user(req)});
+  audit(req,result.purpose==='reopen'?'Cancel the OTP request to open the approved salary sheet':'Cancel the OTP request to release a held salary',`${result.calcNo} ${result.site} ${result.month}`,{employee:result.name,reason:result.reason});
+  res.json(result);
  }));
  app.post('/api/salary/review/otp/verify',requireSession,wrap(async(req,res)=>{
   const result=await approval.verifyOtp({id:req.body?.id,otp:req.body?.otp,user:user(req)});

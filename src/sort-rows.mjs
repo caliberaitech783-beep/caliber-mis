@@ -87,10 +87,53 @@ export function comparableValue(value) {
 // A cell with nothing in it: blank, or a dash standing for nothing.
 export const emptySortValue = (value) => value === null || value === undefined || (typeof value === "string" && /^(?:|—|–|-|--|n\/a)$/i.test(value.trim()));
 
+// Hand-drawn tables already keep their view in a sort key. Carry column filters in that same
+// state so their existing handlers, rendered rows and print order stay together.
+const TABLE_VIEW_PREFIX = '__table_view__:';
+const tableSources = new WeakMap();
+export function tableView(sort = {}) {
+  if (typeof sort?.key === 'string' && sort.key.startsWith(TABLE_VIEW_PREFIX)) {
+    try {
+      const view = JSON.parse(sort.key.slice(TABLE_VIEW_PREFIX.length));
+      if (view && typeof view.sort?.key === 'string' && view.filters && typeof view.filters === 'object')
+        return {sort:view.sort,filters:Object.fromEntries(Object.entries(view.filters).filter(([,v])=>typeof v==='string'&&v))};
+    } catch {}
+  }
+  return {sort:sort || {},filters:{}};
+}
+const viewRequest = (sort, filters) => TABLE_VIEW_PREFIX + JSON.stringify({sort:{...sort,key:sort?.key||'',direction:sort?.direction==='desc'?'desc':'asc'},filters});
+export function columnFilterRequest(sort, key, value) {
+  const view=tableView(sort), filters={...view.filters};
+  if (value) filters[key]=value; else delete filters[key];
+  return viewRequest(view.sort,filters);
+}
+export function columnSortRequest(sort,key,direction) {
+  return viewRequest({key,direction},tableView(sort).filters);
+}
+const filterCellText = value => value==null?'':Array.isArray(value)?value.map(filterCellText).join(' · '):String(value).trim();
+function matchesColumnFilter(value,filter) {
+  let values=[filter];
+  if(filter.startsWith('__any__:')){try{values=JSON.parse(filter.slice(8));}catch{return true;}}
+  const text=filterCellText(value);
+  return Array.isArray(values)&&values.some(v=>v==='__empty_table_filter_value__'?!text:text===v);
+}
+export function tableColumnValues(sort,key) {
+  const source=sort && tableSources.get(sort);
+  return source?[...new Set(source.rows.map(row=>filterCellText(source.valueForKey(row,key))))].sort(sortCollator.compare):[];
+}
+function filteredTableRows(rows,filters,valueForKey) {
+  const entries=Object.entries(filters);
+  return entries.length?rows.filter(row=>row?.total===true||row?.isTotal===true||row?.kind==='total'||entries.every(([key,filter])=>matchesColumnFilter(valueForKey(row,key),filter))):rows;
+}
+
 // One click on a heading: low to high first, then high to low, then back to the
 // order the table opened in. A table that opened sorted by this column keeps going
 // round between its two directions, so every click changes something.
 export function nextSort(current = {}, key, initial = {}) {
+  if(typeof key==='string'&&key.startsWith(TABLE_VIEW_PREFIX))return {key,direction:'asc'};
+  const view=tableView(current);
+  if(Object.keys(view.filters).length){const next=nextSort(view.sort,key,initial);return {key:viewRequest(next,view.filters),direction:'asc'};}
+  current=view.sort;
   const opening = { key: initial?.key || "", direction: initial?.direction === "desc" ? "desc" : "asc" };
   if (!key) return opening;
   if (current?.key !== key) return { key, direction: "asc" };
@@ -98,8 +141,86 @@ export function nextSort(current = {}, key, initial = {}) {
   return opening.key === key ? { key, direction: "asc" } : opening;
 }
 
+// Custom sort (owner, 6 Dec 2026: "sorting option wherein I can [choose] which I want [first], which I want second"):
+// a sort may carry `then`, the columns that order the lines the first column leaves equal. At most three columns.
+export const SORT_LEVEL_MAX = 3;
+// A table drawn by hand keeps its sort as { key, direction } and hands the heading only a key. Its custom sort
+// (first, then, then) therefore travels inside the key itself: "site\u001fasc\u001edate\u001fdesc". Every reader
+// goes through sortLevels, so sortRows sorts it whatever the table's own handler does with the direction.
+const PACK_LEVEL = "\u001e", PACK_DIRECTION = "\u001f";
+export function isPackedSort(key) { return String(key ?? "").includes(PACK_DIRECTION); }
+export function packSort(levels = []) {
+  return levels.filter((level) => level?.key).slice(0, SORT_LEVEL_MAX).map((level) => `${level.key}${PACK_DIRECTION}${level.direction === "desc" ? "desc" : "asc"}`).join(PACK_LEVEL);
+}
+function unpackSort(key) {
+  return String(key).split(PACK_LEVEL).map((part) => { const at = part.lastIndexOf(PACK_DIRECTION); return at < 0 ? { key: part, direction: "asc" } : { key: part.slice(0, at), direction: part.slice(at + 1) }; });
+}
+// What the "+" of a heading asks for: the key to hand the table's own sort handler, or null when nothing changes.
+// A column not in the sort is added after the others (three at most); the second or third column turns round on the
+// next press and leaves the sort on the one after; the first column is changed from its heading, not from here.
+export function addSortColumn(sort, key) {
+  const view=tableView(sort);
+  if(Object.keys(view.filters).length){const next=addSortColumn(view.sort,key);return next?viewRequest({key:next,direction:"asc"},view.filters):null;}
+  const levels = sortLevels(sort), at = levels.findIndex((level) => level.key === key);
+  if (!key || !levels.length || at === 0) return null;
+  if (at < 0) return levels.length >= SORT_LEVEL_MAX ? null : packSort([...levels, { key, direction: "asc" }]);
+  return packSort(levels[at].direction === "asc" ? levels.map((level, index) => index === at ? { key, direction: "desc" } : level) : levels.filter((_, index) => index !== at));
+}
+export function sortLevels(sort) {
+  sort=tableView(sort).sort;
+  if (!sort?.key) return [];
+  const seen = new Set(), levels = [];
+  for (const level of isPackedSort(sort.key) ? unpackSort(sort.key) : [sort, ...(Array.isArray(sort.then) ? sort.then : [])]) {
+    const key = String(level?.key || "");
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    levels.push({ key, direction: level.direction === "desc" ? "desc" : "asc" });
+    if (levels.length === SORT_LEVEL_MAX) break;
+  }
+  return levels;
+}
+// The sort a list of columns stands for: the first is the sort itself, the others its `then`.
+export function sortFromLevels(levels = []) {
+  const [first, ...then] = sortLevels({ key: levels[0]?.key, direction: levels[0]?.direction, then: levels.slice(1) });
+  if (!first) return { key: "", direction: "asc" };
+  return then.length ? { ...first, then } : first;
+}
+// "Site A→Z, then Date Z→A": said on the Sort button of a step.
+export function sortLevelsLabel(sort, labelForKey = (key) => key) {
+  return sortLevels(sort).map((level) => `${labelForKey(level.key)} ${level.direction === "desc" ? "Z→A" : "A→Z"}`).join(", then ");
+}
+
+// Two or three columns: each column is read as it is when sorted alone; lines equal in one go on to the next.
+function sortRowsByLevels(rows, levels, valueForKey, durationSorting) {
+  const read = levels.map((level) => ({ ...level, duration: Boolean(typeof durationSorting === "function" ? durationSorting(level.key) : durationSorting && isDurationColumn("", level.key)) }));
+  return rows.map((row, index) => ({ row, index, cells: read.map((level) => {
+    const raw = valueForKey(row, level.key);
+    return { empty: !level.duration && emptySortValue(raw), value: level.duration ? raw : comparableValue(raw) };
+  }) })).sort((left, right) => {
+    for (let at = 0; at < read.length; at++) {
+      const level = read[at], a = left.cells[at], b = right.cells[at];
+      let result;
+      if (level.duration) result = compareDurationValues(a.value, b.value, level.direction);
+      else if (a.empty || b.empty) result = a.empty === b.empty ? 0 : a.empty ? 1 : -1;
+      else {
+        result = typeof a.value === "number" && typeof b.value === "number" ? a.value - b.value : sortCollator.compare(String(a.value), String(b.value));
+        if (level.direction === "desc") result = -result;
+      }
+      if (result) return result;
+    }
+    return left.index - right.index;
+  }).map(({ row }) => row);
+}
+
 export function sortRows(rows, sort, valueForKey = (row, key) => row[key], durationSorting = true) {
+  if(sort && typeof sort==='object')tableSources.set(sort,{rows,valueForKey});
+  const view=tableView(sort);
+  rows=filteredTableRows(rows,view.filters,valueForKey);
+  sort=view.sort;
   if (!sort?.key) return rows;
+  const levels = sortLevels(sort);
+  if (levels.length > 1) return sortRowsByLevels(rows, levels, valueForKey, durationSorting);
+  if (isPackedSort(sort.key)) return levels.length ? sortRows(rows, levels[0], valueForKey, durationSorting) : rows;
   const durationColumn = typeof durationSorting === "function" ? durationSorting(sort.key) : durationSorting && isDurationColumn("", sort.key);
   return rows.map((row, index) => {
     const raw = valueForKey(row, sort.key);

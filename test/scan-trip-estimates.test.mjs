@@ -45,7 +45,7 @@ test('conflicting, wrong shift, chained and unmatched prefix sources never suppl
 test('lookup is scoped to vehicle, site, exact date/shift and excludes deleted log books',async()=>{
  const queries=[];const client={query:async(sql,args)=>{queries.push({sql,args});return {rows:[source()]}}};
  const loading={...draft,trips:[{equipmentName:'',loadingTime:'08:22',unloadingTime:''}]};
- const next=await fillScanTripEstimates(client,loading);assert.equal(next.trips[0].loadingTime,'08:22');assert.equal(next.trips[0].equipmentName,'VPC28');assert.deepEqual(queries[0].args,['645','Sasti OC','2026-12-29','I']);assert.match(queries[0].sql,/deleted_at IS NULL/);assert.match(queries[0].sql,/asset_id=\$1 AND site=\$2/);
+ const next=await fillScanTripEstimates(client,loading);assert.equal(next.trips[0].loadingTime,'08:22');assert.equal(next.trips[0].equipmentName,'VPC28');assert.deepEqual(queries.at(-1).args,['645','Sasti OC','2026-12-29','I']);assert.match(queries.at(-1).sql,/deleted_at IS NULL/);assert.match(queries.at(-1).sql,/asset_id=\$1 AND site=\$2/);
  queries.length=0;assert.deepEqual(await fillScanTripEstimates(client,draft,{responseRecoveryIssues:['review']}),draft);assert.equal(queries.length,0);
  const carry=await fillScanTripEstimates(client,draft);assert.deepEqual({...carry,trips:carry.trips.map(({timeEstimates,...row})=>row)},draft);assert.equal(carry.trips[0].loadingTime,'');
  await fillScanTripEstimates(client,{...loading,assetId:''});assert.equal(queries.length,0);

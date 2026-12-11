@@ -1,4 +1,5 @@
 import {whatsappPurposeEnabled} from '../../shared/whatsapp-report-settings.mjs';
+import {formatDisplayDateTime} from '../../shared/date-time-format.mjs';
 
 // Every automatic message the application sends, one line per rule. The Automation Centre page
 // lists these in this order; the code (A01, A02 ...) is fixed once given, so new rules are added
@@ -156,7 +157,7 @@ export const AUTOMATIONS=[
   why:context=>[need(context.driveSpace?.running,'this is not the live server'),misBotWhy(context)]},
  {code:'A29',key:'hr-trip-card-days',name:'HR Pulse saved trip card days not the same as Pulse-II',category:'Masters',
   rule:'Once a night every trip card day saved in HR Pulse is checked against what Pulse-II holds. Told when a saved day was changed in Pulse-II after saving, or was saved before days were signed; those days are marked in HR Pulse and read from Pulse-II again. Also told once when HR Pulse has not taken the changed days for 30 minutes, or the nightly check could not be made',
-  trigger:context=>{const night=context.hrDayWatch?.lastNight;return 'Changed days are sent to HR Pulse every 2 minutes; the nightly check runs from 02:30 on the live server'+(night?`; last check ${night.day}: ${night.same?'all the same':`${night.differed} changed, ${night.unsigned} saved before signing, ${night.marked} marked`}`:'');},
+  trigger:context=>{const night=context.hrDayWatch?.lastNight;return 'Changed days are sent to HR Pulse every 2 minutes; the nightly check runs from 02:30 on the live server'+(night?`; last check ${formatDisplayDateTime(night.at,'')||night.day}: ${night.same?'all the same':`${night.differed} changed, ${night.unsigned} saved before signing, ${night.marked} marked`}`:'');},
   people:'Owner (logins with the owner\'s registered mobile) and Mr Mohit Chadda',
   format:'How many saved days were not the same, site-wise with their dates, how many were marked, and how many old HR-only corrections are still listed',controlledIn:'This page; live server only',
   telegram:context=>state(context.hrDayWatch?.running&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['hr-trip-card-days']},
@@ -178,6 +179,24 @@ export const AUTOMATIONS=[
   format:'Site-wise: cards and batches still on Day, Night or 12 Hrs (VLB and ELB apart), the total, and how to correct a card',controlledIn:'This page; live server only',
   telegram:context=>state(context.shiftRuleReminder?.live&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['shift-rule-pending']},
   why:context=>[need(context.shiftRuleReminder?.live,'this is not the live server'),misBotWhy(context)]},
+ // Owner, 4 Dec 2026 (Trip Timing exception time): breakfast times and daily stops, approved by a Telegram code. Not a channel line: a channel copy would carry the code.
+ {code:'A32',key:'trip-exception-otp',name:'Trip exception time approval code',category:'Approvals',rule:'A site sends its breakfast times or a day\'s stop times (blasting, strike, other) for Trip Timing',
+  trigger:'At once, on request',people:'Dhruv and Mohit',format:'6-digit code with the site, date and stop times',controlledIn:'This page',
+  telegram:context=>state(misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['trip-exception-otp']},
+  why:context=>[misBotWhy(context)],offWarning:CODE_WARNING},
+ // Owner, 7 Dec 2026 (Machine Roster category transfer); site-wise OTP numbers from 8 Dec 2026. The code is personal.
+ {code:'A33',key:'category-transfer-otp',name:'Vehicle category transfer approval code',category:'Approvals',rule:'A machine is to be moved to another log book category (VLB, ELB, LMV or DLB) on Machine Roster',
+  trigger:'At once, on request',people:'The OTP number of the machine’s site; for a site with none, the category transfer approver',format:'6-digit OTP with the machines, their sites, the old and new category, the reason and who asked',controlledIn:'This page',
+  telegram:context=>state(misBot(context)),whatsapp:context=>state(context.whatsappConfigured),popup:()=>null,count:{outbox:['category-transfer-otp']},
+  why:context=>[misBotWhy(context),whatsappWhy(context)],offWarning:CODE_WARNING},
+ // Mr Mohit Chadda, 10 Dec 2026: the company's own exchange filings (the 5 Dec intimation of investor meetings reached nobody on Telegram).
+ {code:'A34',key:'exchange-filing',channel:true,name:'Caliber stock exchange filing (NSE)',category:'Company',
+  rule:'Each new filing of Caliber Mining and Logistics Limited (NSE: CMLL) on the exchange is told once, with its subject, the exchange\'s time and the link to the document.',
+  trigger:context=>{const last=context.exchangeFilings?.last;return 'NSE\'s public announcements feed is read every 5 minutes on the live server'+(last?.checkedAt?(last.ok?`; last read found ${last.items} filings of all companies, ${last.ours} of Caliber`:`; the last read failed (${last.error||'no answer'})`):'')+(last?.latest?.subject?`; last told: ${last.latest.subject} (${last.latest.published})`:'')+'.';},
+  people:'Mr Mohit Chadda (login mohitchadda, Telegram connected); a linked channel also gets each filing',
+  format:'Telegram text: company, subject, what the exchange says of it, its time on NSE, link to the document',controlledIn:'This page; live server only',
+  telegram:context=>state(context.exchangeFilings?.running&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['exchange-filing']},
+  why:context=>[need(context.exchangeFilings?.running,'this is not the live server'),misBotWhy(context),need(context.exchangeFilings?.last?.ok!==false,'the server could not read the NSE feed at the last check')]},
 ];
 export const AUTOMATION_KEYS=new Set(AUTOMATIONS.map(item=>item.key));
 

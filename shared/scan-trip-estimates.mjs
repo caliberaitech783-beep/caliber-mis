@@ -1,3 +1,4 @@
+import {activeBookReader} from './active-log-books.mjs';
 import {operationalDate} from './operational-start.mjs';
 import {validScannedTime,normalizeScannedTime} from './scan-clock.mjs';
 import {ignoreScanLoadingWithoutEquipment,isUnloadingOnlyTrip} from './trip-card-rules.mjs';
@@ -55,14 +56,14 @@ export function completePreviousShiftMachines(input={},records=[]){
  })};
 }
 
-export async function fillScanTripEstimates(client,input={},raw={}){
+export async function fillScanTripEstimates(client,input={},raw={},{readRecords=(sql,args)=>activeBookReader(client).query(sql,args)}={}){
  if(raw.responseRecoveryIssues?.length)return input;
  const openingOnly={openingOnly:true};
  const next=ignoreScanLoadingWithoutEquipment(estimateMissingTripTimes(ignoreScanLoadingWithoutEquipment(input,openingOnly),raw),openingOnly);
  const needsMachine=(next.trips||[]).some(row=>!isUnloadingOnlyTrip(row)&&(row.loadingTime||row.unloadingTime)&&(empty(row.equipmentName)||identifyCardMachine(row.equipmentName,'equipment',{allowSuffix:true})?.hasNumber===false));
  const previous=previousScanShift(next);
  if(!needsMachine||!previous||!operationalDate(previous.bookDate)||!next.assetId||!next.location)return next;
- const records=(await client.query(PREVIOUS_SHIFT_RECORDS_SQL,[next.assetId,next.location,previous.bookDate,previous.cardShift])).rows;
+ const records=(await readRecords(PREVIOUS_SHIFT_RECORDS_SQL,[next.assetId,next.location,previous.bookDate,previous.cardShift])).rows;
  return completePreviousShiftMachines(next,records);
 }
 export const PREVIOUS_SHIFT_RECORDS_SQL=`SELECT id,book_no,data FROM mis_log_books WHERE book_type='vehicle' AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND asset_id=$1 AND site=$2 AND book_date=$3 AND data->>'cardShift'=$4 ORDER BY id DESC`;

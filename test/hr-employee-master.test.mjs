@@ -213,13 +213,12 @@ test("the ERP copy writes nothing to Employee Master, before and after HR's mast
  const f=await fixture();
  try{
   let read=0;
-  const erpRow={tno:'1',employeeCode:'100',caliberId:'CMPL100',employeeId:'CMPL100',name:'RAM FROM ERP',locationName:'MAJRI OB'};
-  const erp=registerErpMasters(express(),{pool:f.pool,config:{},requireSession:(q,s,n)=>n(),requireAdministrator:(q,s,n)=>n(),readEmployees:async()=>{read++;return [erpRow];}});
-  assert.equal((await erp.syncEmployees()).skipped,true);
+  const erp=registerErpMasters(express(),{pool:f.pool,config:{},requireSession:(q,s,n)=>n(),requireAdministrator:(q,s,n)=>n(),readSource:async()=>{read++;throw new Error('Oracle must not be read');}});
+  await assert.rejects(erp.sync('Employee master'),error=>error.status===400&&/Employees come only from HR Pulse/.test(error.message));
   assert.equal(read,0,'the ERP is not even read');assert.equal((await f.all())[0].record_data.name,'RAM OLD','Employee Master is as Pulse-II holds it');
   const preview=await f.call('/api/employee-master/hr-import/preview',{rows:rows()});
   assert.equal((await f.call('/api/employee-master/hr-import/apply',{rows:rows(),planKey:preview.body.planKey})).status,200);
-  assert.equal((await erp.syncEmployees()).skipped,true);
+  await assert.rejects(erp.sync('Employee master'),error=>error.status===400);
   assert.equal(read,0);assert.equal((await f.all())[0].record_data.name,'RAM');
   await f.db.exec('CREATE TABLE pulse_master_links(master_name TEXT,source_key TEXT,local_id BIGINT)');
   const sync=registerMasterSync(express(),{pool:f.pool,pulse:{status:()=>({connected:true,busy:false})},erp,requireSession:(q,s,n)=>n(),requireAdministrator:(q,s,n)=>n()});

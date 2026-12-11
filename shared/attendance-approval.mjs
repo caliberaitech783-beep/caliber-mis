@@ -31,7 +31,8 @@ export const ALL_SITES='*';
 // 20 Nov; 3 Dec 2026: the whole of November, so 21 to 30 Nov are locked for the November muster).
 // The Azure setting ATTENDANCE_APPROVAL_UNTIL=YYYY-MM-DD moves the last day.
 export const APPROVAL_FROM='2026-11-01';
-export const APPROVAL_UNTIL_DEFAULT='2026-11-30';
+// Owner, 8 Dec 2026 (the 10-days-ahead hard rule, shared/batch-hr-gate.mjs): December goes through approval too.
+export const APPROVAL_UNTIL_DEFAULT='2026-12-31';
 export const SEND_BACK_REASON_MIN=5;
 export const ATTENDANCE_LOCKED_SQLSTATE='CA423';
 

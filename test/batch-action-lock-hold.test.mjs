@@ -15,7 +15,7 @@ process.env.BATCH_COVERAGE_STOP_FROM='off'; // Every machine needs an answer bef
 
 process.env.VLB_BATCH_ORDER_FROM='off';
 const PAGE_ONLY=[/FROM mis_vlb_batch_audit WHERE batch_id=\$1 ORDER BY id DESC LIMIT 200/,/FROM mis_vlb_reopen_requests WHERE batch_id=\$1 AND withdrawn_at IS NULL/];
-const FLEET_PAGE=/FROM mis_vlb_batch_fleet f LEFT JOIN mis_log_books l/;
+const FLEET_PAGE=/FROM mis_vlb_batch_fleet f LEFT JOIN (?:mis_log_books l|\(SELECT mis_log_books\.\* FROM mis_log_books WHERE)/;
 
 async function harness(t){
  const previous=process.env.VLB_TWO_STAGE_BATCHES;delete process.env.VLB_TWO_STAGE_BATCHES;

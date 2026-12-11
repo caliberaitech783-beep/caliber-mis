@@ -22,6 +22,8 @@ test('changes are read from squash merges, merge commits and plain commits on ma
 });
 
 test('the report names how, when, the versions and every change',()=>{
+  assert.equal(releaseTrigger('push',''),'Merge to main (released at once)');
+  assert.equal(releaseTrigger('workflow_dispatch','Merged PR #300 for Mohit'),'Run workflow');
   assert.equal(releaseTrigger('schedule',''),'Scheduled window (GitHub timer)');
   assert.equal(releaseTrigger('workflow_dispatch','Scheduled window now (backup trigger: ...)'),'Scheduled window (Pulse-II trigger)');
   assert.equal(releaseTrigger('workflow_dispatch','Urgent: deploy now (needs OTP from the owner)'),'Urgent release (approved by the owner on Telegram or by OTP)');

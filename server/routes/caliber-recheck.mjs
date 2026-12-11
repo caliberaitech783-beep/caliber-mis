@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {formAClearanceContext,formAClearanceHolds,canAdoptFormAClearance} from '../../shared/form-a-clearance.mjs';
 // The re-check of saved cards against Employee Master, and the one correction run (owner, 22 Nov 2026).
 //
@@ -51,6 +52,7 @@ import {createHrEmployeeSync} from '../services/hr-employee-sync.mjs';
 import {readHrPunchesWithDayBefore} from '../services/hr-machine-punches.mjs';
 import {machineCategoryIssues} from '../../shared/machine-category-recheck.mjs';
 import {machineRoster,ROSTER_VIEWS} from '../../shared/machine-roster.mjs';
+import {otherSiteSameShift,otherSiteSameShiftMessage,assertOneSitePerShift} from '../rules/driver-one-site-per-shift.mjs';
 
 export const CALIBER_RECHECK_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_caliber_corrections(
@@ -144,11 +146,11 @@ export function pickRefusal(record,{site,date,kind='vehicle'}){
 // Puts one waiting pick on its card, inside the caller's transaction. Returns {applied:true} or {refused:reason}.
 // The pick is checked again here: the card or Employee Master may have changed since it was made.
 export async function applyCaliberCorrection(client,pick,{by,byName='',at=new Date().toISOString(),masters=null}){
- const card=(await client.query(CARD_SQL+' FOR UPDATE',[pick.logbook_id,OPERATIONAL_START])).rows[0];
+ const card=(await activeBookReader(client).query(CARD_SQL+' FOR UPDATE',[pick.logbook_id,OPERATIONAL_START])).rows[0];
  if(!card)return {refused:'The card was deleted.'};
  const data=card.data||{};
  if(String(data.employeeId??'')!==String(pick.old_employee_id??''))return {refused:'The card was changed after this driver was chosen. Choose again.'};
- const employee=(await client.query(EMPLOYEE_SQL,[pick.new_employee_id,EMPLOYEE_LISTS])).rows[0];
+ const employee=(await activeBookReader(client).query(EMPLOYEE_SQL,[pick.new_employee_id,EMPLOYEE_LISTS])).rows[0];
  const kind=card.book_type==='equipment'?'equipment':'vehicle';
  const refusal=pickRefusal(employee?.record_data,{site:card.site,date:card.date,kind});
  if(refusal)return {refused:refusal};
@@ -159,10 +161,13 @@ export async function applyCaliberCorrection(client,pick,{by,byName='',at=new Da
   const twin=(await findOtherVlbCards(client,next,card.id)).find(row=>!row.additional&&shareCardOperator(next,row.data));
   if(twin)return {refused:name+' already has card '+twin.bookNo+' for this vehicle in this shift. Check both cards.'};
  }
+ // One person, one site per date and shift (server/rules/driver-one-site-per-shift.mjs): the person now chosen may
+ // already be on a card of another site in this shift. Checked here because this changes who is on a saved card.
+ {const elsewhere=await otherSiteSameShift(client,cardForSiteRule(card,next),card.id);if(elsewhere)return {refused:otherSiteSameShiftMessage(elsewhere,cardForSiteRule(card,next))};}
  // The mark of an earlier correction of this card is kept inside the new one, so Undo can put it back.
  const patch={employeeId:next.employeeId,employeeName:next.employeeName,caliberId:next.caliberId,
   caliberCorrection:{correctionId:String(pick.id),fromEmployeeId:text(data.employeeId),fromCaliberId:text(data.caliberId),fromName:text(data.employeeName),reason:pick.reason||'',pickedBy:pick.picked_by,at,by,...(data.caliberCorrection?{earlier:data.caliberCorrection}:{})}};
- const saved=(await client.query(UPDATE_CARD_SQL,[card.id,JSON.stringify(patch)])).rows[0];
+ const saved=(await activeBookReader(client).query(UPDATE_CARD_SQL,[card.id,JSON.stringify(patch)])).rows[0];
  await followBatchCopy(client,card,saved);
  const clearanceMasters=masters||(await client.query('SELECT id,master_name,record_data FROM master_records WHERE master_name=ANY($1::text[])',[SCAN_MASTER_NAMES])).rows;
  const clearance={context:formAClearanceContext(clearanceMasters,{...next,kind:card.book_type,site:card.site,date:card.date}),recordedAt:at,source:'correction'};
@@ -170,6 +175,8 @@ export async function applyCaliberCorrection(client,pick,{by,byName='',at=new Da
  await client.query("UPDATE mis_caliber_corrections SET status='applied',applied_by=$2,applied_name=$3,applied_at=$4,new_caliber_id=$5,new_name=$6,note='' WHERE id=$1",[pick.id,by,byName,at,identity.employeeId,name]);
  return {applied:true,bookNo:card.book_no,from:text(data.caliberId),to:identity.employeeId};
 }
+// The card as the one-site-per-shift rule reads it: its own fields, with the site and date of the saved row behind them.
+const cardForSiteRule=(card,data)=>({...data,location:text(data.location)||card.site,bookDate:text(data.bookDate)||card.date});
 // The batch keeps its own copy of each card; it follows the card. (LMV cards have no batch copy.)
 async function followBatchCopy(client,card,saved){
  const copy=card.book_type==='vehicle'?'mis_vlb_batch_entries':card.book_type==='equipment'?'mis_elb_batch_entries':null;
@@ -182,16 +189,18 @@ async function followBatchCopy(client,card,saved){
 export async function undoCaliberCorrection(client,correction,{by,byName='',at=new Date().toISOString()}){
  const live=(await client.query("SELECT id FROM mis_caliber_corrections WHERE id=$1 AND status='applied' FOR UPDATE",[correction.id])).rows[0];
  if(!live)return {refused:'This correction was already taken back.'};
- const card=(await client.query(CARD_SQL+' FOR UPDATE',[correction.logbook_id,OPERATIONAL_START])).rows[0];
+ const card=(await activeBookReader(client).query(CARD_SQL+' FOR UPDATE',[correction.logbook_id,OPERATIONAL_START])).rows[0];
  if(!card)return {refused:'The card was deleted.'};
  const data=card.data||{},mark=data.caliberCorrection||{};
  if(String(mark.correctionId??'')!==String(correction.id)||String(data.employeeId??'')!==String(correction.new_employee_id??''))return {refused:'The card was changed after this correction, so it cannot be taken back from here.'};
  const patch={employeeId:text(mark.fromEmployeeId),employeeName:text(mark.fromName),caliberId:text(mark.fromCaliberId),...(mark.earlier?{caliberCorrection:mark.earlier}:{})};
- const saved=(await client.query(UNDO_CARD_SQL,[card.id,JSON.stringify(patch)])).rows[0];
+ // The person who goes back on the card may meanwhile be on a card of another site in this shift (the same rule).
+ {const back=cardForSiteRule(card,{...data,...patch}),elsewhere=await otherSiteSameShift(client,back,card.id);if(elsewhere)return {refused:otherSiteSameShiftMessage(elsewhere,back)};}
+ const saved=(await activeBookReader(client).query(UNDO_CARD_SQL,[card.id,JSON.stringify(patch)])).rows[0];
  await followBatchCopy(client,card,saved);
  await client.query("UPDATE mis_caliber_corrections SET status='cancelled',note=$2 WHERE id=$1",[correction.id,('Taken back by '+(byName||by)+' on '+at).slice(0,400)]);
  // A "This card is right" that came with the correction (its FORM A box) was about the driver now taken off.
- await client.query(WITHDRAW_SQL,[card.id,by]);
+ await activeBookReader(client).query(WITHDRAW_SQL,[card.id,by]);
  return {undone:true,bookNo:card.book_no,from:text(data.caliberId),fromName:text(data.employeeName),to:patch.caliberId,toName:patch.employeeName};
 }
 
@@ -214,7 +223,7 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
  // Every card of the dates judged once: the listed ones (with an error), the counts per site, and who a card counts
  // ('number|date': the driver stands, or the card was confirmed right). Shared by the re-check and the punch re-check.
  const judgeDays=async(scope,from,to)=>{
-  const [masters,cards,picks,kept,done]=await Promise.all([readMasters(pool).then(result=>result.rows),pool.query(RECHECK_CARDS_SQL,[from,to]).then(result=>result.rows),pool.query(PENDING_SQL).then(result=>result.rows),pool.query(CONFIRMED_OF_DATES_SQL,[from,to]).then(result=>result.rows),pool.query(CORRECTED_OF_DATES_SQL,[from,to]).then(result=>result.rows)]);
+  const [masters,cards,picks,kept,done]=await Promise.all([readMasters(pool).then(result=>result.rows),activeBookReader(pool).query(RECHECK_CARDS_SQL,[from,to]).then(result=>result.rows),activeBookReader(pool).query(PENDING_SQL).then(result=>result.rows),activeBookReader(pool).query(CONFIRMED_OF_DATES_SQL,[from,to]).then(result=>result.rows),activeBookReader(pool).query(CORRECTED_OF_DATES_SQL,[from,to]).then(result=>result.rows)]);
   const waiting=new Map(picks.map(row=>[String(row.logbook_id),row])),right=new Map(kept.map(row=>[String(row.logbook_id),row])),changed=new Set(done.map(row=>String(row.logbook_id))),corrections=new Map(done.map(row=>[String(row.logbook_id),row])),adoptedCorrections=[],adoptedConfirmations=[],sites=new Map(),listed=[],standing=new Map(),all=[];
   const masterLines=new Map(masters.filter(row=>EMPLOYEE_LISTS.includes(row.master_name)).map(row=>[String(row.id),row]));
   // Who a card counts, with the card: number|date -> the cards (Caliber Punch Re-check shows them on the person's line).
@@ -293,7 +302,7 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
   const [machineList,importedList]=await Promise.all([
    Promise.resolve().then(()=>readHrPunchesWithDayBefore(hrPunches,{from,to})).then(answer=>{machine.connected=true;return machineDays(answer,{siteName:name=>hrSiteName(name)||name}).days;},
     error=>{machine.error=error?.status===503?'Pulse-II is not connected to HR Pulse, so the machine punches could not be read.':'HR Pulse did not give the machine punches ('+(error?.message||'no answer')+').';return [];}),
-   pool.query(IMPORTED_PUNCHES_SQL,[from,to]).then(result=>importedDays(result.rows.map(row=>({caliberCode:row.caliber_code,date:row.date,inTime:row.in_time,outTime:row.out_time,site:row.site})))).catch(error=>{if(error.code==='42P01'||/does not exist/.test(error.message))return [];throw error;}),
+   activeBookReader(pool).query(IMPORTED_PUNCHES_SQL,[from,to]).then(result=>importedDays(result.rows.map(row=>({caliberCode:row.caliber_code,date:row.date,inTime:row.in_time,outTime:row.out_time,site:row.site})))).catch(error=>{if(error.code==='42P01'||/does not exist/.test(error.message))return [];throw error;}),
   ]);
   return {machine,machineList,importedList,days:mergeBiometricDays(machineList,importedList).filter(day=>day.date>=from&&day.date<=to)};
  };
@@ -334,15 +343,15 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
   const data=card.data||{},kind=card.book_type==='equipment'?'equipment':'vehicle';
   const masters=(await readMasters(pool)).rows;
   const verdict=recheckSavedCard(masters,{kind:card.book_type,site:card.site,date:card.date,employeeId:data.employeeId,caliberId:data.caliberId,aFormNo:data.aFormNo});
-  if(!verdict){await pool.query(CANCEL_PICK_SQL,[card.id]);return {confirmed:false,stands:true};}
+  if(!verdict){await activeBookReader(pool).query(CANCEL_PICK_SQL,[card.id]);return {confirmed:false,stands:true};}
   if(!canConfirmSaved(verdict))return {confirmed:false,refused:'This card cannot be confirmed as right. '+verdict.line};
-  const employee=/^\d{1,18}$/.test(text(data.employeeId))?(await pool.query(EMPLOYEE_SQL,[text(data.employeeId),EMPLOYEE_LISTS])).rows[0]:null;
+  const employee=/^\d{1,18}$/.test(text(data.employeeId))?(await activeBookReader(pool).query(EMPLOYEE_SQL,[text(data.employeeId),EMPLOYEE_LISTS])).rows[0]:null;
   const refusal=pickRefusal(employee?.record_data,{site:card.site,date:card.date,kind});
   if(refusal)return {confirmed:false,refused:refusal};
   const identity=employeeIdentity(employee.record_data),name=text(employee.record_data.name||employee.record_data.employee);
   await transaction(async client=>{
-   await client.query(CANCEL_PICK_SQL,[card.id]);
-   await client.query(WITHDRAW_SQL,[card.id,login(req)]);
+   await activeBookReader(client).query(CANCEL_PICK_SQL,[card.id]);
+   await activeBookReader(client).query(WITHDRAW_SQL,[card.id,login(req)]);
    await client.query('INSERT INTO mis_caliber_confirmed_cards(logbook_id,book_no,book_type,book_date,site,reason,employee_id,caliber_id,name,a_form,named_id,named_name,confirmed_by,confirmed_name,form_a_clearance) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)',
     [card.id,card.book_no,card.book_type,card.date,card.site,verdict.reason,text(data.employeeId),identity.employeeId,name,text(data.aFormNo),text(verdict.aForm?.id),text(verdict.aForm?.name),login(req),nameOf(req),JSON.stringify({context:formAClearanceContext(masters,{...data,kind:card.book_type,site:card.site,date:card.date}),recordedAt:new Date().toISOString(),source:'confirmation'})]);
   });
@@ -356,7 +365,7 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
  // Read only: the card is put right on its own page (or the category in Pulse); the line leaves once it fits.
  app.get('/api/caliber-recheck/machines',...protect,wrap(async(req,res)=>{
   const scope=await getSiteScope(req.session),{from,to}=period(req.query),started=Date.now();
-  const [masters,cards]=await Promise.all([readMasters(pool).then(result=>result.rows),pool.query(MACHINE_CARDS_SQL,[from,to]).then(result=>result.rows)]);
+  const [masters,cards]=await Promise.all([readMasters(pool).then(result=>result.rows),activeBookReader(pool).query(MACHINE_CARDS_SQL,[from,to]).then(result=>result.rows)]);
   const assets=new Map(masters.filter(row=>row.master_name==='Equipment master').map(row=>[String(row.id),row.record_data||{}]));
   const sites=new Map(),listed=[];let judged=0;
   for(const row of cards){
@@ -386,10 +395,10 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
  app.post('/api/caliber-recheck/pick',...protect,wrap(async(req,res)=>{
   const scope=await getSiteScope(req.session),logbookId=text(req.body?.logbookId),employeeId=text(req.body?.employeeId);
   if(!/^\d{1,18}$/.test(logbookId)||!/^\d{1,18}$/.test(employeeId))fail('Choose a card and a driver.');
-  const card=(await pool.query(CARD_SQL,[logbookId,OPERATIONAL_START])).rows[0];
+  const card=(await activeBookReader(pool).query(CARD_SQL,[logbookId,OPERATIONAL_START])).rows[0];
   if(!card)fail('This card is no longer saved.',404);
   requireLogBookSite(scope,card.site);
-  const employee=(await pool.query(EMPLOYEE_SQL,[employeeId,EMPLOYEE_LISTS])).rows[0],kind=card.book_type==='equipment'?'equipment':'vehicle';
+  const employee=(await activeBookReader(pool).query(EMPLOYEE_SQL,[employeeId,EMPLOYEE_LISTS])).rows[0],kind=card.book_type==='equipment'?'equipment':'vehicle';
   const refusal=pickRefusal(employee?.record_data,{site:card.site,date:card.date,kind});
   if(refusal)fail(refusal,409);
   const data=card.data||{},identity=employeeIdentity(employee.record_data),name=text(employee.record_data.name||employee.record_data.employee);
@@ -398,7 +407,7 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
   // (After a helper's "Yes" or an approved site move the card passes the re-check by itself.)
   // A card whose Caliber ID names someone else than its employee line is not "the same person": Submit writes both.
   if(String(data.employeeId??'')===String(employee.id)&&(!text(data.caliberId)||matchesEmployeeReference(employee.record_data,data.caliberId))){
-   await pool.query(CANCEL_PICK_SQL,[card.id]);
+   await activeBookReader(pool).query(CANCEL_PICK_SQL,[card.id]);
    const outcome=await confirmSaved(req,card);
    return res.json({same:true,pick:null,confirmed:outcome.confirmed});
   }
@@ -416,9 +425,9 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
   // meanwhile, the driver already holds another card of this vehicle and shift) leaves nothing behind and goes back
   // to the card's line, where the person with the paper card reads it.
   const done=await transaction(async client=>{
-   await client.query(CANCEL_PICK_SQL,[card.id]);
+   await activeBookReader(client).query(CANCEL_PICK_SQL,[card.id]);
    // Another driver is chosen: an earlier "This card is right" no longer stands.
-   await client.query(WITHDRAW_SQL,[card.id,by]);
+   await activeBookReader(client).query(WITHDRAW_SQL,[card.id,by]);
    const pick=(await client.query('INSERT INTO mis_caliber_corrections(logbook_id,book_no,book_type,book_date,site,reason,old_employee_id,old_caliber_id,old_name,new_employee_id,new_caliber_id,new_name,picked_by,picked_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *',
     [card.id,card.book_no,card.book_type,card.date,card.site,verdict?.reason||(anyCard?'changed-on-trip-cards':''),text(data.employeeId),text(data.caliberId),text(data.employeeName),String(employee.id),identity.employeeId,name,by,byName])).rows[0];
    const result=await applyCaliberCorrection(client,pick,{by,byName,at,masters});
@@ -442,7 +451,7 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
  app.post('/api/caliber-recheck/shift',...protect,wrap(async(req,res)=>{
   const scope=await getSiteScope(req.session),logbookId=text(req.body?.logbookId),code=text(req.body?.shift);
   if(!/^\d{1,18}$/.test(logbookId)||!SHIFT_CHOICES[code])fail('Choose a card and its shift (Shift I, II, III, Day or Night).');
-  const card=(await pool.query(CARD_SQL,[logbookId,OPERATIONAL_START])).rows[0];
+  const card=(await activeBookReader(pool).query(CARD_SQL,[logbookId,OPERATIONAL_START])).rows[0];
   if(!card)fail('This card is no longer saved.',404);
   requireLogBookSite(scope,card.site);
   const masters=(await readMasters(pool)).rows,data=card.data||{};
@@ -464,9 +473,11 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
   {const strict=card.book_type==='lmv'&&!['D','N'].includes(code)?'LMV works in Day and Night shifts only from 1 December 2026. Choose Day or Night.':strictShiftIssue({kind:card.book_type,bookDate:card.date,data:{...patch,shiftHours:8}});
    if(strict&&newRulesApplyOn(card.date))fail(strict.replace('Select the batch shift (Shift A, B or C)','Choose Shift I, II or III'),409);}
   const saved=await transaction(async client=>{
-   const live=(await client.query(CARD_SQL+' FOR UPDATE',[card.id,OPERATIONAL_START])).rows[0];
+   const live=(await activeBookReader(client).query(CARD_SQL+' FOR UPDATE',[card.id,OPERATIONAL_START])).rows[0];
    if(!live||Number(live.revision)!==Number(card.revision))fail('The card was changed meanwhile. Check the list again.',409);
-   const row=(await client.query(UPDATE_CARD_SQL,[card.id,JSON.stringify(patch)])).rows[0];
+   // The card had no shift and now gets one: its person may already be on a card of another site in that shift.
+   await assertOneSitePerShift(client,cardForSiteRule(card,{...(live.data||{}),...patch}),card.id);
+   const row=(await activeBookReader(client).query(UPDATE_CARD_SQL,[card.id,JSON.stringify(patch)])).rows[0];
    await followBatchCopy(client,card,row);
    return row;
   });
@@ -496,14 +507,18 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
   const pick=(await pool.query("SELECT id,site,book_no FROM mis_caliber_corrections WHERE logbook_id=$1 AND status='pending'",[req.params.logbookId])).rows[0];
   if(!pick)return res.json({removed:false});
   requireLogBookSite(scope,pick.site);
-  await pool.query("UPDATE mis_caliber_corrections SET status='cancelled' WHERE id=$1 AND status='pending'",[pick.id]);
+  const cancelled=await pool.query("UPDATE mis_caliber_corrections SET status='cancelled' WHERE id=$1 AND status='pending' RETURNING id",[pick.id]);
+  // The line stays, marked cancelled, with who had been chosen and by whom; the Audit Trail says who took the choice
+  // back and on which card (6 Dec 2026: this take-back works on live from the day the deletion guard named its
+  // address, and until then it wrote no audit line).
+  if(cancelled.rows.length)req.audit={eventType:'Log book',module:'Caliber ID re-check',action:'Take back the chosen driver',targetType:'Log book',targetReference:pick.book_no,details:{site:pick.site,correction:String(pick.id)}};
   res.json({removed:true});
  }));
 
  app.post('/api/caliber-recheck/confirm',...protect,wrap(async(req,res)=>{
   const scope=await getSiteScope(req.session),logbookId=text(req.body?.logbookId);
   if(!/^\d{1,18}$/.test(logbookId))fail('Choose a card.');
-  const card=(await pool.query(CARD_SQL,[logbookId,OPERATIONAL_START])).rows[0];
+  const card=(await activeBookReader(pool).query(CARD_SQL,[logbookId,OPERATIONAL_START])).rows[0];
   if(!card)fail('This card is no longer saved.',404);
   requireLogBookSite(scope,card.site);
   const outcome=await confirmSaved(req,card);
@@ -519,7 +534,7 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
   if(!row)return res.json({removed:false});
   requireLogBookSite(scope,row.site);
   await transaction(async client=>{
-   await client.query(WITHDRAW_SQL,[req.params.logbookId,login(req)]);
+   await activeBookReader(client).query(WITHDRAW_SQL,[req.params.logbookId,login(req)]);
    // An explicit withdrawal also ends clearance derived from the correction.
    // Keep the snapshot and record who withdrew it, rather than deleting it.
    await client.query("UPDATE mis_caliber_corrections SET form_a_clearance=COALESCE(form_a_clearance,'{}'::jsonb)||$2::jsonb WHERE logbook_id=$1 AND status='applied'",[req.params.logbookId,JSON.stringify({withdrawnAt:new Date().toISOString(),withdrawnBy:login(req)})]);
@@ -531,7 +546,7 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
  // The cards confirmed as right, for HR: which card, which driver stays on it, whom the FORM A box named, who confirmed.
  app.get('/api/caliber-recheck/confirmed',...protect,wrap(async(req,res)=>{
   const scope=await getSiteScope(req.session);
-  const {rows}=await pool.query(CONFIRMED_SQL);
+  const {rows}=await activeBookReader(pool).query(CONFIRMED_SQL);
   res.json({confirmed:rows.filter(row=>siteAllowed(scope,row.site)).map(row=>({id:String(row.id),logbookId:String(row.logbook_id),bookNo:row.book_no,book:kindLabel(row.book_type),date:row.book_date,site:displaySiteName(row.site)||row.site,
    driver:row.caliber_id,driverName:row.name,formA:row.a_form,namedId:row.named_id,namedName:row.named_name,by:row.confirmed_name||row.confirmed_by,at:row.confirmed_at}))});
  }));
@@ -559,7 +574,7 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
 
  app.get('/api/caliber-recheck/record',...protect,wrap(async(req,res)=>{
   const scope=await getSiteScope(req.session);
-  const {rows}=await pool.query(RECORD_SQL);
+  const {rows}=await activeBookReader(pool).query(RECORD_SQL);
   res.json({corrections:rows.filter(row=>siteAllowed(scope,row.site)).map(row=>({id:String(row.id),logbookId:String(row.logbook_id),bookNo:row.book_no,book:kindLabel(row.book_type),date:row.book_date,site:displaySiteName(row.site)||row.site,reason:RECHECK_REASONS[row.reason]||(row.reason==='changed-on-trip-cards'?'Changed on Trip cards (driver stood)':''),
    from:row.old_caliber_id,fromName:row.old_name,to:row.new_caliber_id,toName:row.new_name,pickedBy:row.picked_name||row.picked_by,pickedAt:row.picked_at,appliedBy:row.applied_name||row.applied_by,appliedAt:row.applied_at}))});
  }));

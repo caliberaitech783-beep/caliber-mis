@@ -15,6 +15,7 @@ import {displaySiteName} from '../shared/region-scope.mjs';
 const read=file=>readFileSync(new URL('../src/'+file,import.meta.url),'utf8');
 async function compile(file,scope,names){
  const source=read(file).replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function').replaceAll('export const','const');
+ scope={PreviousReadings:()=>null,usePreviousReadings:()=>({loading:false,error:'',cards:[],previous:{},key:''}),useOpeningFromPrevious:()=>{},useGapReasons:()=>({reasons:[],other:'Other',limit:{hours:10,km:50}}),...scope};
  const {code}=await transformWithOxc(source,file,{jsx:{runtime:'classic'}});
  return new Function(...Object.keys(scope),code+';return {'+names.join(',')+'}')(...Object.values(scope));
 }
@@ -130,7 +131,7 @@ test('batch audit history sorts by time and previous ELBs by working HMR; the ma
  click(tree,'time');tree=renderAudit();assert.deepEqual(auditOrder(tree),['e1','e2','e3'],'oldest first');
  click(tree,'details');tree=renderAudit();assert.deepEqual(auditOrder(tree),['e3','e1','e2'],'Late card, New card, then the one with no details');
  const p=hooks();
- const {PreviousElbEntries}=await compile('previous-elb-entries.jsx',{React,useState:p.useState,useEffect(){},TableSmartPrint,ActionsTable,SortableHeader,sortRows,nextSort,LogBookDeletion:()=>null,vlbRecordShift:()=>'',bookShiftCode:()=>''},['PreviousElbEntries']);
+ const {PreviousElbEntries}=await compile('previous-elb-entries.jsx',{React,useState:p.useState,useEffect(){},TableSmartPrint,ActionsTable,SortableHeader,sortRows,nextSort,LogBookDeletion:()=>null,cardOperatorsLabel:data=>data?.employeeName||'',vlbRecordShift:()=>'',bookShiftCode:()=>''},['PreviousElbEntries']);
  const renderPrevious=()=>{p.reset();return PreviousElbEntries({session:{token:'t'},batch:{site:'Jayant OC',report_date:'2026-11-29',shift:'S1'},assetId:'19',canDelete:true})};
  renderPrevious();p.slots[0]={loading:false,error:'',records:[{id:'a',book_no:'ELB/1',data:{totalWorkingHmr:'7.5'}},{id:'b',book_no:'ELB/2',data:{}},{id:'c',book_no:'ELB/3',data:{totalWorkingHmr:'11.25',scanCardId:'s1'}}]};
  const previousOrder=tree=>nodes(tree,node=>node.type==='tr'&&node.key!==null).map(node=>node.key);

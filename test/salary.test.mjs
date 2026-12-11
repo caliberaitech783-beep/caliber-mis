@@ -9,12 +9,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {schemeReadiness,salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,hrMess,designationKey,salaryHeads,arrearsFor,monthsBetween,readMasterSheet,readBankSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
+import {schemeReadiness,salaryLine,salaryTotals,hpcRate,financialYear,newRegimeTax,professionalTax,checkMasterLine,quickMasterLine,pickChanges,sitePtState,checkRule,builtMaster,hrMess,designationKey,salaryHeads,arrearsFor,arrearMonth,monthsBetween,readMasterSheet,readBankSheet,masterProblem,bankProblem,checkAdjustment,pfLine,pfSummary,ecrText,tdsLine,calcNumber,monthDaysOf} from '../shared/salary-calc.mjs';
 import {createSalary,registerSalary} from '../server/routes/salary.mjs';
+import express from 'express';
+import {enforceContentDeletionPolicy} from '../server/rules/content-deletion-policy.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
-import {setOtPaid} from '../shared/ot-switch.mjs';
-// These tests check the OT rules, so OT is on here; test/ot-off.test.mjs checks the roster and salary with OT off.
-setOtPaid(true);
+// Shift OT is always paid (shared/ot-switch.mjs, test/ot-pay-hard-rule.test.mjs).
 
 test('sitewise other income bulk import validates first and permanent deletion preserves advances',async t=>{
  const {db,salary,office}=await fixture();
@@ -55,8 +55,12 @@ test('every figure of the owner\'s salary sheet prototype is reproduced: 16 empl
    assert.ok(Math.abs(line.earning-r.earn)<=Math.ceil(r.paid/2),`${label} ${r.id}: only the per-day rounding differs from the prototype`);
    assert.deepEqual([line.net,line.toPay],[line.gross-line.deductions,line.net+line.exGratia]);
    fixedLines++;
-  }else assert.deepEqual([line.perDay,line.earning,line.basic,line.gross,line.epf,line.pt,line.mess,line.tds,line.deductions,line.net,line.exGratia,line.toPay],
-   [r.perDay,r.earn,r.basic,r.gross,r.epf,r.pt_,r.mess,r.tds,r.ded,r.net,r.exg,r.total],`${label} ${r.id}`);
+  }else{
+   // Owner, 4 Dec 2026: the mess is kept to the paisa (the prototype rounded ₹102.50 × 25 = ₹2,562.50 to ₹2,563).
+   const mess=r.mu==='day'?Math.round(r.ma*r.paidUsed*100)/100:r.mess,diff=mess-r.mess;
+   assert.deepEqual([line.perDay,line.earning,line.basic,line.gross,line.epf,line.pt,line.mess,line.tds,line.deductions,line.net,line.exGratia,line.toPay],
+   [r.perDay,r.earn,r.basic,r.gross,r.epf,r.pt_,mess,r.tds,r.ded+diff,r.net-diff,r.exg,r.total-diff],`${label} ${r.id}`);
+  }
   lines++;
  }
  assert.deepEqual([lines,fixedLines>0],[48,true]);
@@ -75,10 +79,39 @@ test('HPC: wage rate × payable days; Basic on up to 26 days, the rest is Other 
  assert.deepEqual([none.gross,none.deductions,none.net],[0,0,0],'nobody goes negative on a month with no payable day');
 });
 
-test('a salary above the HPC daily rate: Basic stays on the HPC rate, the difference is Other allowance',()=>{
+test('Site Staff (SITE, HR Pulse SITE_STAFF): its own scheme, fixed salary with no public holiday paid, worked or not',()=>{
+ const master={scheme:'FIX',skill:'',fixedSalary:31000,ptState:'None',messUnit:'none',messAmount:0,pfApplicable:true};
+ // 26 payable days: 23 P + 1 PH-W + 2 PH-P (holiday paid for being present around it).
+ const roster={payableDays:26,phPaid:2,phWorkedDays:1,otDays:0};
+ const non=salaryLine({month:'2026-12',master,roster,otPaid:false});
+ const site=salaryLine({month:'2026-12',master:{...master,scheme:'SITE'},roster,otPaid:false});
+ assert.deepEqual([non.payableDays,non.earning,non.exGratia,non.phDays,non.phWorkedDays,non.phPaidDays,non.totalDays],[24,24000,3000,3,1,2,27],'Non-HPC: the 2 PH-P out of the salary, ex-gratia = 1 PH worked + 2 PH-P: 24 + 3 = 27');
+ assert.deepEqual([site.scheme,site.payableDays,site.earning,site.exGratia,site.phDays,site.phWorkedDays,site.phNotPaid,site.totalDays],['SITE',24,24000,0,0,0,2,24],'Site Staff: PH-P out of payable days, no ex-gratia');
+ assert.equal(non.phNotPaid,undefined);
+ const read=checkMasterLine({employeeId:'CMPL1',scheme:'SITE_STAFF',fixedSalary:'31000',ptState:'None',messUnit:'none'});
+ assert.equal(read.error,undefined);assert.equal(JSON.stringify(read).includes('"scheme":"SITE"'),true,'SITE_STAFF in the master sheet is Site Staff');
+ assert.equal(salaryTotals([non,site]).siteStaff,1);
+});
+
+test('HPC: the PH days are in the working days and a PH worked is a day apart (owner, 4 Dec 2026)',()=>{
+ const hpc=salaryLine({month:'2026-12',master:{scheme:'HPC',skill:'C',fixedSalary:0,ptState:'None',messUnit:'none',messAmount:0,pfApplicable:true},roster:{payableDays:26,phPaid:0,phWorkedDays:1,otDays:0},otPaid:false});
+ assert.deepEqual([hpc.payableDays,hpc.phDays,hpc.phWorkedDays,hpc.totalDays,hpc.exGratia],[26,1,1,27,hpc.rate],'26 working days with the PH, 1 PH worked as ex-gratia: 27');
+});
+
+test('HR Pulse SITE_STAFF (FIX with phPaid false) builds a Site Staff line; plain FIX stays Non-HPC',()=>{
+ assert.deepEqual([builtMaster({hr:{scheme:'FIX',fixedSalary:30000,phPaid:false,salaryScheme:'SITE_STAFF'}}).scheme,builtMaster({hr:{scheme:'FIX',fixedSalary:30000}}).scheme],['SITE','FIX']);
+ assert.equal(builtMaster({hr:{scheme:'FIX',fixedSalary:30000,phPaid:false},rule:{scheme:'FIX',fixedSalary:20000}}).fixedSalary,30000);
+ const manual={origin:'manual',scheme:'FIX',skill:'',fixedSalary:25000};
+ assert.equal(builtMaster({hr:{scheme:'FIX',phPaid:false},existing:manual}).scheme,'SITE','a line HR entered moves to Site Staff when HR Pulse says SITE_STAFF');
+ assert.equal(builtMaster({hr:{scheme:'FIX'},existing:{...manual,scheme:'SITE'}}).scheme,'FIX','and back to Non-HPC');
+ assert.equal(builtMaster({hr:{scheme:'FIX',phPaid:false},existing:{...manual,scheme:'HPC',skill:'C'}}).scheme,'HPC','an HPC line HR entered is left alone');
+});
+
+test('a salary above the HPC daily rate: the LPC rule too, whole days of earned ÷ rate, at most 26',()=>{
+ // Owner's note, 7 Dec 2026: earned ÷ wage rate, whatever the salary a day (before it, the payable days were the Basic days).
  const above=salaryLine({month:'2026-11',master:fixed('C',50000),roster:{payableDays:20}});
- assert.deepEqual([above.perDay,above.earning,above.unitDays,above.basicDays,above.basic,above.otherAllowance],[1666.67,33333,null,20,28180,5153],'the same formula as HPC: Basic for the 20 payable days; 50,000 × 20 ÷ 30 rounded once');
- assert.equal(above.otherAllowance,33333-1409*20);
+ assert.deepEqual([above.perDay,above.earning,above.unitDays,above.basicDays,above.basic,above.otherAllowance],[1666.67,33333,23.66,23,32407,926],'33,333 ÷ 1,409 = 23.66 → 23 days');
+ assert.equal(above.otherAllowance,33333-1409*23);
  const full=salaryLine({month:'2026-11',master:fixed('C',50000),roster:{payableDays:30}});
  assert.deepEqual([full.basicDays,full.basic,full.otherAllowance],[26,36634,50000-36634],'a full month earns exactly the fixed salary');
  // Below the HPC daily rate the prototype's unit days stay: whole days of earning ÷ HPC rate, up to 26.
@@ -93,6 +126,22 @@ test('deductions: EPF, PT by state, mess, TDS year to date, and what was entered
  assert.deepEqual([professionalTax('Maharashtra',7000,'2026-11'),professionalTax('Maharashtra',9000,'2026-11'),professionalTax('Maharashtra',30000,'2026-11'),professionalTax('Maharashtra',30000,'2027-02'),professionalTax('None',90000,'2026-11')],[0,175,200,300,0]);
  const mess=salaryLine({month:'2026-11',master:hpc('C',{messUnit:'day',messAmount:150}),roster:{payableDays:28}});
  assert.equal(mess.mess,4200);
+ // Owner, 4 Dec 2026: "my mess amount is 102.50 ... dont make it roundup to 103": the mess is kept to the paisa.
+ const paisa=salaryLine({month:'2026-11',master:hpc('C',{messUnit:'day',messAmount:102.5}),roster:{payableDays:1}}),paisa27=salaryLine({month:'2026-11',master:hpc('C',{messUnit:'day',messAmount:102.5}),roster:{payableDays:27}});
+ assert.deepEqual([paisa.mess,paisa27.mess,paisa27.net],[102.5,2767.5,Math.round((paisa27.gross-paisa27.deductions)*100)/100]);
+ // Owner, 4 Dec 2026, with his 7 / 8 (PH) / 9 Nov table: "if any user works on PH day, his mess should be deducted".
+ // [roster of the three days, total days (his SAL), mess days]: a PH worked takes mess once, a PH not worked none.
+ const daily=hpc('C',{messUnit:'day',messAmount:205});
+ for(const [label,roster,sal,food] of [
+  ['Y PH Y',{payableDays:3,phPaid:1},3,2],['Y PH N',{payableDays:2,phPaid:1},2,1],['N PH Y',{payableDays:2,phPaid:1},2,1],
+  ['N Y Y',{payableDays:2,phWorkedDays:1},3,2],['N Y N',{payableDays:1,phWorkedDays:1},2,1],['Y Y Y',{payableDays:3,phWorkedDays:1},4,3],
+  ['N PH N',{payableDays:0},0,0]]){
+  const line=salaryLine({month:'2026-11',master:daily,roster,otPaid:false});
+  assert.deepEqual([line.totalDays,line.mess],[sal,205*food],label);
+ }
+ const site=salaryLine({month:'2026-11',master:{...daily,scheme:'SITE'},roster:{payableDays:3,phPaid:1}});
+ assert.deepEqual([site.payableDays,site.mess,site.messDays],[2,410,undefined],'Site Staff: the PH is already out of the payable days');
+ assert.equal(salaryLine({month:'2026-11',master:hpc('C',{messUnit:'month',messAmount:500}),roster:{payableDays:1,phPaid:1}}).mess,0,'only a PH not worked: no food, no month mess');
  const entered=salaryLine({month:'2026-11',master:hpc('C'),roster:{payableDays:28},adjust:{otherIncome:1000,otherDeduction:500,salaryAdvance:2000,loanAdvance:5000}});
  assert.deepEqual([entered.gross,entered.deductions,entered.net],[40452,3000+200+500+2000+5000,40452-10700]);
  // TDS: nil up to ₹12 lakh of income; above it the year's tax is spread over the months left.
@@ -186,9 +235,18 @@ test('salary master by dropdown: scheme, category and PT state picked on the lin
  // Only real changes are saved.
  assert.deepEqual([pickChanges(saved,{skill:'A'}),pickChanges(saved,{skill:'D'}),pickChanges(fresh,{}),pickChanges(fresh,{scheme:'HPC'})],[false,true,false,true]);
  assert.deepEqual([sitePtState('MH'),sitePtState('MP'),sitePtState('UP'),sitePtState(undefined)],['Maharashtra','Madhya Pradesh','None','None']);
+ // Owner, 6 Dec 2026: "MP default for NCL" (Jayant and Dudhichua are in Singrauli, MP; the region list marks NCL UP).
+ assert.deepEqual([sitePtState('UP','NCL'),sitePtState('MH','WCL'),sitePtState('UP','XYZ')],['Madhya Pradesh','Maharashtra','None']);
+ // A line the salary master built itself takes the site's PT state in place of the None it was given before; HR's own
+ // line, a state HR Pulse sends and a state already saved stay.
+ const builtNone={origin:'hr',scheme:'FIX',fixedSalary:30000,ptState:'None',messUnit:'none',messAmount:0};
+ assert.equal(builtMaster({hr:{scheme:'FIX',fixedSalary:30000},existing:builtNone,ptState:'Madhya Pradesh'}).ptState,'Madhya Pradesh');
+ assert.equal(builtMaster({hr:{scheme:'FIX',fixedSalary:30000},existing:{...builtNone,ptState:'Maharashtra'},ptState:'Madhya Pradesh'}).ptState,'Maharashtra');
+ assert.equal(builtMaster({hr:{scheme:'FIX',fixedSalary:30000,ptState:'Maharashtra'},existing:builtNone,ptState:'Madhya Pradesh'}).ptState,'Maharashtra');
+ assert.equal(builtMaster({hr:{scheme:'FIX',fixedSalary:30000},existing:{...builtNone,origin:'manual'},ptState:'Madhya Pradesh'}).ptState,'None');
  const page=source('src/salary-processing.jsx');
  assert.match(page,/aria-label=\{`Scheme of \$\{r\.name\}`\}/,'every line has a scheme dropdown');
- assert.match(page,/current\(r,'scheme'\)===\'FIX\'\?'—'/,'Non-HPC lines show skill as not applicable');
+ assert.match(page,/fixedScheme\(current\(r,'scheme'\)\)\?'—'/,'Non-HPC and Site Staff lines show skill as not applicable');
  assert.match(page,/form\.scheme===\'HPC\'&&<label>Skill category/,'the edit form asks Skill only for HPC');
  assert.match(page,/send\(lines,'edit'/,'the dropdown lines are saved by the same salary master save');
 });
@@ -328,7 +386,7 @@ test('salary master, other income, the sheet from the roster, and the saved calc
  assert.ok(Math.abs(december.tds-assumed.tds)<50,'and the TDS stays close to the assumed one when November was paid in full');
 });
 
-test('only the owner can delete a current adjustment before approval, with advances preserved',async t=>{
+test('an authorized payroll preparer can delete one current adjustment before approval, with advances preserved',async t=>{
  const {db,salary,state,office,admin}=await fixture();
  t.after(()=>db.close());
  const scope={site:'Majri OC',month:'2026-11',user:office};
@@ -340,8 +398,13 @@ test('only the owner can delete a current adjustment before approval, with advan
  const latest=await salary.adjustmentSave({...entry,otherOnly:true,body});
  const remove={...entry,deleteId:latest.deleteId};
  assert.equal((await salary.adjustments(scope)).entries[0].deleteId,latest.deleteId);
- assert.equal((await salary.adjustments({...scope,user:admin})).entries[0].deleteId,undefined);
- await refused(salary.deleteOtherAdjustment({...remove,user:admin}),403,/Only the user/);
+ assert.equal((await salary.adjustments({...scope,user:admin})).entries[0].deleteId,latest.deleteId,'any authorized payroll preparer gets the exact row delete action');
+ await salary.deleteOtherAdjustment({...remove,user:admin});
+ const afterAdminDelete=(await salary.adjustments(scope)).entries[0];
+ assert.deepEqual([afterAdminDelete.otherIncome,afterAdminDelete.otherDeduction,afterAdminDelete.loanAdvance],[0,0,500],'another authorized payroll preparer deletes only the income and deduction, preserving the advance');
+ assert.equal((await db.query('SELECT replaced_by FROM mis_salary_adjustments WHERE id=$1',[latest.deleteId])).rows[0].replaced_by,admin.login);
+ const restored=await salary.adjustmentSave({...entry,otherOnly:true,body});
+ remove.deleteId=restored.deleteId;
  await refused(salary.deleteOtherAdjustment({...remove,deleteId:first.deleteId}),409,/changed/);
  const amounts=async()=>{
   const {lines}=await salary.calculate({...scope,scheme:'HPC'});
@@ -356,7 +419,7 @@ test('only the owner can delete a current adjustment before approval, with advan
  await db.query("UPDATE mis_salary_runs SET status='saved' WHERE calc_no=$1",[saved.calcNo]);
  await salary.deleteOtherAdjustment(remove);
  assert.deepEqual(await amounts(),[0,0,500]);
- assert.equal((await db.query('SELECT replaced_by FROM mis_salary_adjustments WHERE id=$1',[latest.deleteId])).rows[0].replaced_by,office.login);
+ assert.equal((await db.query('SELECT replaced_by FROM mis_salary_adjustments WHERE id=$1',[restored.deleteId])).rows[0].replaced_by,office.login);
  await refused(salary.deleteOtherAdjustment(remove),409,/already been deleted/);
 });
 
@@ -392,7 +455,7 @@ test('Salary Processing: every login may open the page, the routes check the rol
  assert.deepEqual(await call(classification,{query,logBookScope:{sites:['majri ob']}}),{body:{people:[{number:'42',scheme:'FIX',skill:'B'}]}});
  assert.deepEqual(seen.at(-1),{site:'majri ob',numbers:['42']});
  const server=source('server.mjs'),main=source('src/main.jsx');
- assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans});'));
+ assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans,hrIncrements:salaryHrIncrements,payLists});'));
  assert.ok(server.includes('registerSalary(app,{salary,requireSession});'));
  assert.doesNotMatch(main.match(/\{name:'Masters',pages:[^\n]*/)[0],/'Final Attendance Roster'|'Salary Processing'/,'moved to HR Pulse › Payroll Management (owner, 30 Nov 2026)');
  assert.match(main,/renderedActive==='Salary Processing' \? \(<SalaryProcessing /);
@@ -514,9 +577,10 @@ test('the ERP salary screen: other income a month paid pro rata, the heads in it
  assert.deepEqual([line.pfWage,line.epf],[26613,3000],'other income is not PF wages; earned basic above ₹25,000 takes the fixed ₹3,000');
  const heads=salaryHeads(line),value=name=>heads.find(h=>h.head===name)?.value;
  assert.deepEqual(heads.slice(0,4).map(h=>h.head),['TOTAL DAYS','PRESENT DAYS','OVER TIME','ACTUAL PAID DAYS']);
- assert.deepEqual([value('TOTAL DAYS'),value('PRESENT DAYS'),value('ACTUAL PAID DAYS'),value('BASIC'),value('PAID DAYS'),value('EARNEDBASICACT'),value('CTC'),value('GOVBASIC'),value('CALCULATEPAIDDAYS'),value('LPC DAYS'),value('EARNED BASIC'),value('PERFORMANCE INCENTIVE'),value('EARNED OTHER INCOME'),value('GROSS EARNING')],
+ assert.deepEqual([value('TOTAL DAYS'),value('PRESENT DAYS'),value('ACTUAL PAID DAYS'),value('BASIC'),value('PAID DAYS'),value('EARNEDBASICACT'),value('CTC'),value('GOVBASIC'),value('CALCULATEPAIDDAYS'),value('LPC DAYS'),value('A-BASIC'),value('B-OTHER ALLOWANCE'),value('EARNED OTHER INCOME'),value('GROSS EARNING')],
   [31,25,25,33000,25,26613,26613,0,25,25,26613,0,1065,27678],'the Non-HPC slip does not invent an HPC Skill rate');
- assert.equal(value('PERFORMANCE INCENTIVE'),0);
+ assert.equal(value('B-OTHER ALLOWANCE'),0);
+ assert.equal(value('PERFORMANCE INCENTIVE'),undefined,'owner, 7 Dec 2026: "change Performance incentive name to B-Other Allowance"');
  assert.equal(heads.at(-1).head,'TO PAY');
  // Delete salary for given month: only Office HR, with a reason, only while the sheet is with Office HR.
  const {db,salary,state,office,rhr}=await fixture();
@@ -539,6 +603,43 @@ test('the ERP salary screen: other income a month paid pro rata, the heads in it
  assert.match(page,/\['employee','Employee salary'\]/);
  assert.match(page,/Prepare for all<\/button>/);
  assert.match(page,/Delete salary for given month<\/button>/);
+});
+
+// Until 6 Dec 2026 the lines above passed while the button did not work on the live site: the server's deletion
+// guard (server/rules/content-deletion-policy.mjs) answered 403 before the route ran. This test goes the way the
+// server goes: the guard first, then the real route. Owner, 6 Dec 2026: "Yes, make both work".
+test('Delete salary for given month runs behind the deletion guard of the server',async t=>{
+ const {db,salary,state,office}=await fixture();
+ t.after(()=>db.close());
+ await salary.masterSave({site:'Majri OC',lines:[...MASTER,{employeeId:'CMPL9999',scheme:'HPC',skill:'A',ptState:'Maharashtra'}],source:'import',user:office});
+ state.locked=true;
+ const saved=await salary.save({site:'Majri OC',month:'2026-11',scheme:'HPC',payDate:'2026-12-02',user:office});
+ let session={login:'office.hr',name:'Office HR'};
+ const app=express();
+ app.use(express.json());
+ app.use(enforceContentDeletionPolicy);
+ registerSalary(app,{salary,requireSession:(req,_res,next)=>{req.session=session;next();},isAdministrator:who=>who.login==='mis.admin'});
+ const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
+ t.after(()=>{server.closeAllConnections();server.close();});
+ const call=async(path,body,method='POST')=>{const response=await fetch('http://127.0.0.1:'+server.address().port+path,{method,headers:{'content-type':'application/json'},body:JSON.stringify(body)});return {status:response.status,json:await response.json()};};
+ const ask={site:'Majri OC',month:'2026-11',scheme:'HPC',reason:'Roster to be corrected'};
+ // The route's own checks answer now, not the guard: RHR may not delete, and a short reason is refused.
+ session={login:'rhr.wcl',name:'RHR'};
+ const notTheirs=await call('/api/salary/delete',ask);
+ assert.equal(notTheirs.status,403);assert.equal(notTheirs.json.code,undefined,'the route answers, not the guard: '+JSON.stringify(notTheirs.json));
+ session={login:'office.hr',name:'Office HR'};
+ const short=await call('/api/salary/delete',{...ask,reason:'oops'});
+ assert.equal(short.status,400);assert.match(short.json.error,/at least 10 letters/);
+ const gone=await call('/api/salary/delete',ask);
+ assert.equal(gone.status,200,JSON.stringify(gone.json));
+ assert.deepEqual(gone.json,{site:'Majri OC',month:'2026-11',scheme:'HPC',schemeLabel:'HPC',calcNo:saved.calcNo,deleted:true});
+ assert.match((await db.query('SELECT replaced_by FROM mis_salary_runs WHERE calc_no=$1',[saved.calcNo])).rows[0].replaced_by,/^deleted by office\.hr \(Office HR\): Roster to be corrected$/,'kept, with who and why');
+ assert.equal((await call('/api/salary/delete',ask)).status,404,'nothing is left to delete');
+ // Every other way to the same words stays stopped by the guard.
+ for(const [method,path] of [['DELETE','/api/salary/delete'],['POST','/api/salary/delete/all'],['POST','/api/salary/run/delete']]){
+  const stopped=await call(path,ask,method);
+  assert.equal(stopped.status,403,method+' '+path);assert.equal(stopped.json.code,'DELETION_APPROVAL_REQUIRED',method+' '+path);
+ }
 });
 
 test('arrears: a revised salary pays the difference of the months already saved, with the month\'s salary',async t=>{
@@ -583,7 +684,7 @@ test('salary by scheme (owner, 1 Dec 2026): one calculation per scheme; a month 
  await salary.masterSave({site:'Majri OC',lines:[...MASTER,{employeeId:'CMPL9999',scheme:'HPC',skill:'A',ptState:'Maharashtra'}],source:'import',user:office});
  state.locked=true;state.people=[...state.people.slice(0,3),rosterLine('9999',12)];
  const list=await salary.masterList({site:'Majri OC',user:office});
- assert.deepEqual([list.schemes,list.people.find(p=>p.number==='2602').scheme],[{HPC:2,FIX:2,NONE:0},'FIX'],'the master says each person\'s scheme and counts them');
+ assert.deepEqual([list.schemes,list.people.find(p=>p.number==='2602').scheme],[{HPC:2,FIX:2,SITE:0,NONE:0},'FIX'],'the master says each person\'s scheme and counts them');
  // A calculation saved before the split (both schemes in one) is scheme ALL: it holds the month until it is deleted.
  await salary.calculate({site:'Majri OC',month:'2026-11',user:office});
  await db.query(`INSERT INTO mis_salary_runs(calc_no,site_key,site,month,pay_date,lines,totals,saved_by) VALUES('SC-0900','majri ob','Majri OC','2026-11','2026-12-02','[{"number":"8812"}]'::jsonb,'{"employees":1,"hpc":1,"fixed":0}'::jsonb,'office.hr')`);
@@ -631,4 +732,106 @@ test('readiness by scheme (owner, 1 Dec 2026): a scheme that is all right proces
  const page=source('src/salary-processing.jsx');
  assert.match(page,/\/api\/salary\/readiness\?site=/);
  assert.match(page,/Salary is not processed for these/);
+});
+
+// Re-run salary (owner, 5 Dec 2026): a sheet worked out without writing, and a run written inside a transaction the caller owns.
+test('sheetOf with write false reads the master as it would be built and writes nothing; calculate answers the same',async t=>{
+ let hrAnswer={people:[{number:'8812',bankName:'SBI',accountNo:'38200114567',ifsc:'SBIN0010455',pan:'',uan:'',scheme:'',skill:'',fixedSalary:0,ptState:''}]};
+ const {db,salary,state,office,admin}=await fixture({hrDetails:async()=>hrAnswer});
+ t.after(()=>db.close());
+ await salary.rulesSave({rules:[{designation:'DUMPER OPERATOR',scheme:'HPC',skill:'C'}],user:admin});
+ state.locked=true;
+ const count=async table=>(await db.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n;
+ const given={site:'Majri OC',month:'2026-11',scheme:'HPC',people:state.people,locked:true,rosterLockedAt:'2026-12-01T10:00:00.000Z'};
+ const peek=await salary.sheetOf({...given,write:false});
+ assert.deepEqual([await count('mis_salary_master'),await count('mis_salary_master_log')],[0,0],'nothing written to the salary master');
+ assert.deepEqual(peek.lines.map(l=>l.employeeId),['CMPL8812'],'the planned line of the person with no master line is used');
+ const real=await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'HPC',user:office});
+ assert.equal(await count('mis_salary_master'),1,'calculate still builds the line');
+ assert.deepEqual(peek,real,'the same sheet');
+ assert.deepEqual((await salary.sheetOf({...given,write:true})).lines,real.lines);
+});
+
+test('sheetOf ignoreOtherSchemes: a person on the other scheme\'s live run goes by the master alone',async t=>{
+ const {db,salary,state,office}=await fixture();
+ t.after(()=>db.close());
+ await salary.masterSave({site:'Majri OC',lines:MASTER,source:'import',user:office});
+ state.locked=true;
+ await salary.save({site:'Majri OC',month:'2026-11',scheme:'HPC',payDate:'2026-12-02',user:office});
+ await salary.masterSave({site:'Majri OC',lines:[{...MASTER[0],scheme:'FIX',skill:'C',fixedSalary:30000}],user:office});
+ const given={site:'Majri OC',month:'2026-11',scheme:'FIX',people:state.people,locked:true,rosterLockedAt:'2026-12-01T10:00:00.000Z'};
+ const by=await salary.sheetOf(given),ignoring=await salary.sheetOf({...given,ignoreOtherSchemes:true});
+ assert.deepEqual([by.elsewhere.map(p=>p.employeeId),by.lines.some(l=>l.number==='8812')],[['CMPL8812'],false]);
+ assert.deepEqual([ignoring.elsewhere,ignoring.lines.some(l=>l.number==='8812')],[[],true]);
+ assert.deepEqual([ignoring.saved,ignoring.rosterLockedAt,ignoring.locked],[null,'2026-12-01T10:00:00.000Z',true],'saved still comes from the live runs');
+ assert.equal((await salary.liveRunsFor(db,'majri ob','2026-11')).length,1);
+});
+
+test('writeRun writes inside the given transaction and moveRunLock moves a run\'s roster lock',async t=>{
+ const {db,salary,state,office}=await fixture();
+ t.after(()=>db.close());
+ await salary.masterSave({site:'Majri OC',lines:MASTER,source:'import',user:office});
+ state.locked=true;
+ const sheet=await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'HPC',user:office});
+ const runs=async()=>(await db.query('SELECT id,calc_no,replaced_at,roster_locked_at FROM mis_salary_runs ORDER BY id')).rows;
+ const args={site:'Majri OC',siteKey:'majri ob',month:'2026-11',scheme:'HPC',payDate:'2026-12-02',sheet,by:{login:'office.hr',name:'Office HR'},old:null};
+ await db.exec('BEGIN');
+ const inside=await salary.writeRun(db,args);
+ assert.deepEqual([inside.calcNo,inside.replaced,(await runs()).length],['SC-0001','',1]);
+ await db.exec('ROLLBACK');
+ assert.deepEqual(await runs(),[],'rolled back: no run is left');
+ await db.exec('BEGIN');
+ const first=await salary.writeRun(db,args),old=(await salary.liveRunsFor(db,'majri ob','2026-11'))[0];
+ const second=await salary.writeRun(db,{...args,old,rerun:{reason:'Rule changed'}});
+ await db.exec('COMMIT');
+ assert.deepEqual([second.replaced,first.calcNo===second.calcNo,(await runs()).filter(r=>!r.replaced_at).length],[first.calcNo,false,1]);
+ await salary.moveRunLock(db,{runId:old.id,rosterLockedAt:'2026-12-04T00:00:00.000Z'});
+ assert.equal(new Date((await runs())[0].roster_locked_at).toISOString(),'2026-12-04T00:00:00.000Z');
+});
+
+test('Non-HPC by the LPC rule with the skill category from HR Pulse (owner, 7 Dec 2026): A-Basic, B-Other allowance, EPF on A-Basic',()=>{
+ const master=fixed('',30000);
+ // The owner's note: 30,000 ÷ 1,409 = 21.29 → 21 days; A-Basic 29,589, B 411; EPF on A-Basic, fixed ₹3,000 above ₹25,000.
+ const note=salaryLine({month:'2026-11',master,roster:{payableDays:30},wageSkill:'c'});
+ assert.deepEqual([note.skill,note.rate,note.unitDays,note.basicDays,note.basic,note.otherAllowance,note.pfWage,note.epf],['C',1409,21.29,21,29589,411,29589,3000]);
+ // CMPL3482 (owner's sheet P-1): earned ₹3,083, category B ₹1,375 → 2 days, A-Basic ₹2,750, B ₹333, PF ₹330 (it was ₹370 on ₹3,083).
+ const abhay=salaryLine({month:'2026-11',master:fixed('',30830),roster:{payableDays:3},wageSkill:'B'});
+ assert.deepEqual([abhay.earning,abhay.basicDays,abhay.basic,abhay.otherAllowance,abhay.pfWage,abhay.epf,abhay.gross],[3083,2,2750,333,2750,330,3083]);
+ const before=salaryLine({month:'2026-11',master:fixed('',30830),roster:{payableDays:3}});
+ assert.deepEqual([before.basic,before.otherAllowance,before.epf,before.gross],[3083,0,370,3083],'no category from HR Pulse: the earned salary is the Basic, as before');
+ assert.equal(abhay.net-before.net,40,'only the PF changes: net up by ₹40');
+ const site=salaryLine({month:'2026-11',master:fixed('',30000,{scheme:'SITE'}),roster:{payableDays:30},wageSkill:'C'});
+ assert.deepEqual([site.basic,site.otherAllowance],[29589,411],'Site Staff too');
+ assert.equal(salaryLine({month:'2026-11',master:fixed('',30000),roster:{payableDays:30},wageSkill:'X'}).basic,30000,'an unknown category gives no rate');
+ const hpcLine=salaryLine({month:'2026-11',master:hpc('C'),roster:{payableDays:30},wageSkill:'A'});
+ assert.deepEqual([hpcLine.rate,hpcLine.basicDays,hpcLine.basic,hpcLine.otherAllowance],[1409,26,36634,5636],'HPC is unchanged: its own category, 26 + x');
+});
+
+test('the sheet takes the Non-HPC wage rate from the skill category HR Pulse sends (LPC rule in Salary Processing)',async t=>{
+ const {db,salary,office}=await fixture({hrDetails:async()=>({people:[{number:'2602',scheme:'FIX',skill:'B'}]})});
+ t.after(()=>db.close());
+ await salary.masterSave({site:'Majri OC',lines:MASTER,source:'import',user:office});
+ const line=(await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'FIX',user:office})).lines.find(p=>p.number==='2602');
+ // ₹28,000 for 30 of 30 days, category B ₹1,375: 20.36 → 20 days, A-Basic ₹27,500, B-Other allowance ₹500, EPF on ₹25,000 → ₹3,000.
+ assert.deepEqual([line.skill,line.rate,line.unitDays,line.basicDays,line.basic,line.otherAllowance,line.pfWage,line.epf],['B',1375,20.36,20,27500,500,27500,3000]);
+});
+
+test('PH not worked but paid (PH-P) is ex-gratia, never in gross, PF or PT, HPC and Non-HPC (owner, 7 Dec 2026)',()=>{
+ // November (30 days), Maharashtra: 29 days present and the PH of 8 Nov not worked, present on 7 Nov: 1 PH-P.
+ const roster={payableDays:30,phPaid:1,phWorkedDays:0,otDays:0};
+ const hpc=salaryLine({month:'2026-11',master:{scheme:'HPC',skill:'C',fixedSalary:0,ptState:'Maharashtra',messUnit:'day',messAmount:100,pfApplicable:true},roster,otPaid:false});
+ assert.deepEqual([hpc.payableDays,hpc.earning,hpc.basicDays,hpc.basic,hpc.otherAllowance,hpc.gross,hpc.exGratia,hpc.phDays,hpc.phPaidDays,hpc.totalDays,hpc.mess],
+  [29,1409*29,26,1409*26,1409*3,1409*29,1409,1,1,30,2900],'HPC: 29 days in the salary, the PH-P at the wage rate as ex-gratia');
+ assert.equal(hpc.toPay,hpc.net+1409);
+ const non=salaryLine({month:'2026-11',master:{scheme:'FIX',skill:'',fixedSalary:30000,ptState:'Maharashtra',messUnit:'none',messAmount:0,pfApplicable:true},roster,wageSkill:'C',otPaid:false});
+ // LPC on the salary only: 29,000 ÷ 1,409 = 20.58 → 20 days, A-Basic 28,180, EPF fixed 3,000; PT on gross 29,000.
+ assert.deepEqual([non.payableDays,non.earning,non.basicDays,non.basic,non.gross,non.epf,non.pt,non.exGratia,non.totalDays],[29,29000,20,28180,29000,3000,200,1000,30]);
+ // A PH worked is unchanged: one day in the salary, one in ex-gratia.
+ const worked=salaryLine({month:'2026-11',master:{scheme:'FIX',skill:'',fixedSalary:30000,ptState:'None',messUnit:'none',messAmount:0,pfApplicable:true},roster:{payableDays:30,phPaid:0,phWorkedDays:1,otDays:0},otPaid:false});
+ assert.deepEqual([worked.payableDays,worked.earning,worked.exGratia,worked.phPaidDays,worked.totalDays],[30,30000,1000,0,31]);
+ // An arrear of a line saved with PH-P in ex-gratia revises it on the same days.
+ const line=salaryLine({month:'2026-11',master:{scheme:'FIX',skill:'',fixedSalary:30000,ptState:'None',messUnit:'none',messAmount:0,pfApplicable:true},roster,otPaid:false});
+ const arrear=arrearMonth({master:{scheme:'FIX',skill:'',fixedSalary:33000,ptState:'None',messUnit:'none',messAmount:0,pfApplicable:true},paid:line,month:'2026-11'});
+ assert.equal(arrear.amount,3000,'30 paid days (29 salary + 1 PH-P ex-gratia) × ₹100 more a day');
+ assert.ok(salaryHeads(hpc).some(h=>h.head==='PH NOT WORKED (EX-GRATIA DAYS)'&&h.value===1));
 });

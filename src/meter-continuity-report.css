@@ -11,3 +11,7 @@
 /* A card with no reading to compare on either meter. */
 .meter-status-no-reading{border-color:#6b6477;color:#6b6477}
 .meter-continuity-report tr.meter-row-no-reading td{background:rgba(107,100,119,.10)}
+.meter-gap-reasons{margin-top:1.5rem;padding:1rem;border:1px solid #d5dae1;border-radius:8px}
+.meter-gap-reasons h2{margin:0 0 .5rem;font-size:1.05rem}
+.meter-gap-reasons label{display:grid;gap:.35rem;font-weight:600}
+.meter-gap-reasons textarea{width:100%;max-width:40rem;font:inherit;padding:.5rem}

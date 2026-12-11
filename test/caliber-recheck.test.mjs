@@ -13,6 +13,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {recheckSavedCard,recheckLine,recheckCounts,RECHECK_REASONS,canConfirmSaved,confirmationHolds} from '../shared/caliber-recheck.mjs';
 import {planSiteMove} from '../shared/employee-site-moves.mjs';
 import {registerCaliberRecheck,pickRefusal,RECHECK_MAX_DAYS,CALIBER_RECHECK_SCHEMA} from '../server/routes/caliber-recheck.mjs';
+import {enforceContentDeletionPolicy} from '../server/rules/content-deletion-policy.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
 import {requestedMisPage,misPageUrl} from '../src/mis-navigation.mjs';
 import {recheckDates,emptyRecheck,addRecheckAnswer,recheckSiteRows,cardsOfSite,recheckSlotRows,cardsOfSlot,lookAlikeText,reasonCounts,recheckListSheets,recheckRecordSheets,recheckConfirmedSheets,EVERY} from '../src/caliber-recheck-model.mjs';
@@ -107,6 +108,9 @@ const fixture=async({scope={sites:null,label:'All sites'}}={})=>{
  const pool={query,connect:async()=>({query,release(){}})};
  const state={admin:true,login:'majri.operator',name:'Majri Operator'},audits=[];
  const app=express();app.use(express.json());
+ // The deletion guard of the server, before the routes as in server.mjs. It stopped Undo, the take-back of "This card is
+ // right" and the take-back of a chosen driver on live until 6 Dec 2026, while every test of this file passed without it.
+ app.use(enforceContentDeletionPolicy);
  app.use((req,res,next)=>{res.on('finish',()=>{if(req.audit)audits.push(req.audit)});next()});
  registerCaliberRecheck(app,{pool,requireSession:(req,res,next)=>{req.session={login:state.login,name:state.name,role:'super',permissions:{adminLevel:state.admin?'Admin':'User'}};next()},requireAdministrator:(req,res,next)=>next(),
   getSiteScope:async()=>scope,readMasters:async client=>client.query('SELECT id,master_name,record_data FROM master_records ORDER BY id')});
@@ -288,7 +292,9 @@ test('Undo puts the earlier person back, only while the card is as the correctio
   assert.deepEqual([today.listed.find(row=>row.id==='3').reason,today.corrected],['other-site',0],'listed again');
   assert.deepEqual((await f.call('/api/caliber-recheck/record')).body.corrections,[]);
   assert.deepEqual((await undo(first)).body,{removed:false},'twice is harmless');
-  assert.equal((await undo('x')).status,400);assert.deepEqual((await undo('999')).body,{removed:false});
+  // A word in place of the correction's number is stopped by the server's deletion guard before the handler (which alone answers 400).
+  const word=await undo('x');assert.equal(word.status,403);assert.equal(word.body.code,'DELETION_APPROVAL_REQUIRED');
+  assert.deepEqual((await undo('999')).body,{removed:false});
   const audit=f.audits.find(row=>row.action==='Take back the correction');
   assert.deepEqual([audit.targetReference,audit.details.from,audit.details.to,audit.details.correction],['BOOK-3','CMPL1618','CMPL1610',first]);
 
@@ -354,6 +360,11 @@ test('the choices that waited before Submit became one step: shown, removed, rep
   assert.equal((await f.saved(3)).data.caliberId,'CMPL1610','a waiting choice has not touched the card');
   assert.equal((await f.call('/api/caliber-recheck/pick/3',null,'DELETE')).body.removed,true);
   assert.equal((await f.call('/api/caliber-recheck/pick/3',null,'DELETE')).body.removed,false);
+  // Owner, 6 Dec 2026 ("Yes, open 1 to 6"): this take-back works on live now, so it writes an audit line: the card,
+  // and as its actor who took the choice back. Removing nothing writes no line. The choice itself is not erased: its
+  // line is kept as cancelled, with who had been chosen and by whom.
+  assert.deepEqual(f.audits.filter(row=>row.action==='Take back the chosen driver').map(row=>[row.targetType,row.targetReference,row.details.site]),[['Log book','BOOK-3',MAJRI]]);
+  assert.deepEqual((await f.db.query("SELECT status,new_caliber_id,new_name,picked_by FROM mis_caliber_corrections WHERE logbook_id=3")).rows.map(row=>[row.status,row.new_caliber_id,row.new_name,row.picked_by]),[['cancelled','CMPL4400','DRIVER ONE','majri.operator']]);
   assert.equal((await f.day('2026-11-20')).body.listed.find(row=>row.id==='3').pick,null);
 
   // A Submit on a line that had a waiting choice: the card is corrected at once and the waiting choice is dropped.
@@ -475,7 +486,12 @@ test('"This card is right": the card leaves the list, nothing on it changes, who
   // Taken back: listed again. Twice is harmless.
   assert.equal((await f.call('/api/caliber-recheck/confirm/8',null,'DELETE')).body.removed,true);
   assert.equal((await f.call('/api/caliber-recheck/confirm/8',null,'DELETE')).body.removed,false);
-  assert.equal((await f.call('/api/caliber-recheck/confirm/x',null,'DELETE')).status,400);
+  // Owner, 6 Dec 2026 ("Yes, open 1 to 6"): the guard lets only the number of one card or one correction through. A word
+  // in its place, the whole list or anything after the number never reaches a handler (alone, the handler answers 400).
+  for(const path of ['/api/caliber-recheck/confirm/x','/api/caliber-recheck/confirm','/api/caliber-recheck/pick/all','/api/caliber-recheck/correction/8/now','/api/caliber-recheck/apply/8']){
+   const stopped=await f.call(path,null,'DELETE');
+   assert.equal(stopped.status,403,path);assert.equal(stopped.body.code,'DELETION_APPROVAL_REQUIRED',path);
+  }
   day=(await f.day('2026-11-21')).body;
   assert.deepEqual([day.listed.map(row=>row.id),day.confirmed],[['6','8'],0]);
   assert.equal((await f.call('/api/caliber-recheck/confirmed')).body.confirmed.length,0);

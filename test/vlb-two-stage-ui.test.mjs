@@ -1,4 +1,5 @@
-import {SortableHeader,sortRowsBlanksLast} from './helpers/sortable-table-stub.mjs';
+import {columnSortRequest,columnFilterRequest,sortLevels,tableColumnValues} from '../src/sort-rows.mjs';
+import {SortableHeader,sortRows,sortRowsBlanksLast,nextSort} from './helpers/sortable-table-stub.mjs';
 import {TableSmartPrint} from './helpers/smart-print-stub.mjs';
 import {ActionsTable} from './helpers/actions-table-stub.mjs';
 import {isJayantSite} from '../shared/site-shift-hours.mjs';
@@ -17,6 +18,7 @@ import {employeeAtLocation} from '../shared/log-book-access.mjs';
 import {vlbRecordSource,vlbRecordEntryType,vlbRecordTrips} from '../shared/vlb-batch-format.mjs';
 import {matchesSmartSearch} from '../shared/smart-search.mjs';
 import {splitEquipmentOperatorHmr} from '../shared/surface-miner-hmr.mjs';
+import {RELIEF_CARD_HINT,secondOperatorOf} from '../shared/one-elb-card-per-person.mjs';
 import {defaultDurationSort} from '../src/duration-sort.mjs';
 import {newRulesApplyOn} from '../shared/duty-date-rules.mjs';
 const SmartSearchReport=()=>null;
@@ -24,9 +26,9 @@ const fleetReport=tree=>nodes(tree,n=>n.type===SmartSearchReport&&String(n.props
 const cells=(report,row)=>report.columns.map(column=>String(column.value(row)??''));
 
 async function compile(file,scope,names){
- scope={StepBackButton:()=>null,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,WaitingScans:()=>null,SmartSearchReport,...(file==='vlb-create-batch.jsx'?{DlbSavedCardsReport:({batch})=>React.createElement('div',null,'Saved DLB entries ('+(batch.dlbRecords||[]).length+') '+(batch.dlbRecords||[]).map(row=>row.book_no).join(' ')),DlbCardDetails:()=>null,DrillLogBook:()=>null}:{}),...scope};
- scope={activeWorkOrders,WorkOrderJobSelect:()=>null,...scope};
- scope={isJayantSite,newRulesApplyOn,manualEntryShiftIssue,employeeAtLocation,matchesSmartSearch,splitEquipmentOperatorHmr,...scope};
+ scope={StepBackButton:()=>null,TableSmartPrint,ActionsTable,SortableHeader,sortRows,sortRowsBlanksLast,nextSort,WaitingScans:()=>null,ShiftCardOrder:()=>null,BatchHrGate:()=>null,SmartSearchReport,...(file==='vlb-create-batch.jsx'?{DlbSavedCardsReport:({batch})=>React.createElement('div',null,'Saved DLB entries ('+(batch.dlbRecords||[]).length+') '+(batch.dlbRecords||[]).map(row=>row.book_no).join(' ')),DlbCardDetails:()=>null,DrillLogBook:()=>null}:{}),...scope};
+ scope={activeWorkOrders,WorkOrderJobSelect:()=>null,PreviousReadings:()=>null,usePreviousReadings:()=>({loading:false,error:'',cards:[],previous:{},key:''}),useOpeningFromPrevious:()=>{},useGapReasons:()=>({reasons:[],other:'Other',limit:{hours:10,km:50}}),...scope};
+ scope={isJayantSite,newRulesApplyOn,manualEntryShiftIssue,employeeAtLocation,matchesSmartSearch,splitEquipmentOperatorHmr,RELIEF_CARD_HINT,secondOperatorOf,...scope};
  const source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function').replaceAll('export const','const');
  const {code}=await transformWithOxc(source,file,{jsx:{runtime:'classic'}});
  return new Function(...Object.keys(scope),code+';return {'+names.join(',')+'}')(...Object.values(scope));
@@ -59,7 +61,7 @@ test('ELB has Working and Breakdown details tabs and fetches Pulse for each mach
  let tree=render();assert.equal(button(tree,'Next').props.disabled,true,'waits for Pulse instead of treating pending data as zero');
  await new Promise(setImmediate);tree=render();let html=renderToStaticMarkup(tree);
  assert.match(calls[0].url,/\/breakdowns\?manualShift=$/,'Jayant uses the batch Shift Master duration for the Pulse lookup');
- assert.deepEqual(nodes(tree,n=>n.props.role==='tab').map(n=>n.props.children),['Working',['Breakdown details',' (1)'],'Previous ELB entries']);
+ assert.deepEqual(nodes(tree,n=>n.props.role==='tab').map(n=>n.props.children),['Working',['Breakdown details',' (1)'],'Previous ELB entries',['Previous readings','']]);
  assert.equal(nodes(tree,n=>n.props['aria-label']==='Shift status').length,0,'the six status selectors are removed');
  assert.match(html,/Caliber ID/);assert.match(html,/Select Caliber ID/);assert.match(html,/C5 · Ramesh/);assert.doesNotMatch(html,/C6|Other site employee/);
  assert.match(html,/1.500/);assert.match(html,/Hydraulic leak/);assert.match(html,/BD-1/);
@@ -84,16 +86,31 @@ test('ELB has Working and Breakdown details tabs and fetches Pulse for each mach
  cleanup?.();
 });
 
+// One person, one ELB card (owner, 4 Dec 2026: "One card per person"): a new ELB offers no second operator and points to
+// the relief card; an old card that holds one still shows it, marked as an old entry.
+test('a new ELB offers no second operator and points to Add relief card',async()=>{
+ const h=hooks();
+ const {VlbFleetStepper}=await compile('vlb-fleet-stepper.jsx',{React,SmartSelect:'select',useState:h.useState,useEffect:()=>{}},['VlbFleetStepper']);
+ const batch={id:'batch1',site:'Sasti OC',fleet:[fleet[0]],canEditSavedFleet:true};
+ const tree=VlbFleetStepper({session:{token:'t'},batch,options:{employees:[{id:8,name:'RUDAL KUMAR',caliberId:'CMPL6770'}]},embedded:true});
+ const html=renderToStaticMarkup(tree);
+ assert.equal(nodes(tree,node=>node.props['data-elb-entry']==='second-operator').length,0);
+ assert.doesNotMatch(html,/Second operator \(optional\)/);
+ assert.match(html,/Two operators in this shift\?/);
+});
+
 test('Excavator ELB shows the saved operator split and its combined HMR',async()=>{
  const h=hooks();
  const {VlbFleetStepper}=await compile('vlb-fleet-stepper.jsx',{React,SmartSelect:'select',useState:h.useState,useEffect:()=>{}},['VlbFleetStepper']);
  const machine={...fleet[0],saved_at:'now',logbook:{
-  employeeId:7,openingHmr:100,closingHmr:108,operatorSplit:{secondOperatorId:8,handoverHmr:104},
+  employeeId:7,openingHmr:100,closingHmr:108,operatorSplit:{secondOperatorId:8,secondOperatorName:'Operator B',handoverHmr:104},
  }};
  const batch={id:'batch1',site:'Sasti OC',fleet:[machine],canEditSavedFleet:true};
- const tree=VlbFleetStepper({session:{token:'t'},batch,options:{employees:[]},embedded:true});
+ const tree=VlbFleetStepper({session:{token:'t'},batch,options:{employees:[{id:8,name:'Operator B'},{id:9,name:'Operator C'}]},embedded:true});
  const html=renderToStaticMarkup(tree);
- assert.match(html,/Second operator \(optional\)/);
+ assert.match(html,/Second operator \(old entry\)/);
+ const choices=nodes(tree,node=>node.props['data-elb-entry']==='second-operator')[0].props.children.flat().map(option=>option.props.value);
+ assert.deepEqual(choices,['','8'],"only Single operator or the card's own second operator, never another person");
  assert.equal(nodes(tree,node=>node.props['data-elb-entry']==='handover-hmr')[0].props.value,'104');
  assert.match(html,/First operator 4.00 h · Second operator 4.00 h · Combined HMR 8.00 h/);
 });
@@ -409,10 +426,12 @@ test('machine report headers toggle numeric sorting and keep missing values last
  const report={loaders:[{assetId:'a',door:'V10',trips:10},{assetId:'b',door:'V2',trips:2},{assetId:'c',door:'V3',trips:null}],others:[{assetId:'d',door:'D10'},{assetId:'e',door:'D2'}],totals:{trips:12}};
  const render=()=>{h.reset();return MachineReport({report})};
  const doors=tree=>nodes(tree,n=>n.type==='tr'&&n.key!=null).map(n=>React.Children.toArray(n.props.children)[0].props.children);
- let tree=render();assert.equal(nodes(tree,n=>n.type==='th'&&n.props['aria-sort']).length,12);
- button(tree,'Trips').props.onClick();tree=render();assert.deepEqual(doors(tree),['V2','V10','V3','D10','D2']);assert.equal(nodes(tree,n=>n.type==='th'&&n.props['aria-sort']==='ascending').length,1);
- button(tree,'Trips').props.onClick();tree=render();assert.deepEqual(doors(tree),['V10','V2','V3','D10','D2']);
- button(tree,'Door').props.onClick();tree=render();assert.deepEqual(doors(tree),['V2','V3','V10','D2','D10']);assert.equal(report.loaders[0].door,'V10');assert.match(renderToStaticMarkup(tree),/Totals · 5 machines/);
+ const headings=tree=>nodes(tree,n=>n.type===SortableHeader);
+ const sortBy=(tree,key)=>headings(tree).find(n=>n.props.sortKey===key).props.onSort(key);
+ let tree=render();assert.equal(headings(tree).length,12);
+ sortBy(tree,'trips');tree=render();assert.deepEqual(doors(tree),['V2','V10','V3','D10','D2']);assert.deepEqual(headings(tree)[0].props.sort,{key:'trips',direction:'asc'});
+ sortBy(tree,'trips');tree=render();assert.deepEqual(doors(tree),['V10','V2','V3','D10','D2']);
+ sortBy(tree,'door');tree=render();assert.deepEqual(doors(tree),['V2','V3','V10','D2','D10']);assert.equal(report.loaders[0].door,'V10');assert.match(renderToStaticMarkup(tree),/Totals · 5 machines/);
 });
 
 test('a batch owner can start an additional ELB card from the same machine row',async()=>{
@@ -477,3 +496,21 @@ test('Site batches use the shared report table when the page has it: filters on 
  assert.ok(nodes(actions,n=>n.type==='button'&&React.Children.toArray(n.props.children).join('')==='View report').length,'View report stays on every row');
  assert.equal(nodes(render(),n=>n.type==='div'&&n.props.id==='vlb-batch-site-panel')[0]&&nodes(nodes(render(),n=>n.type==='div'&&n.props.id==='vlb-batch-site-panel')[0],n=>n.type==='table').length,0,'no second, hand-drawn table');
 });
+
+test('machine report heading menus sort and filter without changing equipment groups or source rows',async()=>{
+ const h=hooks();
+ const {MachineReport}=await compile('vlb-batch-report.jsx',{React,useState:h.useState,vlbRecordSource},['MachineReport']);
+ const report={loaders:[{assetId:'a',door:'V10',trips:10},{assetId:'b',door:'V2',trips:2},{assetId:'c',door:'V3',trips:null}],others:[{assetId:'d',door:'D10'},{assetId:'e',door:'D2'}],totals:{trips:12}};
+ const render=()=>{h.reset();return MachineReport({report})};
+ const doors=tree=>nodes(tree,n=>n.type==='tr'&&n.key!=null).map(n=>React.Children.toArray(n.props.children)[0].props.children);
+ const heading=(tree,key)=>nodes(tree,n=>n.type===SortableHeader&&n.props.sortKey===key)[0];
+ const sortBy=(tree,key,direction)=>{const header=heading(tree,key);header.props.onSort(columnSortRequest(header.props.sort,key,direction));};
+ let tree=render();assert.equal(nodes(tree,n=>n.type===SortableHeader).length,12);
+ sortBy(tree,'trips','asc');tree=render();assert.deepEqual(doors(tree),['V2','V10','V3','D10','D2']);assert.equal(sortLevels(heading(tree,'trips').props.sort)[0].direction,'asc');
+ sortBy(tree,'trips','desc');tree=render();assert.deepEqual(doors(tree),['V10','V2','V3','D10','D2']);
+ sortBy(tree,'door','asc');tree=render();assert.deepEqual(doors(tree),['V2','V3','V10','D2','D10']);
+ let header=heading(tree,'trips');assert.deepEqual(tableColumnValues(header.props.sort,'trips'),['','2','10']);header.props.onSort(columnFilterRequest(header.props.sort,'trips','2'));
+ tree=render();assert.deepEqual(doors(tree),['V2']);assert.match(renderToStaticMarkup(tree),/Totals · 5 machines/);
+ header=heading(tree,'trips');header.props.onSort(columnFilterRequest(header.props.sort,'trips',''));tree=render();assert.deepEqual(doors(tree),['V2','V3','V10','D2','D10']);assert.equal(report.loaders[0].door,'V10');
+});
+

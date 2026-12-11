@@ -1,3 +1,4 @@
+import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
 import {validTripTime} from '../../shared/vlb-trip-handover.mjs';
 import {CARD_SHIFTS,normalizeCardShift,VLB_SHIFT_KMR_LIMIT} from '../../shared/trip-card-rules.mjs';
@@ -29,7 +30,7 @@ const METER_COLUMNS=`to_char(book_date,'YYYY-MM-DD') AS date, data->>'bookShiftC
     data->>'masterShiftStart' AS "masterShiftStart"`;
 // Saved Trip Cards of one vehicle on the card date and on its latest earlier date.
 export async function readVlbOpeningMeterRows(client,assetId,date,sites){
- return (await client.query(`
+ return (await activeBookReader(client).query(`
    SELECT ${METER_COLUMNS}
    FROM mis_log_books
    WHERE book_type='vehicle' AND deleted_at IS NULL AND asset_id=$1
@@ -46,7 +47,7 @@ export async function preloadVlbOpeningMeterRows(client,assetIds,date,sites){
  const ids=[...new Set(assetIds.map(String))].filter(id=>/^[1-9]\d{0,17}$/.test(id));
  const byAsset=new Map(ids.map(id=>[id,[]]));
  if(!ids.length||!/^\d{4}-\d{2}-\d{2}$/.test(date||''))return new Map();
- const {rows}=await client.query(`
+ const {rows}=await activeBookReader(client).query(`
    SELECT l.asset_id::text AS asset_id, ${METER_COLUMNS}
    FROM mis_log_books l
    WHERE l.book_type='vehicle' AND l.deleted_at IS NULL AND l.asset_id=ANY($1::bigint[])
@@ -70,19 +71,26 @@ export async function fillVlbScanOpeningMeters(client,draft,{sites,extraction={}
  const source=draft.openingMeterCarryover;
  const next={...draft};
  const values={};
+ // Openings carried from the previous card on an earlier read. They follow that card: when its closing is corrected
+ // (105 to 100) or an earlier-missing card is saved, the carried opening changes with it (7 Dec 2026).
+ const carried=[];
  const hours=[8,9,12].includes(Number(context.shiftHours))?Number(context.shiftHours):
   CARD_SHIFTS[normalizeCardShift(context.cardShift)]?.hours??Infinity;
  const fits=(field,value)=>fitsClosing(field,value,draft,hours);
+ // A meter under a fault approval keeps what the approver saw, blank included: filling it from the previous card on save
+ // changed the approved readings, so the approval no longer matched and the card could never be saved (11 Dec 2026).
+ const held=field=>Boolean(draft.meterFaultApprovalId)&&(draft.meterFaultMeters||[]).includes(field.slice(7));
  for(const field of openingFields){
+  if(held(field)){if(source?.values?.[field]!==undefined&&String(source.values[field])===String(draft[field]))values[field]=draft[field];continue;}
   if(source?.values?.[field]===undefined||String(source.values[field])!==String(draft[field]))continue;
   // Recover existing review drafts where a previous card displaced the scanned value.
   if(!source.version&&fits(field,extraction[field]))next[field]=extraction[field];
-  else if(source.identity===identity&&fits(field,draft[field]))values[field]=draft[field];
+  else if(source.identity===identity&&fits(field,draft[field])){values[field]=draft[field];carried.push(field);}
   else next[field]=reading(extraction[field])?extraction[field]:'';
  }
- const candidates=openingFields.filter(field=>values[field]===undefined&&
+ const candidates=openingFields.filter(field=>values[field]===undefined&&!held(field)&&
   (!reading(next[field])||(String(extraction[field])===String(next[field])&&!fits(field,next[field]))));
- if(candidates.length&&/^[1-9]\d{0,17}$/.test(assetId)&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&shift){
+ if((candidates.length||carried.length)&&/^[1-9]\d{0,17}$/.test(assetId)&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&shift){
   const rows=await readRows(client,assetId,date,sites);
   const previous=rows.map(row=>{
    const rank=shiftOrder[vlbRecordShift(row)]||0;
@@ -98,6 +106,10 @@ export async function fillVlbScanOpeningMeters(client,draft,{sites,extraction={}
    .sort((a,b)=>b.row.date.localeCompare(a.row.date)||b.rank-a.rank||b.lastTrip-a.lastTrip)[0]?.row;
   const filled=candidates.filter(field=>fits(field,previous?.[field]));
   for(const field of filled)next[field]=values[field]=previous[field];
+  for(const field of carried){
+   if(fits(field,previous?.[field]))next[field]=values[field]=previous[field];
+   else{next[field]=reading(extraction[field])?extraction[field]:'';delete values[field];}
+  }
   for(const key of ['meterReviewFields','extractionReviewFields']){
    if(filled.length&&Array.isArray(next[key]))next[key]=next[key].filter(field=>!filled.includes(field));
   }

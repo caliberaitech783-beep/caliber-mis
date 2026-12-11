@@ -1,6 +1,6 @@
 import {cardWorkingHmr} from '../../shared/log-book-shared-shift.mjs';
 import {canonicalSiteName,equipmentSiteName} from '../../shared/site-location.mjs';
-import {assetBookKind,isLmv} from '../../shared/equipment-kind.mjs';
+import {assetBookKind,isLmv,loadingMachines} from '../../shared/equipment-kind.mjs';
 import {equipmentDoorNumber} from '../../shared/equipment-door.mjs';
 import {resolveTripEquipment} from '../../shared/trip-equipment-validation.mjs';
 import {isUnloadingOnlyTrip} from '../../shared/trip-card-rules.mjs';
@@ -38,6 +38,7 @@ export const VLB_TWO_STAGE_SCHEMA=`
   batch_id UUID NOT NULL REFERENCES mis_vlb_batches(id),asset_id BIGINT NOT NULL,door TEXT NOT NULL,equipment_name TEXT NOT NULL DEFAULT '',equipment_group TEXT NOT NULL DEFAULT '',
   trips INTEGER NOT NULL DEFAULT 0,source_cards INTEGER NOT NULL DEFAULT 0,shift_status TEXT CHECK(shift_status IN ('working','working_partial_breakdown','breakdown','maintenance','no_operator','not_in_use')),
   draft JSONB,logbook_id BIGINT REFERENCES mis_log_books(id),saved_at TIMESTAMPTZ,saved_by TEXT,skipped BOOLEAN NOT NULL DEFAULT FALSE,PRIMARY KEY(batch_id,asset_id));
+ CREATE INDEX IF NOT EXISTS mis_vlb_batch_fleet_logbook ON mis_vlb_batch_fleet(logbook_id) WHERE logbook_id IS NOT NULL;
  CREATE TABLE IF NOT EXISTS mis_elb_batch_entries(
   batch_id UUID NOT NULL REFERENCES mis_vlb_batches(id),logbook_id BIGINT PRIMARY KEY REFERENCES mis_log_books(id),snapshot JSONB NOT NULL);
  CREATE INDEX IF NOT EXISTS mis_elb_batch_entries_batch ON mis_elb_batch_entries(batch_id);
@@ -93,7 +94,7 @@ export const describeHolds=holds=>holds.map(h=>`${h.label||'Asset '+h.assetId} f
 // Every loading machine named on a tipper card, resolved to its Equipment master id.
 // V19, VL19 and VPC 019 reconcile to one machine because the id, not the label, is the key.
 export function buildMachineSnapshot(records,assets,site,onResolvedTrip){
- const equipment=assets.filter(asset=>assetBookKind(asset)==='equipment'),index=new Map(equipment.map(asset=>[machineKey(asset),asset]));
+ const equipment=loadingMachines(assets),index=new Map(equipment.map(asset=>[machineKey(asset),asset]));
  const machines=new Map(),unresolved=[];
  for(const record of records){
   const data=record.data||{};

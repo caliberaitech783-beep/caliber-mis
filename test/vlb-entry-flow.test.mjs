@@ -15,7 +15,7 @@ test('LMV defaults to the assigned site or a previously selected authorized VLB 
  const storage={getItem:key=>key==='vlb-entry-batch:operator'?'selected-batch':null};
  const session={login:'operator'};
  const read=async path=>{
-  assert.equal(path,'/api/vlb-batches');
+  assert.equal(path,'/api/vlb-batches?view=entry-picker');
   return {batches:[{id:'selected-batch',site:'Sasti OB'}]};
  };
  assert.equal((await withLmvEntrySite(options,session,read,storage)).lmvEntrySite,'Sasti OC');
