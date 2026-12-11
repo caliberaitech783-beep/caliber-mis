@@ -13,7 +13,7 @@ const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').repl
 test('returned correction popup blocks Escape and has no close or timeout action',()=>{
   const effects=[];
   const state={records:[{id:7,canManage:true,canDelete:true}],fieldOptions:{},error:''};
-  const bindings={SmartSelect: "select",React,useState:()=>[state,()=>{}],useEffect:effect=>effects.push(effect),useRef:value=>({current:value}),createPortal:node=>node,CorrectionCard:()=>null,document:{body:{}}};
+  const bindings={SmartSelect: "select",React,useState:()=>[state,()=>{}],useEffect:effect=>effects.push(effect),useRef:value=>({current:value}),createPortal:node=>node,createLazyFeature:()=>()=>null,document:{body:{}}};
   const Gate=new Function(...Object.keys(bindings),code+';return ReturnedCorrectionGate;')(...Object.values(bindings));
   const tree=Gate({token:'fixture'});
   assert.equal(tree.type,'dialog');

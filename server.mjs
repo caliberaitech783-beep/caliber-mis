@@ -293,6 +293,10 @@ app.use((req,res,next)=>{
 // always reads the database.
 const requestFeedCache=createFeedCache({ttlMs:30_000});
 app.use((req,res,next)=>{
+  // Presence and navigation telemetry never modify request-feed records. All
+  // business writes retain both invalidations; database revisions still guard
+  // against changes committed by another process.
+  if(req.method==='POST'&&['/api/session-heartbeat','/api/user-activity'].includes(req.path))return next();
   if(req.method!=='GET'&&req.method!=='HEAD'){
     requestFeedCache.clear();
     res.on('finish',()=>requestFeedCache.clear());

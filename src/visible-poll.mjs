@@ -16,6 +16,11 @@ export function startVisiblePoll(run, intervalMs, {
   const visible = () => doc?.visibilityState !== "hidden";
   const tick = async () => {
     if (stopped) return;
+    if (!visible() && !keepPolling()) {
+      win.clearTimeout(timer);
+      timer = null;
+      return;
+    }
     if (running) { queued = true; return; }
     win.clearTimeout(timer);
     timer = null;
@@ -33,14 +38,23 @@ export function startVisiblePoll(run, intervalMs, {
   const resume = () => {
     if (!stopped && visible() && timer === null && !running) void tick();
   };
-  doc?.addEventListener?.("visibilitychange", resume);
+  const visibilityChanged = () => {
+    if (!visible() && !keepPolling()) {
+      win.clearTimeout(timer);
+      timer = null;
+      queued = false;
+      return;
+    }
+    resume();
+  };
+  doc?.addEventListener?.("visibilitychange", visibilityChanged);
   win.addEventListener?.("focus", resume);
   win.addEventListener?.("online", resume);
   void tick();
   return () => {
     stopped = true;
     win.clearTimeout(timer);
-    doc?.removeEventListener?.("visibilitychange", resume);
+    doc?.removeEventListener?.("visibilitychange", visibilityChanged);
     win.removeEventListener?.("focus", resume);
     win.removeEventListener?.("online", resume);
   };

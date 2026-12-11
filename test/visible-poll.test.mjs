@@ -32,12 +32,14 @@ test("hidden pages stop polling and refresh immediately when shown",async()=>{
   startVisiblePoll(async()=>{calls++},3000,page);
   await settle();
   page.doc.visibilityState="hidden";
+  page.fire("visibilitychange");
+  assert.equal(page.timers.size,0,"hiding cancels the pending timer immediately");
   await page.runTimers();await settle();
-  assert.equal(calls,2);
+  assert.equal(calls,1);
   assert.equal(page.timers.size,0,"no timer is scheduled while hidden");
   page.doc.visibilityState="visible";
   page.fire("visibilitychange");await settle();
-  assert.equal(calls,3,"returning to the tab fetches at once");
+  assert.equal(calls,2,"returning to the tab fetches at once");
   assert.equal(page.timers.size,1);
 });
 
@@ -90,4 +92,32 @@ test("live feeds keep their cadence and reminders stay off the notification requ
   assert.doesNotMatch(route,/await createMaintenanceReminderNotifications/);
   assert.match(server,/SELECT \* FROM unnest\(\$1::text\[\],\$2::text\[\],\$3::text\[\],\$4::text\[\]\)/);
   assert.match(server,/app\.use\('\/app-assets',express\.static\(path\.join\(staticRoot,'app-assets'\),\{immutable:true,maxAge:'1y'\}\)\);\r?\napp\.use\(express\.static\(staticRoot===root\?path\.join\(root,'public'\):staticRoot\)\);/);
+});
+
+
+test('a hidden mount waits for visibility and a slow request never overlaps',async()=>{
+ const page=fakePage();page.doc.visibilityState='hidden';let calls=0,release;
+ const stop=startVisiblePoll(()=>{calls++;return new Promise(resolve=>{release=resolve;});},2000,page);
+ await settle();assert.equal(calls,0);
+ page.doc.visibilityState='visible';page.fire('visibilitychange');page.fire('focus');page.fire('online');
+ assert.equal(calls,1);
+ page.doc.visibilityState='hidden';page.fire('visibilitychange');release();await settle();
+ assert.equal(page.timers.size,0);
+ page.doc.visibilityState='visible';page.fire('visibilitychange');assert.equal(calls,2);
+ stop();release();await settle();assert.equal(page.timers.size,0);
+ page.fire('visibilitychange');page.fire('focus');assert.equal(calls,2);
+});
+
+test('a hidden timer without a visibility event does not strand the next refresh',async()=>{
+ const page=fakePage();let calls=0;
+ const stop=startVisiblePoll(async()=>{calls++;},2000,page);await settle();
+ page.doc.visibilityState='hidden';await page.runTimers();await settle();assert.equal(calls,1);
+ page.doc.visibilityState='visible';page.fire('focus');await settle();assert.equal(calls,2);stop();
+});
+
+test('an active assistance session can start and keep polling while hidden',async()=>{
+ const page=fakePage();page.doc.visibilityState='hidden';let calls=0;
+ const stop=startVisiblePoll(async()=>{calls++;},()=>2000,{...page,keepPolling:()=>true});
+ await settle();assert.equal(calls,1);page.fire('visibilitychange');assert.equal(page.timers.size,1);
+ await page.runTimers();await settle();assert.equal(calls,2);stop();assert.equal(page.timers.size,0);
 });
