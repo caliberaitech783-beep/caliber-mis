@@ -34,3 +34,28 @@ test('a machine the master holds where no transfer brought it back is never hidd
  assert.equal(assetForSiteOnDate(machine,'Sasti OC','2026-12-11').location,'Jayant OC');
  assert.throws(()=>logBookAssignment(assignmentWindows(machine,history),'Sasti OC','2026-12-11','06:00',8),/not assigned/);
 });
+
+test('two transfers of one date are read as a chain, whatever order they are listed in',()=>{
+ // E57, Gauri Pauni, 12 Dec 2026: the card of 3 Dec was refused because Lalpeth to Majri and
+ // Majri to Gauri Pauni, both dated 12 Nov, were read the wrong way round.
+ const row=(source,destination,transferDate,more={})=>({equipmentMasterId:'1',source,destination,transferDate,status:'Completed',...more});
+ const first=row('Majri OC','Lalpeth OC','2026-11-01');
+ const back=row('Lalpeth OC','Majri OC','2026-11-12',{destinationAcceptedAt:'2026-11-12T12:06:00.000Z'});
+ const on=row('Majri OC','Gauri Pauni OC (2nd)','2026-11-12',{destinationAcceptedAt:'2026-11-14T06:11:00.000Z'});
+ const pending=row('Gauri Pauni OC (2nd)','Sasti OC','2026-12-12',{status:'Awaiting destination MIS verification'});
+ const machine={id:'1',currentLocation:'Gauri Pauni OC (2nd)'};
+ for(const history of [[pending,on,back,first],[on,back,first],[back,on,first],[first,back,on,pending],[first,on,back]]){
+  const windows=assignmentWindows(machine,history),held={...machine,transferHistory:history};
+  for(const date of ['2026-11-12','2026-11-20','2026-12-03','2026-12-12']){
+   assert.equal(logBookAssignment(windows,'Gauri Pauni OC (2nd)',date,'05:00',8),null,date);
+   assert.equal(assetForSiteOnDate(held,'Gauri Pauni OC (2nd)',date).location,'Gauri Pauni OC (2nd)',date);
+  }
+  assert.throws(()=>logBookAssignment(windows,'Majri OC','2026-12-03','05:00',8),/not assigned/);
+  assert.throws(()=>logBookAssignment(windows,'Gauri Pauni OC (2nd)','2026-11-11','05:00',8),/not assigned/);
+  assert.equal(logBookAssignment(windows,'Lalpeth OC','2026-11-05','05:00',8),null);
+  assert.equal(logBookAssignment(windows,'Majri OC','2026-11-12','05:00',8),null);
+  assert.notEqual(assetForSiteOnDate(held,'Majri OC','2026-12-03').location,'Majri OC');
+ }
+ // With a pending transfer the source still closes after its date.
+ assert.throws(()=>logBookAssignment(assignmentWindows(machine,[pending,on,back,first]),'Gauri Pauni OC (2nd)','2026-12-13','05:00',8),/not assigned/);
+});

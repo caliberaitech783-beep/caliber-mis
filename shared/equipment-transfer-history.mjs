@@ -30,6 +30,31 @@ export function transferForAsset(transfer={},asset={}){
  return [asset.door,asset.doorNo].map(clean).filter(Boolean).some(value=>candidates.includes(value));
 }
 
+// E57 / E58, 12 Dec 2026: Lalpeth to Majri and Majri to Gauri Pauni were both dated 12 Nov. Sorted by
+// date alone they were read the wrong way round, so Gauri Pauni got no entry dates at all. Transfers
+// of one date are ordered as a chain: each starts where the one before it ended.
+export function transfersInOrder(transfers=[],dayOf=t=>t.transferDate){
+ const done=t=>String(t.destinationAcceptedAt||t.sourceApprovedAt||'');
+ const sorted=[...transfers].sort((a,b)=>dayOf(a)<dayOf(b)?-1:dayOf(a)>dayOf(b)?1:0);
+ const out=[];
+ for(let i=0;i<sorted.length;){
+  let j=i+1;
+  while(j<sorted.length&&dayOf(sorted[j])===dayOf(sorted[i]))j++;
+  const left=sorted.slice(i,j).sort((a,b)=>done(a).localeCompare(done(b)));
+  let here=out.length?canonicalSiteName(out.at(-1).destination):'';
+  while(left.length){
+   let at=here?left.findIndex(t=>canonicalSiteName(t.source)===here):-1;
+   // No transfer continues from here: begin with one that no other transfer of the date leads to.
+   if(at<0)at=left.findIndex(t=>!left.some(o=>o!==t&&canonicalSiteName(o.destination)===canonicalSiteName(t.source)));
+   const [next]=left.splice(Math.max(at,0),1);
+   out.push(next);
+   here=canonicalSiteName(next.destination);
+  }
+  i=j;
+ }
+ return out;
+}
+
 const PENDING=new Set(['Awaiting source approval','Awaiting destination MIS verification','Awaiting destination PM acceptance']);
 
 // A transfer waiting for its approvals (often about three days, 16 Nov 2026) leaves the Vehicle
@@ -53,8 +78,7 @@ export function assetAtSiteOnDate(asset={},transfers=[],site='',bookDate=''){
  if(!current)return false;
  const pending=pendingTransfers(asset,transfers).sort((a,b)=>a.transferDate.localeCompare(b.transferDate))[0];
  if(pending&&day>=pending.transferDate)return target===canonicalSiteName(pending.destination)||(day===pending.transferDate&&target===current);
- const history=transfers.filter(t=>transferForAsset(t,asset)&&(!t.status||t.status==='Completed')&&date(t.transferDate)&&canonicalSiteName(t.source)&&canonicalSiteName(t.destination))
-  .sort((a,b)=>b.transferDate.localeCompare(a.transferDate));
+ const history=transfersInOrder(transfers.filter(t=>transferForAsset(t,asset)&&(!t.status||t.status==='Completed')&&date(t.transferDate)&&canonicalSiteName(t.source)&&canonicalSiteName(t.destination))).reverse();
  for(const transfer of history){
   const source=canonicalSiteName(transfer.source),destination=canonicalSiteName(transfer.destination);
   if(destination!==current)return false;
@@ -71,8 +95,7 @@ export function assetAtSiteOnDate(asset={},transfers=[],site='',bookDate=''){
 export function unrecordedReturn(asset={},transfers=[]){
  const current=canonicalSiteName(currentSite(asset));
  if(!current||pendingTransfers(asset,transfers).length)return null;
- const last=transfers.filter(t=>transferForAsset(t,asset)&&(!t.status||t.status==='Completed')&&date(t.transferDate)&&canonicalSiteName(t.source)&&canonicalSiteName(t.destination))
-  .sort((a,b)=>b.transferDate.localeCompare(a.transferDate))[0];
+ const last=transfersInOrder(transfers.filter(t=>transferForAsset(t,asset)&&(!t.status||t.status==='Completed')&&date(t.transferDate)&&canonicalSiteName(t.source)&&canonicalSiteName(t.destination))).at(-1);
  return last&&canonicalSiteName(last.destination)!==current?{current,destination:last.destination,transferDate:last.transferDate}:null;
 }
 

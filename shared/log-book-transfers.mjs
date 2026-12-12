@@ -1,6 +1,6 @@
 import {canonicalSiteName} from './site-location.mjs';
 import {indiaDateTimeEpoch} from './report-date-range.mjs';
-import {transferForAsset,pendingTransfers,unrecordedReturn} from './equipment-transfer-history.mjs';
+import {transferForAsset,pendingTransfers,unrecordedReturn,transfersInOrder} from './equipment-transfer-history.mjs';
 
 const day=86400000;
 const hours=3600000;
@@ -9,11 +9,12 @@ const clockTime=value=>/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(value||''
 
 // Entry eligibility follows the book date, independent of transfer/approval times.
 export function entryAssignmentWindows(asset,transfers){
- const moves=transfers.filter(t=>transferForAsset(t,asset)&&(!t.status||t.status==='Completed')).flatMap(t=>{
+ // Transfers of one date are taken as a chain (transfersInOrder), never in the order they were listed.
+ const moves=transfersInOrder(transfers.filter(t=>transferForAsset(t,asset)&&(!t.status||t.status==='Completed')).flatMap(t=>{
   const at=indiaDateTimeEpoch(t.transferDate);
   return canonicalSiteName(t.source)&&canonicalSiteName(t.destination)&&canonicalSiteName(t.source)!==canonicalSiteName(t.destination)&&Number.isFinite(at)
-   ?[{source:t.source,destination:t.destination,at}]:[];
- }).sort((a,b)=>a.at-b.at);
+   ?[{source:t.source,destination:t.destination,at,destinationAcceptedAt:t.destinationAcceptedAt,sourceApprovedAt:t.sourceApprovedAt}]:[];
+ }),move=>move.at);
  const windows=[];
  let start=null;
  for(const move of moves){
