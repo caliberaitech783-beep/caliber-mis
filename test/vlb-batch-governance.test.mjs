@@ -1,3 +1,5 @@
+// The 2-day Directors lock rule (12 Dec 2026, shared/batch-hr-gate.mjs) is off here: these tests make batches on late dates with no approvals.
+process.env.BATCH_LOCK_GATE_FROM='off';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';

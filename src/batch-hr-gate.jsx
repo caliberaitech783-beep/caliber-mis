@@ -17,9 +17,9 @@ export default function BatchHrGate({gate,selection,read,disabled=false,canAsk=t
   setSent(null);setOtp('');setReason('');onPassed?.();
  }catch(e){setNote(e.message)}finally{setBusy(false)}};
  return <div className="vlb-batch-notice batch-hr-gate" role="alert" aria-label="Waiting for HR">
-  <strong>Waiting for HR: {gate.waiting.length} day{gate.waiting.length===1?'':'s'} not verified ({hrGateDates(gate.waiting)})</strong>
+  <strong>Waiting for HR: {gate.waiting.length} day{gate.waiting.length===1?'':'s'} not verified or not locked ({hrGateDates(gate.waiting)})</strong>
   <p>{gate.message}</p>
-  {canAsk&&!sent&&<div className="vlb-batch-fields"><label>Why the batch must open before HR has verified (at least {HR_GATE_REASON_MIN} letters)<input type="text" maxLength={500} value={reason} disabled={busy||disabled} onChange={event=>setReason(event.target.value)}/></label>
+  {canAsk&&!sent&&<div className="vlb-batch-fields"><label>Why the batch must open before these days are verified and locked (at least {HR_GATE_REASON_MIN} letters)<input type="text" maxLength={500} value={reason} disabled={busy||disabled} onChange={event=>setReason(event.target.value)}/></label>
    <div className="vlb-batch-actions"><button type="button" disabled={busy||disabled||letters<HR_GATE_REASON_MIN} onClick={ask}>Send OTP to Mohit / Manish Chadda</button></div></div>}
   {canAsk&&sent&&<div className="vlb-batch-fields"><label>OTP<input type="text" inputMode="numeric" maxLength={6} value={otp} disabled={busy} onChange={event=>setOtp(event.target.value.replace(/\D/g,''))}/></label>
    <div className="vlb-batch-actions"><button type="button" disabled={busy||otp.length!==6} onClick={enter}>Let these days pass</button><button type="button" disabled={busy} onClick={()=>{setSent(null);setNote('')}}>Send a new OTP</button></div></div>}

@@ -8,7 +8,7 @@ import express from 'express';
 import {randomUUID} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {LOG_BOOK_SCHEMA,registerLogBooks} from '../server/routes/log-book.mjs';
-import {HR_GATE_DAYS,HR_GATE_FROM,hrGateFrom,hrGateLastDate,hrGateWaiting,hrGateMessage,hrGateOtpText} from '../shared/batch-hr-gate.mjs';
+import {HR_GATE_DAYS,HR_GATE_FROM,LOCK_GATE_DAYS,LOCK_GATE_FROM,hrGateFrom,lockGateFrom,hrGateLastDate,lockGateLastDate,hrGateWaiting,lockGateWaiting,hrGateMessage,hrGateOtpText} from '../shared/batch-hr-gate.mjs';
 import {APPROVAL_UNTIL_DEFAULT,approvalUntil,siteKey} from '../shared/attendance-approval.mjs';
 import {CORRECTION_OTP_LOGINS} from '../shared/roster-correction.mjs';
 
@@ -35,7 +35,7 @@ test('the rule: 10 days, from 1 December, rolling by days',()=>{
  // a date with no batch has nothing for HR to verify
  assert.deepEqual(hrGateWaiting({date:'2026-12-15',batchDates:['2026-12-01'],closedDates:['2026-12-01'],env}),[]);
  // a date that cannot reach attendance approval is not waited for
- assert.deepEqual(hrGateWaiting({date:'2027-01-20',batchDates:['2026-12-31','2027-01-05'],until:'2026-12-31',env}),['2026-12-31']);
+ assert.deepEqual(hrGateWaiting({date:'2027-01-20',batchDates:['2026-12-31','2027-01-05'],until:'2026-12-31',env:{BATCH_LOCK_GATE_FROM:'off'}}),['2026-12-31']);
  // switched off
  assert.deepEqual(hrGateWaiting({date:'2026-12-12',batchDates,env:{BATCH_HR_GATE_FROM:'off'}}),[]);
  const message=hrGateMessage({site:'Sasti OC',date:'2026-12-12',waiting:['2026-12-01','2026-12-02']});
@@ -117,4 +117,62 @@ test('the screen',()=>{
  assert.match(screen,/Boolean\(preview\?\.hrGate\)\|\|/,'Create Batch is off while the batch waits for HR');
  const box=read('src/batch-hr-gate.jsx');
  assert.match(box,/Send OTP to Mohit \/ Manish Chadda/);assert.match(box,/Let these days pass/);
+});
+
+// Owner, 12 Dec 2026: every day is locked within 2 days ("1 tarik ka lock 3 ko hona hi chhiye ... tabhi 4 tarik ka shift
+// ban payega"), the lock is the Directors', from 18 December 2026.
+test('the locked rule: from 18 December a batch waits for the Directors lock of every date up to 3 days before it',()=>{
+ assert.equal(LOCK_GATE_DAYS,3);assert.equal(LOCK_GATE_FROM,'2026-12-18');
+ assert.equal(lockGateFrom({}),'2026-12-18');assert.equal(lockGateFrom({BATCH_LOCK_GATE_FROM:'2026-12-25'}),'2026-12-25');
+ assert.equal(lockGateFrom({BATCH_LOCK_GATE_FROM:'off'}),null);assert.equal(lockGateFrom({BATCH_HR_GATE_FROM:'off'}),null);
+ assert.equal(lockGateLastDate('2026-12-21'),'2026-12-18');
+ // batches of 18, 19 and 20 Dec wait for no lock; 21 needs 18, 22 needs 18 and 19
+ for(const date of ['2026-12-18','2026-12-19','2026-12-20'])assert.deepEqual(lockGateWaiting({date,env:{}}),[]);
+ assert.deepEqual(lockGateWaiting({date:'2026-12-21',env:{}}),['2026-12-18']);
+ assert.deepEqual(lockGateWaiting({date:'2026-12-22',env:{}}),['2026-12-18','2026-12-19']);
+ // locked by the Directors, or let pass by the OTP: no longer waited for; a date with no batch is waited for too
+ assert.deepEqual(lockGateWaiting({date:'2026-12-22',lockedDates:['2026-12-18'],env:{}}),['2026-12-19']);
+ assert.deepEqual(lockGateWaiting({date:'2026-12-22',lockedDates:['2026-12-18'],passedDates:['2026-12-19'],env:{}}),[]);
+ // a date after the approval window cannot be locked and is not waited for
+ assert.deepEqual(lockGateWaiting({date:'2027-01-05',lockedDates:[],until:'2026-12-19',env:{}}),['2026-12-18','2026-12-19']);
+ // the 10-day rule keeps the dates before 18 Dec only
+ const batchDates=['2026-12-16','2026-12-17','2026-12-18','2026-12-19'];
+ assert.deepEqual(hrGateWaiting({date:'2026-12-30',batchDates,env:{}}),['2026-12-16','2026-12-17']);
+ assert.deepEqual(hrGateWaiting({date:'2026-12-30',batchDates,env:{BATCH_LOCK_GATE_FROM:'off'}}),batchDates);
+ const message=hrGateMessage({site:'Sasti OC',date:'2026-12-30',waiting:['2026-12-17','2026-12-18'],notLocked:['2026-12-18']});
+ assert.match(message,/HR has not verified Sasti OC for 17-12-2026\./);assert.match(message,/Sasti OC is not locked for 18-12-2026\./);
+ assert.match(message,/up to 27-12-2026 is locked by the Directors/);assert.match(message,/No work at site/);assert.match(message,/Mohit Chadda \/ Manish Chadda let them pass/);
+ const otp=hrGateOtpText({site:'Sasti OC',date:'2026-12-30',waiting:['2026-12-17','2026-12-18'],notLocked:['2026-12-18'],requestedBy:'Alice',reason:'Director travelling',otp:'123456'});
+ assert.match(otp,/Not verified by Site HR \(1 day\): 17-12-2026/);assert.match(otp,/Not locked by the Directors \(1 day\): 18-12-2026/);
+});
+
+test('through the batch routes: the batch of 21 Dec waits until the Directors lock 18 Dec; Site HR approval is not enough',async t=>{
+ const {db,call,make,closed,sent}=await site(t);
+ const key=siteKey('Sasti OC');
+ await closed('2026-12-18');await closed('2026-12-19');await closed('2026-12-20');
+ let refused=await make('2026-12-21');
+ assert.equal(refused.status,423);assert.match(refused.data.error,/is not locked for 18-12-2026\./);
+ const preview=await call('/api/vlb-batches/preview?'+new URLSearchParams({site:'Sasti OC',date:'2026-12-21',shift:'S1'}));
+ assert.deepEqual(preview.data.hrGate.waiting,['2026-12-18']);assert.deepEqual(preview.data.hrGate.notLocked,['2026-12-18']);
+ // approved by Site HR, Office HR and RHR (levels 2 to 4): frozen, still not locked
+ await db.query("INSERT INTO mis_attendance_days(site_key,book_date,site,level,status) VALUES($1,'2026-12-18','Sasti OC',2,'waiting')",[key]);
+ for(const level of [2,3,4]){await db.query('UPDATE mis_attendance_days SET level=$1',[level]);refused=await make('2026-12-21');assert.equal(refused.status,423,'level '+level+' is not the lock');}
+ // the Directors approve: locked (level 5), the batch opens
+ await db.query("UPDATE mis_attendance_days SET level=5,status='locked'");
+ await closed('2026-12-21');
+ // 23 Dec: 19 Dec has a batch and is not locked, 20 Dec too; a second shift of 21 Dec waits for nothing new
+ refused=await make('2026-12-23');assert.equal(refused.status,423);assert.match(refused.data.error,/19-12-2026, 20-12-2026/);
+ // a date with no batch is waited for as well: 22 Dec has none, so 25 Dec names it
+ await db.query("INSERT INTO mis_attendance_days(site_key,book_date,site,level,status) VALUES($1,'2026-12-19','Sasti OC',5,'locked'),($1,'2026-12-20','Sasti OC',5,'locked'),($1,'2026-12-21','Sasti OC',5,'locked')",[key]);
+ refused=await make('2026-12-25');assert.equal(refused.status,423);assert.match(refused.data.error,/is not locked for 22-12-2026\./);
+ // "No work at site" marked and locked by the Directors is the answer of such a date
+ await db.query("INSERT INTO mis_attendance_days(site_key,book_date,site,level,status) VALUES($1,'2026-12-22','Sasti OC',5,'locked')",[key]);
+ await closed('2026-12-25');
+ // the OTP of Mohit / Manish Chadda lets a day that is not locked pass
+ refused=await make('2026-12-26');assert.equal(refused.status,423);assert.match(refused.data.error,/23-12-2026/);
+ const asked=await call('/api/vlb-batches/hr-gate/otp','POST',{site:'Sasti OC',date:'2026-12-26',shift:'S1',reason:'Director is travelling this week'});
+ assert.equal(asked.status,200,JSON.stringify(asked.data));assert.deepEqual(asked.data.dates,['2026-12-23']);
+ assert.match(sent[0].message,/Not locked by the Directors \(1 day\): 23-12-2026/);
+ const right=await call('/api/vlb-batches/hr-gate/otp/verify','POST',{id:asked.data.id,otp:sent[0].otp});assert.equal(right.status,200,JSON.stringify(right.data));
+ await closed('2026-12-26');
 });
