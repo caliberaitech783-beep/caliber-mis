@@ -8338,7 +8338,7 @@ registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:at
 // HR Pulse › Payroll Management › Salary Hold (owner, 1 Dec 2026): the same holds, from HR Pulse, with the shared key.
 registerSalaryHoldHr(app,{approval:salaryApproval});
 // HR Pulse › Payroll Management › Final Attendance Roster, view only: the rights and sites of the person's own Pulse-II sign-in.
-registerFinalRosterHr(app,{roster:finalRoster,sessionOf:misSessionOfLogin({pool,sessionStore,validateSession:(token,session)=>misCredentialClient.validateSession(token,session)}),getSiteScope:logBookScope});
+registerFinalRosterHr(app,{roster:finalRoster,sessionOf:misSessionOfLogin({pool,sessionStore,validateSession:(token,session)=>misCredentialClient.validateSession(token,session)}),getSiteScope:logBookScope,signInLocationGuard});
 // HR Pulse › Dashboard › Working now (owner, 3 Dec 2026): the logins seen in the last 3 minutes, for HR Pulse's server, with the shared key.
 registerWorkingNowHr(app,{working:createWorkingNowHr({pool})});
 // Salary Tracker (owner, 2 Dec 2026): one read-only line per site across payroll Sr 1 to 13, its people and their problems.
