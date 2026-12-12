@@ -8338,9 +8338,9 @@ registerSalaryRerun(app,{rerun:salaryRerun,requireSession});
 registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary,tracker:{places:asked=>salaryTracker.places(asked)},attendanceRead:read=>logBooks.attendanceRead(read)}),requireSession});
 // HR Pulse › Payroll Management › Salary Hold (owner, 1 Dec 2026): the same holds, from HR Pulse, with the shared key.
 registerSalaryHoldHr(app,{approval:salaryApproval});
-// HR Pulse › Payroll Management › Final Attendance Roster, view only: the rights and sites of the person's own Pulse-II sign-in.
+// HR Pulse › Payroll Management › Final Attendance Roster: the rights and sites of the person's own Pulse-II sign-in.
 const misSessionOfHrLogin=misSessionOfLogin({pool,sessionStore,validateSession:(token,session)=>misCredentialClient.validateSession(token,session)});
-registerFinalRosterHr(app,{roster:finalRoster,sessionOf:misSessionOfHrLogin,getSiteScope:logBookScope});
+registerFinalRosterHr(app,{roster:finalRoster,sessionOf:misSessionOfHrLogin,getSiteScope:logBookScope,signInLocationGuard});
 // HR Pulse › Payroll Management › Salary Processing and Other Income & Deductions as HR Pulse's own pages (owner, 12 Dec 2026):
 // every salary route again under one address, for HR Pulse's server, run as the person's own live Pulse-II sign-in.
 registerSalaryProcessingHr(app,{router:express.Router(),sessionOf:misSessionOfHrLogin,register:(router,requireSession)=>{
