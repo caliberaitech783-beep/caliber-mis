@@ -1,20 +1,17 @@
 // Request correction from the card status screen (development request, 8 Dec 2026).
-// A scan card with an issue is opened from its issue box; Request correction then opens the SAVED card that issue
+// From any scan review, Request correction opens the SAVED card that issue
 // points at (the machine's previous card, or the card a warning names) beside the scan of the card under review, and
 // an MIS user corrects named fields of that saved card from its paper (server/routes/vlb-card-correction.mjs).
 // This file holds what the screen and the tests share: where the button is offered, which saved cards a warning
 // names, and the changes a filled form asks for.
 
-// Issue boxes always offer correction on eligible cards. General review can also reach a named previous card.
-export const REQUEST_CORRECTION_GROUPS=Object.freeze(['brown','red','error','wrong-door','wrong-caliber','wrong-hmr','wrong-kmr','mws-ted']);
 export const REQUEST_CORRECTION_REVIEW_FROM='2026-12-02';
 export const requestCorrectionReviewAllowed=date=>/^\d{4}-\d{2}-\d{2}$/.test(String(date||''))&&date>=REQUEST_CORRECTION_REVIEW_FROM;
-export function requestCorrectionOffered(group,card){
- if(!card||['queued','reading','posted'].includes(card.status)||!requestCorrectionReviewAllowed(card.draft?.bookDate))return false;
- if(REQUEST_CORRECTION_GROUPS.includes(group))return true;
- if(!['all','actionable',''].includes(group))return false;
- const {errors=[],warnings=[]}=card.checks||{};
- return [...errors,...warnings].some(message=>/\b(?:HMR|KMR)\b/i.test(message)&&/\bprevious card\b/i.test(message)&&mentionedBooks(message).length>0);
+// Use the card's full checks, even when the current view focuses on just one field.
+export function requestCorrectionOffered({reviewActionable,bookDate,reviewErrors,blockingReviewWarnings,manualIssues,machineIssues,bdFallbackMissing,cardError}){
+ return Boolean(reviewActionable&&requestCorrectionReviewAllowed(bookDate)&&(
+  reviewErrors.length||blockingReviewWarnings.length||Object.keys(manualIssues).length||machineIssues.length||bdFallbackMissing||cardError
+ ));
 }
 
 // The fields of each book, with the labels the form shows.
