@@ -33,6 +33,8 @@ const stamp=at=>new Date(at).toISOString();
 const lastWord=r=>Math.max(...[r.requestedAt,r.claimedAt,r.stageAt,...(r.updates||[]).map(u=>u.at)].map(v=>Date.parse(v)||0));
 const withUpdate=(r,at,text)=>({...r,updates:[...(r.updates||[]),{at:stamp(at),text:clean(text,300)}].slice(-MAX_UPDATES)});
 const userId=r=>String(r.requestedBy?.login||'').toUpperCase();
+// The answer when another fix is still open: which action, who started it, and when it is expected live.
+const oneAtATime=r=>`Another fix is still open: ${r.actionName||r.action}, started by ${r.auto?'Autopilot':(r.requestedBy?.name||userId(r)||'a user')}. Fix it opens again once that one is live or has ended.`;
 const who=r=>{if(r.auto)return 'Autopilot (the Speed report found it red; nobody pressed Fix it)';const name=r.requestedBy?.name||'',id=userId(r);return name&&name.toUpperCase()!==id?`${name} (user ID ${id})`:`user ID ${id||'unknown'}`;};
 const slowText=r=>`${r.actionName} was ${r.colour==='red'?'over its limit (red)':'close to its limit (orange)'} on ${r.date}, ${blockLabel(r.start)} India time.`;
 
@@ -114,6 +116,10 @@ export function registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity,hi
    const answer=await withList(async(list,save)=>{
     const open=list.find(r=>r.action===action.key&&isOpenFix(r.status));
     if(open)return {already:true,request:shown(open,list)};
+    // One fix at a time (owner, 12 Dec 2026): "till the time the request is not live other user cannot be allowed
+    // to fix it". While any fix is open, nobody may start another, whatever the action.
+    const busy=list.find(r=>isOpenFix(r.status));
+    if(busy)fail(oneAtATime(busy),409);
     const today=istHour(now()).date;
     const asked=list.filter(r=>!r.auto&&istHour(new Date(r.requestedAt).getTime()).date===today).length;
     if(asked>=SPEED_FIX_DAILY)fail(`${SPEED_FIX_DAILY} fixes were already asked for today. Ask again tomorrow.`,429);
@@ -244,6 +250,8 @@ export function registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity,hi
    const started=[],skipped=[],next=[...list];
    for(const row of rows){
     const action=SPEED_ACTIONS.find(a=>a.key===row.key);
+    const busy=next.find(r=>isOpenFix(r.status));
+    if(busy){skipped.push(`${row.key}: a fix is still open (${busy.actionName||busy.action})`);continue;}
     if(next.some(r=>r.action===row.key&&(isOpenFix(r.status)||at-Date.parse(r.requestedAt)<SAME_ACTION_MS))){skipped.push(`${row.key}: asked in the last 24 hours`);continue;}
     if(count>=SPEED_FIX_AUTO_DAILY){skipped.push(`${row.key}: ${SPEED_FIX_AUTO_DAILY} automatic fixes today`);continue;}
     const request=newRequest({date:day,start:block,action,row,login:AUTOPILOT_LOGIN,name:'Autopilot',auto:true,

@@ -36,7 +36,7 @@ async function setup({recipients=async()=>[],autoOn=async()=>true,startedAt=Date
  return {call,clock,sent,audits,drains,outbox,fix,hours,calls,close:async()=>{server.close();await db.close();}};
 }
 
-test('a user asks once per slow action; only a red or orange action; five a day; the agent takes one at a time',async t=>{
+test('a user asks once per slow action; only a red or orange action; one fix open at a time; five a day',async t=>{
  const s=await setup();t.after(s.close);
  assert.equal((await s.call('/api/speed-fix/request',{body:{date:'2026-12-12',start:10,action:'auto-save'}})).code,401);
  assert.equal((await s.call('/api/speed-fix/request',{login:'anoop',body:{date:'2026-12-12',start:10,action:'vlb-open'}})).code,409);
@@ -46,8 +46,10 @@ test('a user asks once per slow action; only a red or orange action; five a day;
  // The same slow action again: told it is already in hand, no second request.
  const again=await s.call('/api/speed-fix/request',{login:'dhruv',body:{date:'2026-12-12',start:10,action:'auto-save'}});
  assert.equal(again.already,true);assert.equal(again.request.id,first.request.id);
- assert.equal((await s.call('/api/speed-fix/request',{login:'anoop',body:{date:'2026-12-12',start:10,action:'scan-list'}})).request.colour,'orange');
- assert.equal(s.audits.length,2);
+ // One fix at a time (owner, 12 Dec): while it is open nobody may start another, whatever the action.
+ const blocked=await s.call('/api/speed-fix/request',{login:'dhruv',body:{date:'2026-12-12',start:10,action:'scan-list'}});
+ assert.equal(blocked.code,409);assert.match(blocked.error,/Another fix is still open: Card auto-save, started by ANOOP\. Fix it opens again once that one is live or has ended\./);
+ assert.equal(s.audits.length,1);
  // The agent: only with its identity; takes the oldest; one at a time.
  assert.equal((await s.call('/api/speed-fix/claim',{token:'nope'})).code,401);
  const taken=await s.call('/api/speed-fix/claim',{token:'agent'});
@@ -55,10 +57,11 @@ test('a user asks once per slow action; only a red or orange action; five a day;
  assert.equal((await s.call('/api/speed-fix/claim',{token:'agent'})).request,null);
  await s.call('/api/speed-fix/finish',{token:'agent',body:{id:first.request.id,status:'pr',prNumber:812,summary:'Reads the entry once.'}});
  const list=(await s.call('/api/speed-fix/requests',{login:'anoop',method:'GET'})).requests;
- assert.deepEqual(list.map(r=>[r.action,r.status,r.prNumber]),[['scan-list','waiting',null],['auto-save','checks',812]]);
- // One run at a time until it is live or has ended: the next waits while the first is tested and released.
- assert.equal((await s.call('/api/speed-fix/claim',{token:'agent'})).request,null);
+ assert.deepEqual(list.map(r=>[r.action,r.status,r.prNumber]),[['auto-save','checks',812]]);
+ assert.equal((await s.call('/api/speed-fix/request',{login:'dhruv',body:{date:'2026-12-12',start:10,action:'scan-list'}})).code,409);
+ // Once it is live, Fix it opens again.
  await s.call('/api/speed-fix/finish',{token:'agent',body:{id:first.request.id,status:'live'}});
+ assert.equal((await s.call('/api/speed-fix/request',{login:'dhruv',body:{date:'2026-12-12',start:10,action:'scan-list'}})).request.colour,'orange');
  assert.equal((await s.call('/api/speed-fix/claim',{token:'agent'})).request.action,'scan-list');
  // A run that never reports back is marked failed after 3 hours.
  s.clock.at+=3*3600000+1;
@@ -187,27 +190,31 @@ test('automatic Fix it: not after a release, not when A35 is OFF, at most 3 a da
  assert.deepEqual(await c.fix.autoCheck(),{block:'2026-12-12:10',started:[],skipped:'A35 is OFF'});
  const d=await setup();t.after(d.close);
  d.hours[10]={'auto-save':red(d.calls),'vlb-open':d.calls(3000,[...Array(8).fill(1000),9000,9000]),'scan-open':d.calls(3000,[...Array(8).fill(1000),9000,9000]),'scan-list':d.calls(2000,[...Array(8).fill(500),9000,9000])};
+ // One fix open at a time: the first red action starts, the others wait for a later block.
  const r=await d.fix.autoCheck();
- assert.equal(r.started.length,SPEED_FIX_AUTO_DAILY);assert.match(r.skipped,/3 automatic fixes today/);
+ assert.equal(r.started.length,1);assert.equal(r.skipped.split('; ').length,3);assert.match(r.skipped,/: a fix is still open \(/);
+ const finish=async()=>{const open=(await d.call('/api/speed-fix/requests',{login:'anoop',method:'GET'})).requests.find(x=>x.status==='waiting');await d.call('/api/speed-fix/finish',{token:'agent',body:{id:open.id,status:'no-fix'}});};
+ for(const block of [12,14]){await finish();d.hours[block]=d.hours[10];d.clock.at+=2*3600000;assert.equal((await d.fix.autoCheck()).started.length,1);}
+ await finish();d.hours[16]=d.hours[10];d.clock.at+=2*3600000;
+ const fourth=await d.fix.autoCheck();
+ assert.deepEqual(fourth.started,[]);assert.match(fourth.skipped,/3 automatic fixes today/);
 });
 
-test('the night window: a fix that passed waits as ready, new fixes are still taken, and it goes live from 2 AM one at a time',async t=>{
+test('the night window: a fix that passed waits as ready, no other fix starts meanwhile, and it goes live from 2 AM',async t=>{
  const s=await setup();t.after(s.close);
  const one=(await s.call('/api/speed-fix/request',{login:'anoop',body:{date:'2026-12-12',start:10,action:'auto-save'}})).request;
  await s.call('/api/speed-fix/claim',{token:'agent'});
  await s.call('/api/speed-fix/progress',{token:'agent',body:{id:one.id,status:'ready',prNumber:830,text:'Every test passed.'}});
- // In the day: nothing to release; a second fix may start meanwhile.
+ // In the day: nothing to release; and while it waits, no other fix may be asked for.
  assert.equal((await s.call('/api/speed-fix/claim-release',{token:'agent'})).request,null);
- const two=(await s.call('/api/speed-fix/request',{login:'anoop',body:{date:'2026-12-12',start:10,action:'scan-list'}})).request;
- assert.equal((await s.call('/api/speed-fix/claim',{token:'agent'})).request.id,two.id);
- await s.call('/api/speed-fix/progress',{token:'agent',body:{id:two.id,status:'ready',prNumber:831,text:'Every test passed.'}});
+ assert.equal((await s.call('/api/speed-fix/request',{login:'anoop',body:{date:'2026-12-12',start:10,action:'scan-list'}})).code,409);
  // A ready fix is not marked failed for waiting all day.
  s.clock.at=Date.parse('2026-12-13T02:05:00+05:30');
  const night=await s.call('/api/speed-fix/claim-release',{token:'agent'});
  assert.equal(night.request.id,one.id);assert.equal(night.request.status,'releasing');assert.equal(night.request.prNumber,830);
  assert.equal((await s.call('/api/speed-fix/claim-release',{token:'agent'})).request,null);
  await s.call('/api/speed-fix/finish',{token:'agent',body:{id:one.id,status:'live'}});
- assert.equal((await s.call('/api/speed-fix/claim-release',{token:'agent'})).request.id,two.id);
+ assert.equal((await s.call('/api/speed-fix/request',{login:'anoop',body:{date:'2026-12-12',start:10,action:'scan-list'}})).request.status,'waiting');
  assert.equal((await s.call('/api/speed-fix/claim-release',{token:'nope'})).code,401);
 });
 
