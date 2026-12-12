@@ -8,15 +8,31 @@
 // 2. pageSteps: how long each step of the page read took over the last 200 reads, so the speed page names the step
 //    that is still slow instead of the whole page only.
 
+// 3. At most `pages` VLB page reads use side reads at the same moment on this server (12 Dec 2026, owner: "make sure
+//    existing work is not hurt"). On 12 Dec 2026, 14:00 to 16:00, many batch screens refreshing together each took two
+//    side connections, the 10 connections stayed full and card auto-saves waited 31 s on average. Another page read that
+//    starts meanwhile keeps every read on its own connection (as before 12 Dec 2026): the same answer, never a wait.
+//    MIS_VLB_SIDE_READ_PAGES sets how many (default 1); MIS_VLB_PAGE_SIDE_READS=false still turns side reads off.
+let forkingPages=0;
+export function sideReadPages(env=process.env){
+ const value=Number(env.MIS_VLB_SIDE_READ_PAGES);
+ return String(env.MIS_VLB_SIDE_READ_PAGES??'').trim()!==''&&Number.isInteger(value)&&value>=0&&value<=20?value:1;
+}
+export const sideReadStatus=()=>({forkingPages,allowed:sideReadPages()});
+
 // Only a real connection pool (node-postgres: waitingCount and options.max) is forked. A pool that hands out one
 // connection at a time (the test databases) would wait for the page's own connection forever, so it gets none.
-export function pageFork(pool,{extra=2}={}){
+export function pageFork(pool,{extra=2,pages=sideReadPages()}={}){
  if(!pool||typeof pool.connect!=='function'||!Number.isFinite(pool.waitingCount)||!(Number(pool.options?.max)>extra))return null;
  if(process.env.MIS_VLB_PAGE_SIDE_READS==='false')return null;
- let running=0;const queue=[];
- const next=()=>{if(running<extra&&queue.length){running++;queue.shift()();}};
+ let running=0,holding=false;const queue=[];
+ // This page holds one of the server's side-read places while any of its side reads runs or waits, and gives it back
+ // as soon as none does.
+ const settle=()=>{if(holding&&!running&&!queue.length){holding=false;forkingPages--;}};
+ const next=()=>{if(running<extra&&queue.length){running++;queue.shift()();}settle();};
  return fn=>{
   if(pool.waitingCount>0)return null;
+  if(!holding){if(forkingPages>=pages)return null;holding=true;forkingPages++;}
   return new Promise((resolve,reject)=>{
    queue.push(async()=>{
     let db=null;
