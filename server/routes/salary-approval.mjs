@@ -16,6 +16,7 @@
 // who has it: saved → RHR, rhr_passed → Director, approved, or returned → Office HR. A hold belongs to the person's
 // salary of that site and month, so it stands when Office HR saves the calculation again. Every step is kept in
 // mis_salary_trail with the time and the user. An MIS administrator reads here and never reviews or approves.
+import {idLabel} from '../../shared/trial-id.mjs';
 import {randomUUID} from 'node:crypto';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {REGION_DATA} from '../../shared/region-scope.mjs';
@@ -65,7 +66,7 @@ const holdOut=row=>row&&{id:Number(row.id),number:row.employee_number,name:row.e
 // A release asked from the hold salary ledger is kept as a release with `ledger` set; the screen knows it as 'ledger'.
 const otpOut=row=>row&&{id:row.id,purpose:row.ledger?'ledger':row.purpose,number:row.employee_number||'',name:row.employee_name||'',reason:row.reason,sentTo:row.sent_to||[],channels:row.channels||[],expiresAt:row.expires_at,requestedAt:row.requested_at,requestedBy:row.requested_name||row.requested_by,
  paidTo:row.bank?`${row.bank.bankName?row.bank.bankName+' ':''}a/c ${maskAccount(row.bank.accountNo)} · IFSC ${maskIfsc(row.bank.ifsc)}`:''};
-const trailOut=row=>({at:row.at,action:row.action,calcNo:row.calc_no,role:row.role,by:row.by_name||row.by_login,employeeId:row.employee_number?'CMPL'+row.employee_number:'',name:row.employee_name||'',remark:row.remark||'',details:row.details||{}});
+const trailOut=row=>({at:row.at,action:row.action,calcNo:row.calc_no,role:row.role,by:row.by_name||row.by_login,employeeId:row.employee_number?idLabel('CMPL',row.employee_number):'',name:row.employee_name||'',remark:row.remark||'',details:row.details||{}});
 
 // salary: the salary module (its ensure() makes mis_salary_runs). roster: the Final Attendance Roster (monthLocked,
 // siteRoster). approvers(): the attendance approvers ([{level,scope,login}]); Level 4 are the Directors who get the OTP.
@@ -177,7 +178,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    if(refusal)throw stop(refusal,!held||hasTurn(run.status,role));
    await client.query("UPDATE mis_salary_holds SET ended_at=$2,ended_how='removed',ended_by=$3,ended_name=$4 WHERE id=$1",[held.id,at_,by.login,by.name]);
    await note(client,run,{action:'hold-removed',role:turnOf(run.status),by,at:at_,person:{number:held.employee_number,name:held.employee_name},remark:held.remark});
-   return {site:at.site,month,calcNo:run.calc_no,employeeId:'CMPL'+held.employee_number,name:held.employee_name};
+   return {site:at.site,month,calcNo:run.calc_no,employeeId:idLabel('CMPL',held.employee_number),name:held.employee_name};
   });
  }
  // RHR's Save and the Director's Approve: every salary not on hold passes on. The roster must still be the one the sheet was made from.
@@ -353,14 +354,14 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
     await notices?.queue(client,{site:row.site,siteKey:row.site_key,month:row.month,calcNo:run.calc_no,kind:'released',actor:by.login,details:{scheme:schemeName(at),name:held.employee_name,amount:pay.amount}});
     // The released salary's HR Pulse loans are recovered now.
     await loanSync(client,run,'record',recoveryLines([line]));
-    result={purpose:'ledger',site:row.site,month:row.month,calcNo:run.calc_no,employeeId:'CMPL'+held.employee_number,name:held.employee_name,remark:held.remark,toPay:pay.amount,directors:row.sent_to||[]};
+    result={purpose:'ledger',site:row.site,month:row.month,calcNo:run.calc_no,employeeId:idLabel('CMPL',held.employee_number),name:held.employee_name,remark:held.remark,toPay:pay.amount,directors:row.sent_to||[]};
    }else if(row.purpose==='release'){
     const held=(await client.query('SELECT * FROM mis_salary_holds WHERE id=$1 AND ended_at IS NULL FOR UPDATE',[row.hold_id])).rows[0];
     if(!held)await lapse('This salary is not on hold any more.');
     if(run.status!=='rhr_passed')await lapse('This sheet is not with the Director any more. Ask for a new OTP.');
     await client.query("UPDATE mis_salary_holds SET ended_at=$2,ended_how='released',ended_by=$3,ended_name=$4,otp_id=$5 WHERE id=$1",[held.id,at_,row.requested_by,row.requested_name||row.requested_by,row.id]);
     await note(client,run,{action:'released',role:'Director',by:{login:row.requested_by,name:row.requested_name||row.requested_by},at:at_,person:{number:held.employee_number,name:held.employee_name},remark:held.remark,details:{...details,heldBy:held.held_name||held.held_by,heldRole:held.held_role}});
-    result={purpose:'release',site:row.site,month:row.month,calcNo:run.calc_no,employeeId:'CMPL'+held.employee_number,name:held.employee_name,remark:held.remark,directors:row.sent_to||[]};
+    result={purpose:'release',site:row.site,month:row.month,calcNo:run.calc_no,employeeId:idLabel('CMPL',held.employee_number),name:held.employee_name,remark:held.remark,directors:row.sent_to||[]};
    }else{
     if(run.status!=='approved')await lapse('This sheet is not approved any more.');
     // Money that went to the bank cannot be taken back by opening the sheet: an OTP asked before the export lapses.
@@ -432,7 +433,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    await client.query("UPDATE mis_salary_otps SET status='cancelled' WHERE hold_id=$1 AND status='sent'",[held.id]);
    await note(client,run,{action:'released',role:'Director',by,at:at_,person:{number:held.employee_number,name:held.employee_name},remark:held.remark,
     details:{via,heldBy:held.held_name||held.held_by,heldRole:held.held_role,toPay:Number(held.to_pay)||0}});
-   return {site:held.site,month:held.month,calcNo:run.calc_no,employeeId:'CMPL'+held.employee_number,name:held.employee_name,remark:held.remark,toPay:Number(held.to_pay)||0,by:by.name};
+   return {site:held.site,month:held.month,calcNo:run.calc_no,employeeId:idLabel('CMPL',held.employee_number),name:held.employee_name,remark:held.remark,toPay:Number(held.to_pay)||0,by:by.name};
   });
  }
  // The live sheets of a month, every location and scheme: what the Salary Hold page offers to open.
@@ -472,13 +473,13 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
   for(const step of steps.filter(s=>s.action==='rhr-passed')){
    if(passed.has(placeKey(step)))continue;
    const holds=(await pool.query('SELECT id,employee_number,employee_name,remark,held_role,held_name,held_by,to_pay FROM mis_salary_holds WHERE site_key=$1 AND month=$2 AND scheme=$3 AND ended_at IS NULL ORDER BY held_at,id',[step.site_key,step.month,step.scheme||'ALL'])).rows;
-   passed.set(placeKey(step),holds.map(h=>({holdId:Number(h.id),employeeId:'CMPL'+h.employee_number,name:h.employee_name,remark:h.remark,role:h.held_role,by:h.held_name||h.held_by,toPay:Number(h.to_pay)||0})));
+   passed.set(placeKey(step),holds.map(h=>({holdId:Number(h.id),employeeId:idLabel('CMPL',h.employee_number),name:h.employee_name,remark:h.remark,role:h.held_role,by:h.held_name||h.held_by,toPay:Number(h.to_pay)||0})));
   }
   // A full page moves the cursor only to its last line, so the rest comes on the next ask.
   const trailNext=steps.length===200?String(steps[199].id):String(last.trail),runNext=saves.length===100?String(saves[99].id):String(last.run);
   return {trailAfter:trailNext,runAfter:runNext,
    steps:steps.map(step=>({id:String(step.id),action:step.action,site:step.site,month:step.month,monthLabel:monthLabel(step.month),scheme:RUN_SCHEME_LABEL[step.scheme]||'',calcNo:step.calc_no,role:step.role,
-    by:step.by_name||step.by_login,byLogin:step.by_login,employeeId:step.employee_number?'CMPL'+step.employee_number:'',name:step.employee_name||'',remark:step.remark||'',details:step.details||{},
+    by:step.by_name||step.by_login,byLogin:step.by_login,employeeId:step.employee_number?idLabel('CMPL',step.employee_number):'',name:step.employee_name||'',remark:step.remark||'',details:step.details||{},
     ...(step.action==='rhr-passed'?{holds:passed.get(placeKey(step))||[]}:{})})),
    saves:saves.map(run=>({id:String(run.id),site:run.site,month:run.month,monthLabel:monthLabel(run.month),scheme:RUN_SCHEME_LABEL[run.scheme]||'',calcNo:run.calc_no,by:run.saved_name||run.saved_by,
     employees:Number(run.totals?.employees)||0,toPay:Number(run.totals?.toPay)||0}))};

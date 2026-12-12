@@ -12,6 +12,7 @@
 //  - Every night, from HR_MATCH_HOUR in India, both whole lists are matched once: whatever the minute copy missed
 //    is corrected, and the result ("the same" or what was corrected) is kept for the screen and told on Telegram
 //    when the lists were not the same. A site HR Pulse has no line for (Lalpeth) is left as it is.
+import {idLabel,trialKey} from '../../shared/trial-id.mjs';
 import {planHrChanges,HR_CHANGE_EXISTING_FIELDS,HR_COPY_STOP_LIMIT,nameKey} from '../../shared/hr-employee-changes.mjs';
 import {recordNumber,employeeNumber,hrSiteName} from '../../shared/hr-employee-master.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
@@ -35,8 +36,22 @@ const SETTINGS_SCHEMA="CREATE TABLE IF NOT EXISTS app_settings(setting_key TEXT 
 const READ_SQL='SELECT setting_value FROM app_settings WHERE setting_key=$1';
 const SAVE_SQL=`INSERT INTO app_settings (setting_key,setting_value,updated_at) VALUES ($1,$2::jsonb,NOW())
  ON CONFLICT (setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value,updated_at=NOW()`;
-// The number of an Employee ID in the database, read like employeeNumber() (CMPL123 = CMLL123 = 123).
-const numberOf=field=>`NULLIF(substring(regexp_replace(upper(COALESCE(record_data->>'${field}','')),'[[:space:]/-]','','g') from '^(?:CMPL|CMLL)?0*([1-9][0-9]{0,8})$'),'')`;
+// The number of an Employee ID in the database, read like employeeNumber() (CMPL123 = CMLL123 = 123; a trial form
+// number TF/2026-27/014 = 926000014).
+const bare=field=>`regexp_replace(upper(COALESCE(record_data->>'${field}','')),'[[:space:]/-]','','g')`;
+const numberOf=field=>`CASE WHEN upper(btrim(COALESCE(record_data->>'${field}',''))) ~ '^TF/[0-9]{4}-[0-9]{2}/[0-9]{1,6}$' THEN '9'||substr(${bare(field)},5,2)||lpad((substr(${bare(field)},9))::int::text,6,'0') ELSE NULLIF(substring(${bare(field)} from '^(?:CMPL|CMLL)?0*([1-9][0-9]{0,8})$'),'') END`;
+// Rows kept by employee number move from the trial form number to the Employee ID at joining. Locked roster months and
+// approved salary sheets keep what they held.
+export const RENAMED_TABLES=['mis_roster_punch_sanctions','mis_roster_staff_ot','mis_roster_day_corrections','mis_roster_ot_edits','mis_leave_records','mis_salary_master','mis_salary_adjustments'];
+async function renameRows(client,{from,to}){
+ for(const table of RENAMED_TABLES){
+  if(!(await client.query('SELECT to_regclass($1) AS found',[table])).rows[0]?.found)continue;
+  // A table that already holds the new number for the same day keeps its own row.
+  await client.query('SAVEPOINT hr_copy_rename');
+  try{await client.query(`UPDATE ${table} SET employee_number=$2 WHERE employee_number=$1`,[from,to]);}
+  catch(error){if(error.code!=='23505')throw error;await client.query('ROLLBACK TO SAVEPOINT hr_copy_rename');}
+ }
+}
 // Only the fields the plan reads, and only the people asked for: never the whole master (about 44 MB).
 export const EXISTING_FOR_SQL=`SELECT id,master_name,jsonb_build_object(${HR_CHANGE_EXISTING_FIELDS.map(field=>`'${field}',record_data->'${field}'`).join(',')}) AS record_data
  FROM master_records WHERE master_name IN('Employee master','ERP Employee master')
@@ -75,7 +90,8 @@ export function createHrEmployeeMinuteCopy({pool,hr,now=()=>Date.now(),alert=asy
 
  // Plans and writes the changes of these people in one transaction. decide(plan) may refuse (the stop).
  async function copyPeople(numbers,lines,{accepted={},decide=()=>''}={}){
-  const wanted=[...new Set(numbers.map(value=>employeeNumber(value)).filter(Boolean))],asked=new Set(wanted);
+  const forms=(Array.isArray(lines)?lines:[]).map(line=>trialKey(line.trialId)).filter(Boolean);
+  const wanted=[...new Set([...numbers.map(value=>employeeNumber(value)),...forms].filter(Boolean))],asked=new Set(wanted);
   const client=await pool.connect();
   try{
    await client.query('BEGIN');
@@ -88,6 +104,7 @@ export function createHrEmployeeMinuteCopy({pool,hr,now=()=>Date.now(),alert=asy
    for(let from=0;from<plan.updates.length;from+=CHUNK)await client.query(UPDATE_SQL,[JSON.stringify(plan.updates.slice(from,from+CHUNK).map(row=>({id:row.id,d:row.patch})))]);
    for(let from=0;from<plan.inserts.length;from+=CHUNK)await client.query(INSERT_SQL,[JSON.stringify(plan.inserts.slice(from,from+CHUNK))]);
    if(plan.offIds.length)await client.query(OFF_SQL,[plan.offIds,at]);
+   for(const rename of plan.renames)await renameRows(client,rename);
    // Another site in HR Pulse: a dated move from today, kept in the site history and on the register of moves.
    const notMoved=[];
    for(const move of plan.moves){
@@ -237,7 +254,7 @@ export function createHrEmployeeMinuteCopy({pool,hr,now=()=>Date.now(),alert=asy
   if(!item)throw fail(404,'This change is no longer held.');
   if(!['other-name','old-person'].includes(item.reason))throw fail(409,'This one is corrected in HR Pulse; it cannot be accepted here.');
   const lines=((await hr.employees()).employees||[]).filter(line=>employeeNumber(line.employeeId)===wanted);
-  if(lines.length!==1)throw fail(409,lines.length?`CMLL${wanted} is on ${lines.length} lines in HR Pulse. It has to be corrected there.`:`HR Pulse no longer holds CMLL${wanted}.`);
+  if(lines.length!==1)throw fail(409,lines.length?`${idLabel('CMLL',wanted)} is on ${lines.length} lines in HR Pulse. It has to be corrected there.`:`HR Pulse no longer holds ${idLabel('CMLL',wanted)}.`);
   const accepted={...(state.accepted||{}),[wanted]:nameKey(lines[0].name)};
   const {plan,notMoved}=await copyPeople([wanted],lines,{accepted});
   const at=iso(),held=heldAfter(state.held,[wanted],[...plan.held,...notMoved],at);

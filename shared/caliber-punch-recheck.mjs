@@ -7,6 +7,7 @@
 //
 // The server (GET /api/caliber-recheck/punches, server/routes/caliber-recheck.mjs) reads the punches and the cards;
 // this file only matches them, so it runs in a test without a database.
+import {idLabel} from './trial-id.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {employeeNumber} from './hr-employee-master.mjs';
 import {drivesOrOperates,employeeDesignation,EMPLOYEE_LISTS} from './caliber-id-check.mjs';
@@ -33,7 +34,7 @@ export function personAt(byNumber,number,siteKey){
  const row=working.find(one=>siteOfRecord(one.record_data)===siteKey)||working[0]||rows[0];
  if(!row)return null;
  const record=row.record_data||{};
- return {rowId:String(row.id),number,caliberId:text(record.caliberCode||record.caliberId)||'CMLL'+number,name:text(record.name||record.employee),designation:employeeDesignation(record),left:leftRecord(record)};
+ return {rowId:String(row.id),number,caliberId:text(record.caliberCode||record.caliberId)||idLabel('CMLL',number),name:text(record.name||record.employee),designation:employeeDesignation(record),left:leftRecord(record)};
 }
 
 // days:     the punch days (shared/trip-biometric-check.mjs mergeBiometricDays): {caliberCode, date, site, inTime, outTime, source}

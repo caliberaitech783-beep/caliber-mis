@@ -8,6 +8,7 @@
 // the file is removed. One person is taken off with the Delete button beside their row (7 Dec 2026), which asks for the
 // same OTP for the same list without them. Nothing changes until the OTP is entered; every OTP is valid 60 minutes.
 // Server: server/routes/pay-lists.mjs. Applied in the salary sheet: server/routes/salary.mjs → salaryLine.
+import {idLabel,trialKey} from './trial-id.mjs';
 import {PH_OTP_NAME,PH_OTP_MINUTES} from './ph-master.mjs';
 import {otpPeopleNames} from './roster-correction.mjs';
 import {formatDisplayDateTime} from './date-time-format.mjs';
@@ -26,7 +27,7 @@ const text=value=>value===null||value===undefined?'':String(value).trim();
 const key=value=>text(value).toUpperCase().replace(/[^A-Z0-9]/g,'');
 const ID_HEADINGS=['EMPLOYEEID','EMPID','EMPLOYEECODE','EMPCODE','CALIBERID','CALIBERCODE','EMPLOYEENO','ID'];
 const NAME_HEADINGS=['NAME','EMPLOYEENAME','EMPNAME'];
-export const payListNumber=value=>{const m=text(value).toUpperCase().replace(/[\s-]+/g,'').replace(/\.0+$/,'').match(/^(?:CMPL|CMLL)?0*(\d{1,9})$/);return m?m[1]:'';};
+export const payListNumber=value=>{if(trialKey(value))return trialKey(value);const m=text(value).toUpperCase().replace(/[\s-]+/g,'').replace(/\.0+$/,'').match(/^(?:CMPL|CMLL)?0*(\d{1,9})$/);return m?m[1]:'';};
 
 // rows: the sheet as arrays of cells → {people:[{number,employeeId,name,row}],problems:[{row,employeeId,why}],found}.
 // The heading row (Employee ID; Name is optional) is looked for in the first ten rows.
@@ -41,7 +42,7 @@ export function readPayListSheet(rows){
   const row=headingRow+index+2,employeeId=text(cells[idAt]),number=payListNumber(employeeId),name=nameAt<0?'':text(cells[nameAt]).slice(0,120);
   if(!number)return problems.push({row,employeeId,why:'Employee ID not understood.'});
   if(seen.has(number))return problems.push({row,employeeId,why:'This Employee ID is twice in the file.'});
-  seen.add(number);people.push({number,employeeId:'CMPL'+number,name,row});
+  seen.add(number);people.push({number,employeeId:idLabel('CMPL',number),name,row});
  });
  if(people.length>PAY_LIST_MAX)problems.push({row:0,employeeId:'',why:`A list holds at most ${PAY_LIST_MAX} people; the file has ${people.length}.`});
  return {people,problems,found:true};
@@ -54,7 +55,7 @@ export function payListChange(now=[],next=[]){
 }
 
 const OTP_LINES=20;
-const named=(people,sign)=>{const shown=people.slice(0,OTP_LINES),more=people.length-shown.length;return [...shown.map(p=>`${sign} CMPL${p.number} ${text(p.name)}`.trim()),...(more>0?[`… and ${more} more`]:[])];};
+const named=(people,sign)=>{const shown=people.slice(0,OTP_LINES),more=people.length-shown.length;return [...shown.map(p=>`${sign} ${idLabel('CMPL',p.number)} ${text(p.name)}`.trim()),...(more>0?[`… and ${more} more`]:[])];};
 // The OTP message: the list, the site, how many people it adds and removes, and who they are.
 export function payListOtpText({kind,site,requestedBy,added=[],removed=[],total=0,otp,money='',again=false}){
  const list=PAY_LISTS[kind];
@@ -79,8 +80,8 @@ const sanctionedName=row=>payListSanctionedBy(row.kind,row.sent_to);
 export function payListRecord(row,{added=[],removed=[]}={}){
  if(!row||row.status!=='used')throw new Error('This list change was not sanctioned with the OTP.');
  const list=PAY_LISTS[row.kind],addedSet=new Set(added.map(text));
- const people=(row.people||[]).map(p=>({number:text(p.number),employeeId:'CMPL'+text(p.number),name:text(p.name),change:addedSet.has(text(p.number))?'Added':'Already on the list'})).sort(byNumber);
- const gone=removed.map(p=>({number:text(p.number),employeeId:'CMPL'+text(p.number),name:text(p.name)})).sort(byNumber);
+ const people=(row.people||[]).map(p=>({number:text(p.number),employeeId:idLabel('CMPL',text(p.number)),name:text(p.name),change:addedSet.has(text(p.number))?'Added':'Already on the list'})).sort(byNumber);
+ const gone=removed.map(p=>({number:text(p.number),employeeId:idLabel('CMPL',text(p.number)),name:text(p.name)})).sort(byNumber);
  return {requestId:row.id,kind:row.kind,label:list?.label||row.kind,effect:list?.effect||'',site:row.site,total:people.length,people,removed:gone,
   addedCount:people.filter(p=>p.change==='Added').length,removedCount:gone.length,askedBy:row.requested_name||row.requested_by,askedLogin:row.requested_by,askedAt:row.requested_at,
   sentTo:[...(row.sent_to||[])],enteredBy:row.used_by||'',sanctionedAt:row.used_at,sanctionedBy:sanctionedName(row)};

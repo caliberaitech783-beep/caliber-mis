@@ -5,6 +5,7 @@
 //   the people of a site: the list → one person day by day → the cards of a day.
 // Words and counting: shared/payroll-steps.mjs. Reads: server/routes/payroll-dashboard.mjs. It reads only; no amount
 // and no bank detail is ever on these steps.
+import {idLabel} from '../shared/trial-id.mjs';
 import React,{useEffect,useRef,useState} from 'react';
 import {monthLabel} from '../shared/final-roster.mjs';
 import {istTime} from '../shared/attendance-approval.mjs';
@@ -42,7 +43,7 @@ export function PersonDays({session,fetcher,ReportSection,site,month,number,firs
    .then(answer=>{if(run.current===mine)setPerson(answer);}).catch(e=>{if(run.current===mine){setError(e.message);setPerson(null);}});
   return()=>{run.current++;};
  },[site,month,number,refresh]);
- const who=person?[person.employeeId,person.name].filter(Boolean).join(' '):'CMPL'+number;
+ const who=person?[person.employeeId,person.name].filter(Boolean).join(' '):idLabel('CMPL',number);
  const cards=dayPick?<PersonCards key={site+dayPick+number} session={session} fetcher={fetcher} ReportSection={ReportSection} site={site} date={dayPick} employee={'n:'+number} who={who}
   title={`Step ${first+1} · ${who} · ${shortDate(dayPick)} · Cards`} refresh={refresh}/>:null;
  return <PersonDaysView ReportSection={ReportSection} first={first} site={site} month={month} number={number} person={person} error={error} dayPick={dayPick} cards={cards} onOpenDay={setDayPick}/>;

@@ -16,6 +16,7 @@
 //   vacant       C-Dir's empty posts (HR Pulse has no record of a post)
 //   resigned     C-Dir lines marked RESIGNED; one whom HR Pulse still holds as working is listed under different (Status)
 // Server: server/routes/cdir-hr-compare.mjs. Screen: src/cdir-hr-compare.jsx (Masters › Employee Master).
+import {idLabel} from './trial-id.mjs';
 import {employeeNumber,recordNumber} from './hr-employee-master.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {CDIR_MASTERS} from './cdir-masters.mjs';
@@ -81,7 +82,7 @@ export function compareCdirWithHr({employees=[],contacts=[],master=[]}={}){
   const working=records.find(hrWorking);
   if(!working)continue;
   const hr=hrSide(working);
-  onlyHr.push({empId:text(working.caliberId||working.employeeId)||'CMPL'+number,name:hr.name,site:hr.site,department:hr.department,designation:hr.designation,category:hr.category});
+  onlyHr.push({empId:text(working.caliberId||working.employeeId)||idLabel('CMPL',number),name:hr.name,site:hr.site,department:hr.department,designation:hr.designation,category:hr.category});
   count(hr.site,'onlyHr');
  }
  const byCategory={};

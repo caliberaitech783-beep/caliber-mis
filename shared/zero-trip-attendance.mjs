@@ -3,6 +3,7 @@
 // form only colours the line (green: punched, red: no punch).
 // days: one line per employee and date (shared/trip-biometric-check.mjs: machine punches and imported ones together).
 // A Shift III or Night card ends the next morning, so a punch on the next date counts for it as well.
+import {idLabel} from './trial-id.mjs';
 import {employeeNumber} from './hr-employee-master.mjs';
 
 export const OVERNIGHT_SHIFTS=Object.freeze(['III','Night']);
@@ -29,5 +30,5 @@ export function zeroTripAttendance({days=[],code,bookDate,cardShift,machine={}})
  const machineNote=machine.asked&&!machine.connected&&machine.error?machine.error:'';
  if(punches.length)return {status:'present',code:number,punches,message:'',machineNote};
  return {status:'absent',code:number,punches:[],machineNote,
-  message:`No biometric punch for CMLL ${number} on ${bookDate}${overnight?' or the next morning':''}. Check the driver's attendance before saving a 0-trip card.`};
+  message:`No biometric punch for ${idLabel('CMLL ',number)} on ${bookDate}${overnight?' or the next morning':''}. Check the driver's attendance before saving a 0-trip card.`};
 }

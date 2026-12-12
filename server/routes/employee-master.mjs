@@ -98,7 +98,7 @@ export function registerEmployeeMaster(app,{pool,requireSession,requireAdministr
      master_name='Employee master'
      AND ($1='' OR record_data->>'caliberId' ILIKE $2
        OR record_data->>'caliberCode' ILIKE $2
-       OR ('CMLL'||substring(record_data->>'caliberId' from '[0-9]+$')) ILIKE $2
+       OR (CASE WHEN record_data->>'caliberId' LIKE 'TF/%' THEN record_data->>'caliberId' ELSE 'CMLL'||substring(record_data->>'caliberId' from '[0-9]+$') END) ILIKE $2
        OR record_data->>'name' ILIKE $2 OR record_data->>'employeeCode' ILIKE $2
        OR record_data->>'currentDepartmentName' ILIKE $2
        OR record_data->>'currentDesignationName' ILIKE $2)

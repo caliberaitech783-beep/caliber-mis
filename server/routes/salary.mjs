@@ -21,6 +21,7 @@
 // Office HR and administrators prepare (master, adjustments, save); RHR reviews and the Director approves the saved
 // calculation (server/routes/salary-approval.mjs). Salary is worked out only from the Final Attendance Roster: a preview while the roster is
 // live, and it can be saved only once the roster of the site and month is locked for salary.
+import {idLabel} from '../../shared/trial-id.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {REGION_DATA} from '../../shared/region-scope.mjs';
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
@@ -144,7 +145,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   const people=new Map();
   for(const [number,everyone] of index.byNumber){
    const one=preferredPeople(everyone.filter(p=>p.listed&&p.siteKeys.includes(siteKey)))[0];
-   if(one)people.set(String(number),{number:String(number),employeeId:'CMPL'+number,name:one.name,designation:one.designation,department:one.department||''});
+   if(one)people.set(String(number),{number:String(number),employeeId:idLabel('CMPL',number),name:one.name,designation:one.designation,department:one.department||''});
   }
   return people;
  };
@@ -377,7 +378,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   await ensure();
   const people=await sitePeople(at.siteKey),checked=[],problems=[],seen=new Set();
   lines.forEach((raw,index)=>{
-   const line=checkMasterLine(raw),where=Number(raw?.line)||index+1,id=line.number?'CMPL'+line.number:clean(raw?.employeeId,30)||'(blank)';
+   const line=checkMasterLine(raw),where=Number(raw?.line)||index+1,id=line.number?idLabel('CMPL',line.number):clean(raw?.employeeId,30)||'(blank)';
    if(line.error)return problems.push({line:where,employeeId:id,problem:line.error});
    if(seen.has(line.number))return problems.push({line:where,employeeId:id,problem:'This employee is on two lines. Keep one.'});
    if(!people.has(line.number))return problems.push({line:where,employeeId:id,problem:`Not an employee of ${at.site} in Employee Master.`});
@@ -413,21 +414,21 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   await ensure();
   const people=await sitePeople(at.siteKey),checked=[],problems=[],seen=new Set();
   lines.forEach((raw,index)=>{
-   const line=checkBankLine(raw),where=Number(raw?.line)||index+1,id=line.number?'CMPL'+line.number:clean(raw?.employeeId,30)||'(blank)';
+   const line=checkBankLine(raw),where=Number(raw?.line)||index+1,id=line.number?idLabel('CMPL',line.number):clean(raw?.employeeId,30)||'(blank)';
    if(line.error)return problems.push({line:where,employeeId:id,problem:line.error});
    if(seen.has(line.number))return problems.push({line:where,employeeId:id,problem:'This employee is on two lines. Keep one.'});
    if(!people.has(line.number))return problems.push({line:where,employeeId:id,problem:`Not an employee of ${at.site} in Employee Master.`});
    seen.add(line.number);checked.push({...line,line:where});
   });
   const before=await readMasters(pool,checked.map(line=>line.number));
-  for(const line of checked)if(!before.has(line.number))problems.push({line:line.line,employeeId:'CMPL'+line.number,problem:'Set this employee’s salary master first; the bank import changes bank details only.'});
+  for(const line of checked)if(!before.has(line.number))problems.push({line:line.line,employeeId:idLabel('CMPL',line.number),problem:'Set this employee’s salary master first; the bank import changes bank details only.'});
   if(problems.length)throw Object.assign(fail(400,`${problems.length} line${problems.length===1?' has':'s have'} a problem. Nothing was saved.`),{problems:problems.slice(0,200)});
   const who=lower(user.login),label=clean(user.name,80)||who,at_=iso();let changed=0;
   await transaction(async client=>{
    const locked=await readMasters(client,checked.map(line=>line.number));
    for(const line of checked){
     const old=locked.get(line.number);
-    if(!old)throw fail(409,`CMPL${line.number} no longer has a salary master line. Nothing was saved.`);
+    if(!old)throw fail(409,`${idLabel('CMPL',line.number)} no longer has a salary master line. Nothing was saved.`);
     const different=old.bankName!==line.bankName||old.accountNo!==line.accountNo||old.ifsc!==line.ifsc;
     if(different)changed++;
     await client.query('UPDATE mis_salary_master SET employee_name=$2,bank_name=$3,account_no=$4,ifsc=$5,bank_imported=TRUE,updated_by=$6,updated_name=$7,updated_at=$8 WHERE employee_number=$1',[line.number,people.get(line.number).name,line.bankName,line.accountNo,line.ifsc,who,label,at_]);
@@ -874,12 +875,12 @@ export function registerSalary(app,{salary,requireSession,isAdministrator=sessio
  app.get('/api/salary/adjustments',requireSession,wrap(async(req,res)=>{res.json(await salary.adjustments({site:req.query.site,month:String(req.query.month||''),user:user(req)}));}));
  app.post('/api/salary/adjustments',requireSession,wrap(async(req,res)=>{
   const body=req.body||{},result=await salary.adjustmentSave({site:body.site,month:String(body.month||''),number:body.number,body,user:user(req)});
-  audit(req,'Enter other income or deduction',`${result.site} ${result.month} CMPL${result.number}`,{employee:result.name,otherIncome:result.otherIncome,otherDeduction:result.otherDeduction,salaryAdvance:result.salaryAdvance,loanAdvance:result.loanAdvance,remark:result.remark});
+  audit(req,'Enter other income or deduction',`${result.site} ${result.month} ${idLabel('CMPL',result.number)}`,{employee:result.name,otherIncome:result.otherIncome,otherDeduction:result.otherDeduction,salaryAdvance:result.salaryAdvance,loanAdvance:result.loanAdvance,remark:result.remark});
   res.json(result);
  }));
  app.post('/api/salary/other-adjustments',requireSession,wrap(async(req,res)=>{
   const body=req.body||{},result=await salary.adjustmentSave({site:body.site,month:String(body.month||''),number:body.number,body,user:user(req),otherOnly:true});
-  audit(req,'Enter other income or deduction',`${result.site} ${result.month} CMPL${result.number}`,{employee:result.name,date:result.date,otherIncome:result.otherIncome,otherDeduction:result.otherDeduction,remark:result.remark});
+  audit(req,'Enter other income or deduction',`${result.site} ${result.month} ${idLabel('CMPL',result.number)}`,{employee:result.name,date:result.date,otherIncome:result.otherIncome,otherDeduction:result.otherDeduction,remark:result.remark});
   res.json(result);
  }));
  app.post('/api/salary/other-adjustments/bulk',requireSession,wrap(async(req,res)=>{
@@ -899,7 +900,7 @@ export function registerSalary(app,{salary,requireSession,isAdministrator=sessio
  }));
  app.post('/api/salary/other-adjustments/delete',requireSession,wrap(async(req,res)=>{
   const body=req.body||{},result=await salary.deleteOtherAdjustment({site:body.site,month:String(body.month||''),number:body.number,deleteId:body.deleteId,user:user(req)});
-  audit(req,'Delete other income or deduction',`${result.site} ${result.month} CMPL${result.number}`,{employee:result.name,otherIncome:result.otherIncome,otherDeduction:result.otherDeduction,remark:result.remark});
+  audit(req,'Delete other income or deduction',`${result.site} ${result.month} ${idLabel('CMPL',result.number)}`,{employee:result.name,otherIncome:result.otherIncome,otherDeduction:result.otherDeduction,remark:result.remark});
   res.json({number:result.number});
  }));
  app.post('/api/salary/other-adjustments/delete-site',requireSession,wrap(async(req,res)=>{

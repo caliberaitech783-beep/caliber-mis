@@ -9,6 +9,7 @@
 //  POST /api/final-roster/pay-lists/result         {id}: that PDF sent again to the people of the result; Mohit / Manish Chadda only
 // Every person of an upload must be on the site's Employee Master list (the A Form people index). Nothing changes until
 // the OTP is entered. Salary reads the lists through forSite().
+import {idLabel} from '../../shared/trial-id.mjs';
 import {randomUUID} from 'node:crypto';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {REGION_DATA} from '../../shared/region-scope.mjs';
@@ -52,7 +53,7 @@ export function createPayLists({pool,readIndex=readAFormPeople,approvers=async()
  const place=site=>{const name=knownSite(site);if(!name)throw fail(400,'Choose a site.');return {site:name,siteKey:canonicalSiteName(name)};};
  const kindOf=kind=>{if(!PAY_LIST_KINDS.includes(kind))throw fail(400,'Choose the No-PH list or the Mess exemption list.');return kind;};
  const live=async(db,kind,siteKey)=>(await db.query('SELECT employee_number AS number,employee_name AS name,added_at,added_name,added_by,sanctioned_by FROM mis_pay_list_people WHERE kind=$1 AND site_key=$2 AND removed_at IS NULL ORDER BY employee_number',[kind,siteKey])).rows
-  .map(r=>({number:r.number,employeeId:'CMPL'+r.number,name:r.name,at:r.added_at,by:r.added_name||r.added_by,sanctionedBy:r.sanctioned_by}));
+  .map(r=>({number:r.number,employeeId:idLabel('CMPL',r.number),name:r.name,at:r.added_at,by:r.added_name||r.added_by,sanctionedBy:r.sanctioned_by}));
  const publicRequest=row=>row&&({id:row.id,kind:row.kind,label:PAY_LISTS[row.kind]?.label||row.kind,site:row.site,total:(row.people||[]).length,added:row.added||[],removed:row.removed||[],by:row.requested_name||row.requested_by,login:row.requested_by,
   at:row.requested_at,sentTo:row.sent_to||[],channels:row.channels||[],expiresAt:row.expires_at,status:row.status,money:row.money||null});
  // The tentative figure of a change (shared/decision-money.mjs), from the salary master of this month. No-PH: one day's pay of
@@ -142,7 +143,7 @@ export function createPayLists({pool,readIndex=readAFormPeople,approvers=async()
    seen.add(number);
    const everyone=(index?.byNumber?.get(number)||index?.byNumber?.get(Number(number))||[]).filter(person=>person.listed);
    const here=preferredPeople(everyone.filter(person=>(person.siteKeys||[]).includes(at.siteKey)))[0];
-   if(!here){problems.push({employeeId:'CMPL'+number,why:everyone.length?`Not at ${at.site} in Employee Master.`:'Not in Employee Master.'});continue;}
+   if(!here){problems.push({employeeId:idLabel('CMPL',number),why:everyone.length?`Not at ${at.site} in Employee Master.`:'Not in Employee Master.'});continue;}
    next.push({number,name:clean(here.name,120)});
   }
   if(problems.length)throw fail(400,`${problems.length} ${problems.length===1?'line is':'lines are'} not on the Employee Master list of ${at.site}: ${problems.slice(0,15).map(p=>`${p.employeeId||'?'} (${p.why})`).join(', ')}${problems.length>15?' …':''} Nothing was sent.`,{problems});
@@ -157,7 +158,7 @@ export function createPayLists({pool,readIndex=readAFormPeople,approvers=async()
   if(!target)throw fail(400,'Employee ID not understood.');
   await ensure();
   const on=await live(pool,which,at.siteKey),gone=on.find(p=>p.number===target);
-  if(!gone)throw fail(404,`CMPL${target} is not on the ${PAY_LISTS[which].label} of ${at.site}.`);
+  if(!gone)throw fail(404,`${idLabel('CMPL',target)} is not on the ${PAY_LISTS[which].label} of ${at.site}.`);
   const kept=on.filter(p=>p.number!==target).map(p=>({number:p.number,name:p.name}));
   return {...await askOtp({which,at,next:kept,who,requestedName}),removing:{number:gone.number,employeeId:gone.employeeId,name:gone.name}};
  }
@@ -250,7 +251,7 @@ export function registerPayLists(app,{lists,requireSession,requireAdministrator,
  app.get('/api/final-roster/pay-lists',...protect,wrap(async(req,res)=>{res.json(await lists.read({site:mine(req,req.query.site),login:who(req).login}));}));
  app.post('/api/final-roster/pay-lists',...protect,wrap(async(req,res)=>{
   const body=req.body||{},site=mine(req,body.site),result=await lists.request({kind:body.kind,site,people:body.people,...who(req)}),w=result.waiting;
-  audit(req,`Ask for the OTP to change the ${w.label}`,`${site} ${w.label}`,{total:w.total,added:w.added.map(p=>'CMPL'+p.number),removed:w.removed.map(p=>'CMPL'+p.number),sentTo:w.sentTo});
+  audit(req,`Ask for the OTP to change the ${w.label}`,`${site} ${w.label}`,{total:w.total,added:w.added.map(p=>idLabel('CMPL',p.number)),removed:w.removed.map(p=>idLabel('CMPL',p.number)),sentTo:w.sentTo});
   res.status(202).json(result);
  }));
  // The Delete button of one row: the same OTP as an upload, for a change that only takes this person off the list.

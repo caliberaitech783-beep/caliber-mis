@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {transformWithOxc} from 'vite';
+import {idLabel} from '../shared/trial-id.mjs';
 import {PGlite} from '@electric-sql/pglite';
 import {createSiteSheetChecks,registerSiteSheetChecks,storedSheet} from '../server/routes/site-sheet-checks.mjs';
 import {parseAttendanceSheet,isTotalLine,dmy} from '../shared/attendance-sheet-check.mjs';
@@ -269,7 +270,7 @@ test('Fetch: the ID is read in Employee Master before any OTP, and an ID that is
 async function summaryScreen(){
  const source=read('../src/site-sheet-summary.jsx').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'');
  const {code}=await transformWithOxc(source,'site-sheet-summary.jsx',{jsx:{runtime:'classic'}});
- const env={React,dmy,personDays,shiftName,...fix,fixDecisionKey,formatDisplayDateTime,sheetApi:async()=>({}),SAVED_API:'/api'};
+ const env={React,idLabel,dmy,personDays,shiftName,...fix,fixDecisionKey,formatDisplayDateTime,sheetApi:async()=>({}),SAVED_API:'/api'};
  const parts=new Function(...Object.keys(env),code+'\n;return {SummaryTable,SummaryDrill,GiveIdDialog,FixesMade};')(...Object.values(env));
  const h=React.createElement;
  // The stand-in keeps the app's rule: children are drawn in place of the table.

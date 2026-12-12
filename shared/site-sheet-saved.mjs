@@ -2,6 +2,7 @@
 // "sorted" ticks and the RESULT sheet of the Excel. The routes are server/routes/site-sheet-checks.mjs, the screen
 // src/site-sheet-saved.jsx. Why: the Dhoptala check of November 2026 gave an Excel of nine sheets with no line saying
 // "no mismatch", and the owner could not tell whether there was one.
+import {trialKey} from './trial-id.mjs';
 import {dmy,CORRECTION_KINDS} from './attendance-sheet-check.mjs';
 import {DAY_KINDS,SHEET_TABS,VTC_SHEET_NAME,sheetDayLines} from './site-sheet-days.mjs';
 import {hrWaitingKeys,fixKey} from './site-sheet-fix.mjs';
@@ -48,7 +49,7 @@ export const DECISIONS=['pass','reject'],DECISION_REMARK_MIN=5,DECISIONS_MAX=200
 const idKey=value=>String(value||'').toUpperCase().replace(/[^A-Z0-9._\/-]+/g,'').slice(0,40);
 const ISO_DATE=/^\d{4}-\d{2}-\d{2}$/;
 // One trip card attendance: the person's number, the date and the shift.
-export const cardDecisionKey=card=>['card',String(card.number||'').replace(/\D+/g,''),card.date,String(card.shift||'').replace(/[^A-Za-z0-9 ._-]+/g,'').slice(0,24)].join('|');
+export const cardDecisionKey=card=>['card',trialKey(card.number)||String(card.number||'').replace(/\D+/g,''),card.date,String(card.shift||'').replace(/[^A-Za-z0-9 ._-]+/g,'').slice(0,24)].join('|');
 // One other correction: its kind, the row of the saved sheet (the EMP. ID when it is not a line of the sheet), and the
 // date for the kinds that are one date.
 const DATED_FIXES=['mark','no-column','blank'];

@@ -75,7 +75,7 @@ export const MASTER_NAMES=['Equipment master','Shift Master','Employee master','
 // the row itself. The Shift Master is read whole. A field a build starts to read must be added here: otherwise, after an edit
 // of other fields only, every read would build from the text read before that edit, and a kept piece would stay. The test
 // "a master field outside the report lists changes no answer" scrambles all the others. REPORT_PREBUILD=0 reads every edit.
-export const REPORT_EMPLOYEE_FIELDS=['caliberId','employeeId','caliberCode','empId','employeeCode','idNo','erpEmployeeCode','empCode','code',
+export const REPORT_EMPLOYEE_FIELDS=['trialId','caliberId','employeeId','caliberCode','empId','employeeCode','idNo','erpEmployeeCode','empCode','code',
  'name','employee','login','currentDesignationName','designationName','designation'];
 export const REPORT_ASSET_FIELDS=['door','doorNo','lmvDoor','reg','registration','registrationNumber','chassisNo','chassis','manufacturerSerialNo','engineNo',
  'equipmentName','equipment','name','model','modelNo','modelName','itemName','group','equipmentGroup','category','equipmentCategory','kind','lmv',

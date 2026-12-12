@@ -3,6 +3,7 @@
 // line again (correctMany in server/routes/final-roster.mjs).
 // Columns, found by their headings in the first ten rows: Employee ID · Date · Change to (A or P) · Reason (1 to 6, or the
 // reason's own words) · Remark. Name and any other column are ignored.
+import {trialKey} from './trial-id.mjs';
 import {CORRECTION_REASONS,CORRECTION_REMARK_MIN,CORRECTION_BATCH_MAX,correctionTarget,correctionMark} from './roster-correction.mjs';
 import {readJoiningDate} from './joining-date.mjs';
 
@@ -33,7 +34,7 @@ export function correctionTemplateSheets(){
   ]},
  ];
 }
-const numberOf=value=>{const m=text(value).toUpperCase().replace(/[\s-]+/g,'').match(/^(?:CMPL|CMLL)?0*(\d{1,9})$/);return m?m[1]:'';};
+const numberOf=value=>{if(trialKey(value))return trialKey(value);const m=text(value).toUpperCase().replace(/[\s-]+/g,'').match(/^(?:CMPL|CMLL)?0*(\d{1,9})$/);return m?m[1]:'';};
 const toOf=value=>{const k=key(value);return ['A','ABSENT','AB'].includes(k)?'A':['P','PRESENT','PR'].includes(k)?'P':'';};
 // The reason: its number in the list of that direction (1 to 6), or its own words.
 const reasonOf=(value,to)=>{

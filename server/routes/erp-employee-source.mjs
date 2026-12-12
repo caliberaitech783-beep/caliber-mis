@@ -32,7 +32,7 @@ export function registerErpEmployees(app,{pool,requireSession,requireAdministrat
   // With a card site given, that site (already checked against the login) and the card's date decide.
   const allowed=row=>location?employeeAtLocation(row,location,bookDate):scope.sites===null||displaySiteSelection(row.site||row.location||row.currentLocation).some(site=>siteAllowed(scope,site));
   const id=String(req.body.caliberId||'').trim().toUpperCase();
-  if(!/^[A-Z0-9-]{1,40}$/.test(id))return res.status(400).json({error:'Enter a valid Employee ID or Caliber ID.'});
+  if(!/^([A-Z0-9-]{1,40}|TF\/\d{4}-\d{2}\/\d{1,6})$/.test(id))return res.status(400).json({error:'Enter a valid Employee ID or Caliber ID.'});
   const references=employeeReferenceVariants(id);
   const found=(await pool.query(EMPLOYEE_FIND_SQL,[references])).rows;
   const listed=found.filter(row=>employeeOnHrList(row.record_data));
@@ -87,7 +87,7 @@ export function registerErpEmployees(app,{pool,requireSession,requireAdministrat
   const scope=await getSiteScope(req.session),location=String(req.body.location||'').trim();
   if(scope.sites!==null||location)requireLogBookSite(scope,location);
   const id=String(req.body.caliberId||'').trim().toUpperCase();
-  if(!/^[A-Z0-9-]{1,40}$/.test(id))return res.status(400).json({error:'Enter a valid Employee ID or Caliber ID.'});
+  if(!/^([A-Z0-9-]{1,40}|TF\/\d{4}-\d{2}\/\d{1,6})$/.test(id))return res.status(400).json({error:'Enter a valid Employee ID or Caliber ID.'});
   const copy=hrCopy();
   // 503: this server has no connection to HR Pulse at all (its key is missing), so pressing again will not help and
   // HR cannot help either: the person is sent to the MIS administrator. (23 Nov 2026: the line said "did not answer.
