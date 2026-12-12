@@ -22,6 +22,8 @@ Owner, after the Speed report of 12 Dec 2026 (16:00 block: open VLB batch 33.4 s
 Owner, on HR Pulse's Trip card and logbook page: "i want to dee batch name also in which batch his attendence is there". The HR attendance feed names one batch per site, date and shift only, and a shift can have several, so HR Pulse reads each person's batch from `GET /api/integrations/hr/attendance/batches?from=&to=` (`server/routes/hr-card-batches.mjs`): card number to batch name, at most 31 days, cut to the sites of the login. It only reads; the attendance feed, its day signatures and kept answers are untouched. `test/hr-card-batches.test.mjs` checks it.
 ## Trial drivers are known by the TF form number until they join (12 December 2026)
 
+**Short number (owner, 12 December 2026, "Haan, shuru karo"):** a card or the Employee ID box may say TF-14 (also TF14, TF 14, TF/14) for TF/2026-27/014: `trialWritten` in `shared/trial-id.mjs`, used by the scan's Caliber ID check and the Fetch box. The year is the financial year of the card's date, else the year before. A plain 14 is still an employee number.
+
 Owner, 12 December 2026: a candidate passed by the Driver Trainer is on cards under the trial form number (TF/2026-27/014). After the Directors approve and Site HR fills the joining form in HR Pulse, that record takes the new Employee ID and keeps its trips.
 
 - `shared/trial-id.mjs`: rows are counted as 926000014; wherever an ID is built from a number use `idLabel`, never `'CMPL'+number`.

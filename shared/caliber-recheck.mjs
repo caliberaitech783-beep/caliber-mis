@@ -17,6 +17,10 @@
 // name written on the card or the vehicle's other drivers: the owner removed those checks.
 import {judgeCaliberId,caliberNumber,EMPLOYEE_LISTS,ID_NOT_FOUND,CONTACT_HR,HR_REFRESH_REASONS} from './caliber-id-check.mjs';
 import {matchesSamePerson} from './employee-identity.mjs';
+import {trialFormNo} from './trial-id.mjs';
+
+// The number a list line names: a trial candidate's is the form number, not the digits it is counted by.
+const shownNumber=value=>trialFormNo(caliberNumber(value))||caliberNumber(value);
 import {cardDutyShift} from './duty-shift.mjs';
 
 const text=value=>String(value??'').replace(/\s+/g,' ').trim();
@@ -71,7 +75,7 @@ export function recheckSavedCard(masters,card){
  const read=text(card.caliberId)||numberOf(saved?.record_data);
  // A card saved with nobody on it (a machine that stood idle) has nothing to judge.
  if(!read&&!text(card.employeeId))return null;
- const listed=check=>({...check,read:check.read||caliberNumber(read)||read,line:recheckLine({...check,read:check.read||caliberNumber(read)||read},kind)});
+ const listed=check=>({...check,read:check.read||shownNumber(read)||read,line:recheckLine({...check,read:check.read||shownNumber(read)||read},kind)});
  if(!read)return listed({reason:'unknown',at:text(card.site),read:''});
  const base=judgeCaliberId(masters,{read,location:card.site,date:card.date});
  // The FORM A box is on trip cards (VLB and LMV), not on job cards.
@@ -119,7 +123,7 @@ export function recheckCounts(listed){
 // bookShiftCode, cardShift, shiftName, manualShift) and savedShift (its Shift Master entry, when it has one).
 export function attendanceGap(masters,card){
  const kind=card.kind==='equipment'?'equipment':'vehicle',who=kind==='equipment'?'operator':'driver';
- const line=(reason,text)=>({reason,read:caliberNumber(card.caliberId)||String(card.caliberId??'').trim(),line:text,at:String(card.site??'').trim()});
+ const line=(reason,text)=>({reason,read:shownNumber(card.caliberId)||String(card.caliberId??'').trim(),line:text,at:String(card.site??'').trim()});
  const employeeId=String(card.employeeId??'').trim(),caliberId=String(card.caliberId??'').trim();
  if(!employeeId&&!caliberId){
   return card.worked?line('no-driver','Nobody is saved on this card, but the '+(kind==='equipment'?'machine worked':'vehicle ran')+', so no attendance is marked. Type the '+who+' from the paper card and press Submit.'):null;
