@@ -22,8 +22,8 @@ test('BD hours are read for a machine the transfer history places at another sit
  const server=app.listen(0);t.after(()=>{server.closeAllConnections();server.close()});
  const hours=async body=>{const r=await fetch('http://127.0.0.1:'+server.address().port+'/api/log-books/hours',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return {status:r.status,data:await r.json()}};
  const body={location:'Gauri Pauni OC (2nd)',bookDate:'2026-12-02',assetId,shiftId,shiftHours:8};
- const master=await hours(body);
- assert.equal(master.status,200,JSON.stringify(master.data));assert.equal(master.data.breakdownHours,2);
+ const noHistory=await hours(body);
+ assert.equal(noHistory.status,400,'with no transfer history the lookup answers as before');assert.match(noHistory.data.error,/must belong to this location/);
  await add('Vehicle transfers',{equipmentMasterId:assetId,source:'Gauri Pauni OC (2nd)',destination:'Sasti OC',transferDate:'2026-11-20',status:'Completed'});
  const moved=await hours(body);
  assert.equal(moved.status,200,JSON.stringify(moved.data));assert.equal(moved.data.breakdownHours,2);
