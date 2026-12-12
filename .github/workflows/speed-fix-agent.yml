@@ -2,8 +2,9 @@ name: Speed fix agent
 
 # Fix it on the dashboard Speed report (owner, 12 Dec 2026). Every 10 minutes this asks Pulse-II for a waiting Fix it
 # request. When there is one, Claude (the sign-in saved in the CLAUDE_CODE_OAUTH_TOKEN secret, or ANTHROPIC_API_KEY when
-# that is saved) prepares the speed fix, the checks run, Mohit Chadda or Dhruv taps Approve on Telegram, and it is merged
-# and released (scripts/speed-fix-agent.mjs). With no request waiting the run ends in seconds.
+# that is saved) prepares the speed fix and the checks run. Autopilot (owner, 12 Dec 2026): when every check passes it is
+# merged and released with no Telegram tap, and the run waits until it is live (scripts/speed-fix-agent.mjs). Claude's
+# update lines reach the user's progress pop-up through the relay. With no request waiting the run ends in seconds.
 on:
   schedule:
     - cron: '*/10 * * * *'
@@ -18,7 +19,7 @@ jobs:
   fix:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 300
     permissions:
       # Its own branch and pull request, the checks and the merge-and-release start.
       contents: write
@@ -39,6 +40,9 @@ jobs:
       - name: Install
         if: steps.claim.outputs.found == 'true'
         run: npm ci --no-audit --no-fund
+      - name: Send Claude's updates to the user's pop-up
+        if: steps.claim.outputs.found == 'true'
+        run: nohup node scripts/speed-fix-agent.mjs relay > .speed-fix/relay.out 2>&1 &
       - name: Claude prepares the speed fix
         if: steps.claim.outputs.found == 'true'
         uses: anthropics/claude-code-action@v1
@@ -55,7 +59,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/speed-fix-agent.mjs publish
-      - name: Checks, Telegram Approve, merge and release
+      - name: Checks, then merge, release and wait until live
         if: steps.claim.outputs.found == 'true' && steps.publish.outputs.pr != ''
         env:
           GH_TOKEN: ${{ github.token }}

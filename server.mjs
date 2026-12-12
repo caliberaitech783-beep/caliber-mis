@@ -29,6 +29,7 @@ import {sendDeletionOtp as sendScopedDeletionOtp,sendReleaseOtp} from './server/
 import {registerReleaseOtp} from './server/routes/release-otp.mjs';
 import {registerBatchChangeApproval} from './server/routes/batch-change-approval.mjs';
 import {registerSpeedFix} from './server/routes/speed-fix.mjs';
+import {speedFixPeopleLogins} from './server/services/speed-fix-people.mjs';
 import {createReleaseOtpDelivery,createReleaseApprovalDelivery,createReleaseApprovalSample,releaseApproverLogins,ownerTelegramLogins} from './server/services/release-otp-delivery.mjs';
 import {registerReleaseReport} from './server/routes/release-report.mjs';
 import {createScanBatchReporter,scanBatchReportEnabled} from './server/services/scan-batch-report.mjs';
@@ -8436,6 +8437,7 @@ if(speedAlarmEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>speedAlarm.star
 if(isLiveSlot())speedHistory.start();
 // Fix it on the Speed report: requests kept here, the AI agent runs on GitHub (server/routes/speed-fix.mjs).
 registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity:speedFixAgentIdentity,history:speedHistory,
+ recipients:()=>speedFixPeopleLogins(pool),drain:()=>misTelegram.drain(),
  context:async()=>({speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats(),slowestRoutes:performanceMonitor.snapshot().slowestRoutes}),
  audit:(req,{action,reference,details})=>{req.audit={eventType:'Release',module:'Speed fix',action,targetType:'Speed fix request',targetReference:reference,details};}});
 // The Speed report: one India day's hourly figures of the five site actions (shared/speed-report.mjs colours them).

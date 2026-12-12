@@ -45,3 +45,28 @@
 .sr-fixes li{margin:6px 0}
 .sr-fix-status.failed,.sr-fix-status.rejected{color:#a40000;font-weight:600}
 .sr-fix-status.live{color:#1f7a32;font-weight:600}
+/* Fix it progress pop-up (owner, 12 Dec 2026). */
+button.sr-fix-state{border:1px solid #1d3f73;background:#eef3fb;color:#1d3f73;border-radius:6px;padding:4px 8px;cursor:pointer;font-weight:600;font-size:.82rem}
+.sr-modal-back{position:fixed;inset:0;background:rgba(15,25,40,.45);display:flex;align-items:center;justify-content:center;z-index:1000;padding:16px}
+.sr-modal{background:#fff;border-radius:12px;max-width:560px;width:100%;max-height:88vh;overflow:auto;padding:16px 18px;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+.sr-modal header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.sr-modal h3{display:flex;align-items:center;gap:8px;margin:0;font-size:1.05rem}
+.sr-modal h3 svg{width:18px;height:18px}
+.sr-modal h4{margin:14px 0 6px;font-size:.92rem}
+.sr-modal-close{border:0;background:transparent;cursor:pointer;padding:4px}
+.sr-modal-close svg{width:20px;height:20px}
+.sr-eta{background:#eef3fb;border-left:4px solid #1d3f73;padding:8px 10px;border-radius:6px;margin:10px 0}
+.sr-eta.done{background:#e3f6e7;border-color:#1f9d3a}
+.sr-eta.stopped{background:#fff1e0;border-color:#ef8a00}
+.sr-steps{list-style:none;margin:8px 0;padding:0}
+.sr-steps li{display:flex;align-items:center;gap:8px;padding:5px 0;color:#888}
+.sr-steps li svg{width:18px;height:18px;flex:none}
+.sr-steps li small{margin-left:auto;color:#888}
+.sr-steps li.done{color:#1f6b31}.sr-steps li.done svg{color:#1f9d3a}
+.sr-steps li.now{color:#1d3f73;font-weight:700}
+.sr-updates{list-style:none;margin:0;padding:0;font-size:.88rem;border-top:1px solid #eceff2}
+.sr-updates li{padding:6px 0;border-bottom:1px solid #eceff2}
+.sr-updates time{display:inline-block;min-width:48px;color:#666;font-variant-numeric:tabular-nums}
+.sr-summary{white-space:pre-wrap;font-size:.88rem;margin:0}
+.sr-modal .spin{animation:sr-spin 1.2s linear infinite}
+@keyframes sr-spin{to{transform:rotate(360deg)}}

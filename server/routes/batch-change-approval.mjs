@@ -14,6 +14,8 @@ export const BATCH_APPROVAL_KEY='batch_change_approvals';
 export const BATCH_APPROVAL_TTL_MINUTES=20;
 // MIS logins of the approvers (owner, 12 Dec 2026: "me, dhruv"). Logins, not numbers: no phone number in this code.
 export const BATCH_APPROVER_LOGINS=Object.freeze(['mohitchadda','dhruv']);
+// Who "approves" an AI speed fix on autopilot (owner, 12 Dec 2026: speed fixes need no tap).
+export const AUTOPILOT='Autopilot (AI speed fix)';
 const KEEP=300,HEADS_DAYS=90;
 const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,max);
 // Like clean, but keeps line breaks (a question or a fix is often a few lines).
@@ -162,6 +164,13 @@ export function registerBatchChangeApproval(app,{pool,verifyPrIdentity,verifyRel
     const open=list.find(r=>r.head===head&&r.kind===kind&&r.status==='awaiting'&&!expired(r));
     if(open)return {status:'awaiting',id:open.id,expiresAt:open.expiresAt,already:true};
     const id=randomUUID().replace(/-/g,'').slice(0,16);
+    // Autopilot (owner, 12 Dec 2026): an AI speed fix whose checks all passed needs no tap. It is kept as approved
+    // by "Autopilot", so the production release's gate lets it through like a tapped one. Only the speed fix agent.
+    if(kind==='fix'&&body.autopilot===true){
+     const at=new Date(now()).toISOString(),row={id,...request,status:'approved',decidedBy:AUTOPILOT,decidedAt:at,requestedAt:at,expiresAt:at};
+     await save([...list.map(r=>expired(r)?{...r,status:'expired'}:r),row]);
+     return {status:'approved',id,by:AUTOPILOT};
+    }
     const {rows}=await client.query('SELECT DISTINCT chat_id FROM mis_telegram_links WHERE login_name=ANY($1::text[])',[approvers]);
     const buttons=[[{text:kind==='release'?'✅ Approve release':`✅ Approve PR #${pr}`,callback_data:`bca:${id}:a`},{text:'❌ Reject',callback_data:`bca:${id}:r`}]];
     const text=batchApprovalMessage(request);

@@ -2,6 +2,7 @@ import {AUTOMATIONS,AUTOMATION_KEYS,automationRows} from '../rules/automation-ca
 import {readAutomationSwitches,writeAutomationSwitch} from '../services/automation-switches.mjs';
 import {readMismatchSettings,writeMismatchSettings} from './equipment-pulse-mismatch.mjs';
 import {readHealthReportPeople,writeHealthReportPeople,healthReportPeopleCheck} from '../services/health-report-people.mjs';
+import {readSpeedFixPeople,writeSpeedFixPeople,speedFixPeopleCheck} from '../services/speed-fix-people.mjs';
 import {CHANNEL_AUTOMATION_KEYS,channelPostCounts,createChannelCode,readAutomationChannels,unlinkAutomationChannel} from '../services/automation-channels.mjs';
 
 // Telegram/WhatsApp Automation Centre: one list of every automatic message rule with its channels,
@@ -129,6 +130,18 @@ export function registerAutomationCentre(app,{pool,requireSession,requireAdminis
   const saved=await writeHealthReportPeople(pool,input);
   req.audit={eventType:'Administration',module:'Automation Centre',action:'Change A25 Speed report people',targetReference:'health-report',details:{people:saved.people.length}};
   res.set('Cache-Control','private, no-store').json({settings:saved,check:await healthReportPeopleCheck(pool,saved)});
+ }catch(e){next(e);}});
+ // Fix it people (owner, 12 Dec 2026): the MIS members told on Telegram when a Fix it starts and when it is resolved.
+ app.get('/api/automation-centre/speed-fix/people',...guard,async(req,res,next)=>{try{
+  req.audit=false;const settings=await readSpeedFixPeople(pool);
+  res.set('Cache-Control','private, no-store').json({settings,check:await speedFixPeopleCheck(pool,settings)});
+ }catch(e){next(e);}});
+ app.put('/api/automation-centre/speed-fix/people',...guard,async(req,res,next)=>{try{
+  const input=req.body||{};
+  if(!Array.isArray(input.people)&&typeof input.people!=='string')return res.status(400).json({error:'Enter the logins or mobile numbers, one per line.'});
+  const saved=await writeSpeedFixPeople(pool,input);
+  req.audit={eventType:'Administration',module:'Automation Centre',action:'Change Fix it people',targetReference:'speed-fix',details:{people:saved.people.length}};
+  res.set('Cache-Control','private, no-store').json({settings:saved,check:await speedFixPeopleCheck(pool,saved)});
  }catch(e){next(e);}});
  // Telegram channel of one automation (16 Nov 2026). A bot cannot create a channel: the page shows the steps
  // and a one-time code; the code posted in the channel links it (MIS Telegram webhook).

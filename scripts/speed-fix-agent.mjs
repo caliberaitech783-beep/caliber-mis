@@ -1,17 +1,22 @@
 // The Fix it agent's steps around the AI (.github/workflows/speed-fix-agent.yml; owner, 12 Dec 2026).
 //   claim    take the oldest waiting Fix it request from Pulse-II and write the AI's brief (.speed-fix/prompt.md)
+//   note     the AI's own update line for the user's progress pop-up ("node scripts/speed-fix-agent.mjs note ...")
+//   relay    in the background: sends the AI's update lines to Pulse-II every 20 seconds
 //   publish  after the AI: check what it changed, commit it to its own branch, open the pull request, start the checks
-//   finish   wait for the checks, ask Mohit Chadda or Dhruv on Telegram, then merge and release (merge-and-release.yml)
-// Every way out reports back to Pulse-II, so the Speed report shows how each request ended.
+//   finish   wait for the checks; autopilot (owner, 12 Dec 2026: speed fixes need no approval): merge and release, then
+//            wait until the fix is live on Pulse-II and say it is resolved
+// Every way out reports back to Pulse-II, which tells the MIS members on Telegram.
 import {execFileSync} from 'node:child_process';
 import {appendFileSync,existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {identity,api} from './batch-change-approval.mjs';
 
-const DIR='.speed-fix';
-const WAIT_CHECKS_MS=Number(process.env.SPEED_FIX_CHECKS_MS||50*60000),WAIT_TAP_MS=Number(process.env.SPEED_FIX_TAP_MS||21*60000),POLL_MS=Number(process.env.SPEED_FIX_POLL_MS||30000);
+const DIR='.speed-fix',LOG=`${DIR}/progress.log`,SENT=`${DIR}/progress.sent`,STOP=`${DIR}/relay.stop`;
+const WAIT_CHECKS_MS=Number(process.env.SPEED_FIX_CHECKS_MS||50*60000),WAIT_MERGE_MS=Number(process.env.SPEED_FIX_MERGE_MS||20*60000),
+ WAIT_LIVE_MS=Number(process.env.SPEED_FIX_LIVE_MS||150*60000),POLL_MS=Number(process.env.SPEED_FIX_POLL_MS||30000);
+const HEALTH=process.env.SPEED_FIX_HEALTH_URL||'https://pulse-ll.cmll.in/api/health';
 // The AI may change app code and tests only. Workflows, scripts, packages and the gates themselves are never its to change.
 const ALLOWED=/^(?:server\.mjs$|(?:server|shared|src|test)\/)/;
-const NEVER=/^(?:shared\/batch-change-files\.mjs|shared\/speed-report\.mjs|server\/routes\/(?:batch-change-approval|speed-fix|release-otp)\.mjs|server\/services\/github-oidc\.mjs|test\/(?:speed-gate|batch-change-approval|speed-fix)\.test\.mjs)$/;
+const NEVER=/^(?:shared\/batch-change-files\.mjs|shared\/speed-report\.mjs|shared\/speed-fix-steps\.mjs|server\/routes\/(?:batch-change-approval|speed-fix|release-otp)\.mjs|server\/services\/(?:github-oidc|speed-fix-people)\.mjs|test\/(?:speed-gate|batch-change-approval|speed-fix)\.test\.mjs)$/;
 
 const say=line=>{console.log(line);if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,line+'\n');};
 const output=(name,value)=>{if(process.env.GITHUB_OUTPUT)appendFileSync(process.env.GITHUB_OUTPUT,`${name}=${value}\n`);};
@@ -43,8 +48,14 @@ export function agentBrief(request,context={}){
   '2. Make it faster WITHOUT changing what it does: the same answers, the same checks, the same rules, the same saved data. A speed fix only: fewer database round trips, a narrower read, a missing plain-column index, work done side by side, a cache of master lists. Never remove a check, a rule or a refusal to save time.',
   '3. Keep the change small and in server.mjs, server/, shared/, src/ or test/ only. Never touch .github/, scripts/, package files, the speed gate or the approval gate.',
   '4. Add or update a test under test/ that shows the change, then run it with `node --test <file>` and run `node --test test/speed-gate.test.mjs` plus the tests of every file you changed. All must pass.',
-  '5. Do not commit, push or open a pull request: the workflow does that after you.',
+  '5. Do not commit, push or open a pull request: the workflow does that after you. There is no human approval: it goes live on its own once every check passes, so be careful.',
   `6. Write ${DIR}/summary.md: 3 to 6 short lines in plain English for a non-technical owner: what was slow, what you changed, what the tests and speed gate showed. If you found no safe fix, change no code and say why in ${DIR}/summary.md.`,
+  '',
+  '## Updates for the user',
+  'The user who pressed Fix it watches your progress in a pop-up. Send a short update at each stage with',
+  '`node scripts/speed-fix-agent.mjs note "<one short line>"`: when you start reading the code, when you find the cause,',
+  'when you start the change, when the tests run, and their result. 4 to 8 updates in all, each one plain-English sentence',
+  'a site user understands (no code, no file names), for example: "Found the cause: the save reads the whole site list every time."',
  ].join('\n');
 }
 
@@ -67,23 +78,41 @@ async function claim(){
 
 const request=()=>JSON.parse(readFileSync(`${DIR}/request.json`,'utf8'));
 const summary=()=>existsSync(`${DIR}/summary.md`)?readFileSync(`${DIR}/summary.md`,'utf8').trim().slice(0,1500):'';
-// A GitHub identity lasts only minutes, and a fix run lasts over an hour: every call to Pulse-II asks for a fresh one.
-async function report(token,body){const a=await api(await identity(),'/api/speed-fix/finish',body);if(a.error)console.log('Pulse-II not told: '+a.error);}
-async function end(token,id,status,note,extra={}){writeFileSync(`${DIR}/reported`,status);say(`Speed fix ${id}: ${status}. ${note}`);await report(token,{id,status,note,summary:summary(),...extra});if(status==='failed'||status==='rejected')process.exit(1);}
+// A GitHub identity lasts only minutes, and a fix run lasts hours: every call to Pulse-II asks for a fresh one.
+async function tellPulse(path,body){try{const a=await api(await identity(),path,body);if(a.error)console.log('Pulse-II not told: '+a.error);return a;}catch(e){console.log('Pulse-II not told: '+(e?.message||e));return {error:String(e?.message||e)};}}
+const progress=(id,text,extra={})=>tellPulse('/api/speed-fix/progress',{id,text,...extra});
+async function end(id,status,note,extra={}){writeFileSync(`${DIR}/reported`,status);say(`Speed fix ${id}: ${status}. ${note}`);await tellPulse('/api/speed-fix/finish',{id,status,note,summary:summary(),...extra});if(status==='failed')process.exit(1);}
+
+// The AI's update lines: written to a file by "note", sent by "relay" (the AI step itself needs no identity).
+function note(){
+ const text=process.argv.slice(3).join(' ').replace(/\s+/g,' ').trim().slice(0,300);
+ if(!text){console.log('Use: node scripts/speed-fix-agent.mjs note "one short line"');process.exit(1);}
+ mkdirSync(DIR,{recursive:true});appendFileSync(LOG,text+'\n');console.log('Update noted for the user.');
+}
+async function sendNotes(id){
+ const lines=existsSync(LOG)?readFileSync(LOG,'utf8').split('\n').filter(Boolean):[];
+ const done=existsSync(SENT)?Number(readFileSync(SENT,'utf8'))||0:0;
+ for(let i=done;i<lines.length;i++){await progress(id,'Claude: '+lines[i]);writeFileSync(SENT,String(i+1));}
+}
+async function relay(){
+ const id=request().id;
+ while(!existsSync(STOP)){await sendNotes(id).catch(()=>{});await pause(20000);}
+}
 
 async function publish(){
- const r=request(),token=await identity();
+ const r=request();
+ writeFileSync(STOP,'1');await sendNotes(r.id).catch(()=>{});
  const files=sh('git','status','--porcelain','--untracked-files=all').split('\n').filter(Boolean).map(l=>l.slice(3).replace(/^"|"$/g,'').split(' -> ').pop()).filter(f=>!f.startsWith(DIR+'/'));
- if(!files.length){output('pr','');return end(token,r.id,'no-fix','The AI found no safe speed fix; nothing was changed.');}
+ if(!files.length){output('pr','');return end(r.id,'no-fix','Claude found no safe speed fix; nothing was changed.');}
  const problem=changedFilesProblem(files);
- if(problem){output('pr','');return end(token,r.id,'failed',problem+' Nothing was published.');}
+ if(problem){output('pr','');return end(r.id,'failed',problem+' Nothing was published.');}
  const branch=`speed-fix/${r.id}`,who=r.requestedBy?.name||r.requestedBy?.login||'a user';
  sh('git','config','user.name','Pulse-II speed fix agent');sh('git','config','user.email','speed-fix-agent@users.noreply.github.com');
  sh('git','checkout','-b',branch);sh('git','add','--',...files);
  sh('git','commit','-m',`AI speed fix: ${r.actionName} (${r.date} ${blockLabel(r.start)})\n\n${summary()}\n\nAsked by: ${who} (Fix it on the Speed report)`);
  sh('git','push','origin',branch);
- const body=[`## AI speed fix · ${r.actionName}`,'',`Asked with **Fix it** on the dashboard Speed report for ${r.date}, ${blockLabel(r.start)} (${r.colour}).`,'',summary()||'(The AI wrote no summary.)','',
-  `Files: ${files.map(f=>'`'+f+'`').join(', ')}`,'','Goes live only after Mohit Chadda or Dhruv taps Approve on Telegram, and only if every check passes.','',`Asked by: ${who}`].join('\n');
+ const body=[`## AI speed fix · ${r.actionName}`,'',`Asked with **Fix it** on the dashboard Speed report for ${r.date}, ${blockLabel(r.start)} (${r.colour}).`,'','## Why',`${r.actionName} was slow.`,'','## Change',summary()||'(The AI wrote no summary.)','',
+  `Files: ${files.map(f=>'`'+f+'`').join(', ')}`,'','Autopilot: merged and released on its own once every check passes (owner, 12 Dec 2026).','',`Asked by: ${who}`].join('\n');
  writeFileSync(`${DIR}/pr-body.md`,body);
  const url=sh('gh','pr','create','--base','main','--head',branch,'--title',`AI speed fix: ${r.actionName} (${r.date} ${blockLabel(r.start)})`,'--body-file',`${DIR}/pr-body.md`);
  const pr=Number(/\/pull\/(\d+)/.exec(url)?.[1]);
@@ -91,7 +120,7 @@ async function publish(){
  sh('gh','workflow','run','ci.yml','--ref',branch);
  output('pr',String(pr));
  say(`Speed fix ${r.id}: pull request ${url} opened; checks started.`);
- await report(token,{id:r.id,status:'pr',prNumber:pr,summary:summary()});
+ await progress(r.id,`Fix written (${files.length} file${files.length===1?'':'s'}). Tests and the speed gate are running now (about 20 minutes).`,{status:'checks',prNumber:pr});
 }
 
 // "passed", "failed: …" or "waiting" for build and logbook-layout on the pull request's head.
@@ -104,8 +133,19 @@ export function checksState(rollup){
  return need.every(n=>rows.some(r=>name(r)===n&&done(r)&&ok(r)))&&rows.every(done)?'passed':'waiting';
 }
 
+// Is the merge commit inside the version Pulse-II runs now?
+async function liveHas(commit){
+ try{
+  const live=String((await (await fetch(HEALTH,{signal:AbortSignal.timeout(20000)})).json())?.commit||'');
+  if(!/^[0-9a-f]{40}$/.test(live))return false;
+  if(live===commit)return true;
+  sh('git','fetch','-q','origin','main');
+  execFileSync('git',['merge-base','--is-ancestor',commit,live]);return true;
+ }catch{return false;}
+}
+
 async function finish(){
- const r=request(),pr=Number(process.env.SPEED_FIX_PR),token=await identity();
+ const r=request(),pr=Number(process.env.SPEED_FIX_PR);
  const who=r.requestedBy?.name||r.requestedBy?.login||'';
  let info,state='waiting';const until=Date.now()+WAIT_CHECKS_MS;
  while(Date.now()<until){
@@ -114,30 +154,34 @@ async function finish(){
   state=checksState(info.statusCheckRollup);
   if(state!=='waiting')break;
  }
- if(state!=='passed')return end(token,r.id,'failed',state==='waiting'?'The checks did not finish within 50 minutes.':`The checks did not pass (${state.slice(8)}). PR #${pr} stays open for a person to look at.`,{prNumber:pr});
- say(`PR #${pr}: every check passed. Asking Mohit Chadda and Dhruv on Telegram.`);
+ if(state!=='passed')return end(r.id,'failed',state==='waiting'?'The tests did not finish within 50 minutes.':`The tests did not pass (${state.slice(8)}), so nothing went live. PR #${pr} stays open for a person to look at.`,{prNumber:pr});
+ // Autopilot: kept as approved, so the production release's batch gate lets it through with no Telegram tap.
  const files=(info.files||[]).map(f=>f.path);
  const runUrl=`${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
- // The approver sees what was asked and by whom (owner, 12 Dec 2026).
- const question=`${who||'A user'} pressed Fix it on the Speed report: "${r.actionName}" on ${r.date}, ${blockLabel(r.start)} India time, was ${r.colour==='red'?'over its limit (red)':'close to its limit (orange)'}.`;
- const asked=await api(await identity(),'/api/batch-approval/request',{headSha:info.headRefOid,prNumber:pr,title:info.title,askedBy:who,madeBy:'AI speed fix agent',question,fix:info.title,files,runUrl});
- if(asked.error)return end(token,r.id,'failed','Approval could not be asked: '+asked.error,{prNumber:pr});
- let decided=asked.status==='approved'?asked.by:'';
- const tapUntil=Date.now()+WAIT_TAP_MS;
- while(!decided&&Date.now()<tapUntil){
-  await pause(15000);
-  const s=await api(await identity(),'/api/batch-approval/status',{id:asked.id});
-  if(s.status==='approved')decided=s.by;
-  else if(s.status==='rejected')return end(token,r.id,'rejected',`Rejected by ${s.by} on Telegram. PR #${pr} is not merged.`,{prNumber:pr});
-  else if(s.status==='expired'||s.status==='missing')break;
+ const question=`${who||'A user'} pressed Fix it on the Speed report: "${r.actionName}" on ${r.date}, ${blockLabel(r.start)} India time, was slow.`;
+ const approved=await tellPulse('/api/batch-approval/request',{headSha:info.headRefOid,prNumber:pr,title:info.title,askedBy:who,madeBy:'AI speed fix agent',question,fix:info.title,files,runUrl,autopilot:true});
+ if(approved.status!=='approved')return end(r.id,'failed','The autopilot pass could not be recorded: '+(approved.error||approved.status),{prNumber:pr});
+ sh('gh','workflow','run','merge-and-release.yml','--ref','main','-f',`pr=${pr}`,'-f',`requested_by=AI speed fix (autopilot) for ${who}`.slice(0,120));
+ await progress(r.id,`Every test and the speed gate passed. Going live now: merge and release (about 45 minutes; the site may be slow for a few minutes during the switch).`,{status:'releasing',prNumber:pr});
+ let merge='';const mergeUntil=Date.now()+WAIT_MERGE_MS;
+ while(!merge&&Date.now()<mergeUntil){
+  await pause(POLL_MS);
+  const view=JSON.parse(sh('gh','pr','view',String(pr),'--json','state,mergeCommit'));
+  if(view.state==='MERGED')merge=view.mergeCommit?.oid||'';
+  else if(view.state==='CLOSED')return end(r.id,'failed',`PR #${pr} was closed without merging.`,{prNumber:pr});
  }
- if(!decided)return end(token,r.id,'failed',`Nobody tapped Approve within 20 minutes. PR #${pr} stays open; it can be merged by hand later.`,{prNumber:pr});
- sh('gh','workflow','run','merge-and-release.yml','--ref','main','-f',`pr=${pr}`,'-f',`requested_by=AI speed fix for ${who}, approved by ${decided}`.slice(0,120));
- await end(token,r.id,'live',`Approved by ${decided}. Merge and release of PR #${pr} started.`,{prNumber:pr});
+ if(!merge)return end(r.id,'failed',`PR #${pr} could not be merged within 20 minutes.`,{prNumber:pr});
+ await progress(r.id,'Merged. The release to Pulse-II is running.');
+ const liveUntil=Date.now()+WAIT_LIVE_MS;
+ while(Date.now()<liveUntil){
+  if(await liveHas(merge))return end(r.id,'live',`Live on Pulse-II (version ${merge.slice(0,7)}).`,{prNumber:pr});
+  await pause(60000);
+ }
+ await end(r.id,'failed',`Merged, but not live on Pulse-II within 2.5 hours. The release needs a look.`,{prNumber:pr});
 }
 
 if(process.argv[1]&&import.meta.url===new URL(`file://${process.argv[1].replaceAll('\\','/').replace(/^(?=[A-Za-z]:)/,'/')}`).href){
- const step={claim,publish,finish}[process.argv[2]];
- if(!step){console.log('Use: node scripts/speed-fix-agent.mjs claim|publish|finish');process.exit(1);}
+ const step={claim,note,relay,publish,finish}[process.argv[2]];
+ if(!step){console.log('Use: node scripts/speed-fix-agent.mjs claim|note|relay|publish|finish');process.exit(1);}
  await step();
 }

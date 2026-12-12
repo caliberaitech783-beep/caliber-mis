@@ -5,7 +5,7 @@ import AutomationChannelDialog from './automation-channel-dialog.jsx';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 import './automation-centre.css';
 
-const TABS=['Overview','Rules','Messages sent','Equipment mismatch settings','Speed report people'];
+const TABS=['Overview','Rules','Messages sent','Equipment mismatch settings','Speed report people','Fix it people'];
 const stamp=value=>value?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(value)).replace(/\//g,'-').replace(',',''):'';
 const number=value=>value===null||value===undefined?'—':Number(value).toLocaleString('en-IN');
 // The Telegram channel of a line: its name and posts, or the button to create one (16 Nov 2026).
@@ -27,6 +27,7 @@ const automationValue=(row,key)=>CHANNEL_KEYS.includes(key)?channelText(row.chan
 export default function AutomationCentre({session,onOpenPage}){
  // A25 people (16 Nov 2026): Pulse-II logins or mobile numbers who get the speed report besides the owner.
  const [people,setPeople]=useState(null),[peopleText,setPeopleText]=useState('');
+ const [fixPeople,setFixPeople]=useState(null),[fixPeopleText,setFixPeopleText]=useState('');
  const [channelRow,setChannelRow]=useState(null);
  const [data,setData]=useState(null),[error,setError]=useState(''),[tab,setTab]=useState(TABS[0]),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[form,setForm]=useState(null),[category,setCategory]=useState('All');
  const request=useCallback(async(route='',method='GET',body)=>{
@@ -66,6 +67,11 @@ export default function AutomationCentre({session,onOpenPage}){
  useEffect(()=>{if(tab==='Speed report people'&&!people)request('/health-report/people').then(acceptPeople).catch(e=>setError(e.message));},[tab,people,request]);
  const savePeople=async event=>{event.preventDefault();setBusy(true);setError('');setNotice('');
   try{acceptPeople(await request('/health-report/people','PUT',{people:peopleText}));setNotice('A25 Speed report people saved.')}catch(e){setError(e.message)}finally{setBusy(false)}};
+ // Fix it people (owner, 12 Dec 2026): told on Telegram when a Fix it starts and when it is resolved.
+ const acceptFixPeople=result=>{setFixPeople(result);setFixPeopleText(result.settings.people.join('\n'));};
+ useEffect(()=>{if(tab==='Fix it people'&&!fixPeople)request('/speed-fix/people').then(acceptFixPeople).catch(e=>setError(e.message));},[tab,fixPeople,request]);
+ const saveFixPeople=async event=>{event.preventDefault();setBusy(true);setError('');setNotice('');
+  try{acceptFixPeople(await request('/speed-fix/people','PUT',{people:fixPeopleText}));setNotice('Fix it people saved.')}catch(e){setError(e.message)}finally{setBusy(false)}};
  const categories=useMemo(()=>['All',...new Set((data?.rows||[]).map(row=>row.category))],[data]);
  const [overviewSort,setOverviewSort]=useState({key:'',direction:'asc'}),[rulesSort,setRulesSort]=useState({key:'',direction:'asc'}),[sentSort,setSentSort]=useState({key:'',direction:'asc'});
  const changeOverviewSort=key=>setOverviewSort(current=>nextSort(current,key));
@@ -89,7 +95,7 @@ export default function AutomationCentre({session,onOpenPage}){
     <div><dt>WhatsApp ON</dt><dd>{totals.whatsappOn}</dd></div>
     <div><dt>Messages sent to date</dt><dd>{number(totals.sentToDate)}</dd></div>
    </dl>
-   {!['Equipment mismatch settings','Speed report people'].includes(tab)&&<label className="automation-filter">Category<select value={category} onChange={event=>setCategory(event.target.value)}>{categories.map(name=><option key={name}>{name}</option>)}</select></label>}
+   {!['Equipment mismatch settings','Speed report people','Fix it people'].includes(tab)&&<label className="automation-filter">Category<select value={category} onChange={event=>setCategory(event.target.value)}>{categories.map(name=><option key={name}>{name}</option>)}</select></label>}
    {tab==='Overview'&&<><div className="automation-table"><ActionsTable exportTitle={'Automation Centre · Overview'+printScope} printTitle={'Automation Centre · Overview'+printScope} preserveColumnOrder recordDateFilter={false}>
     <thead><tr><SortableHeader label="#" labelText="automation code" sortKey="code" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="Automation" sortKey="name" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="Category" sortKey="category" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><th>Switch</th>
      <SortableHeader label="Telegram" sortKey="telegram" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="WhatsApp" sortKey="whatsapp" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="Pop-up" sortKey="popup" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="Email" sortKey="email" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/>
@@ -147,6 +153,20 @@ export default function AutomationCentre({session,onOpenPage}){
     </>}
     <p className="automation-note">A mobile number is matched with the mobile number in the person's Users &amp; employees record. Telegram cannot write to a phone number by itself: each person must once press Connect my Telegram on the Telegram Integration page, signed in with their own login.</p>
     <div className="automation-actions"><button type="submit" disabled={busy||!people}>{busy?'Saving…':'Save'}</button><button type="button" onClick={()=>onOpenPage?.('Telegram Integration')}>Open Telegram Integration</button></div>
+   </form>}
+   {tab==='Fix it people'&&<form className="automation-form" onSubmit={saveFixPeople}>
+    <h2>Fix it on the Speed report</h2>
+    <p>When someone presses Fix it, everyone below (and the owner, and the person who pressed it) gets a Telegram message that the speed issue is opened, and another when it is resolved or could not be fixed.</p>
+    {!fixPeople&&<p role="status">Loading people…</p>}
+    {fixPeople&&<>
+     <label>People (Pulse-II login or mobile number, one per line)<textarea rows={12} value={fixPeopleText} onChange={event=>setFixPeopleText(event.target.value)} placeholder="One login or mobile number per line"/></label>
+     <ul className="automation-people">
+      {fixPeople.check.owner.map(person=><li key={'owner-'+person.login} className={person.telegramLinked?'is-ready':'is-waiting'}><b>{person.login}</b> (owner): {person.telegramLinked?'Telegram connected.':'Telegram not connected yet.'}</li>)}
+      {fixPeople.check.people.map(person=><li key={person.entry} className={person.telegramLinked?'is-ready':'is-waiting'}><b>{person.entry}</b>: {person.note}</li>)}
+     </ul>
+    </>}
+    <p className="automation-note">Telegram cannot write to a phone number by itself: each person must once press Connect my Telegram on the Telegram Integration page, signed in with their own login.</p>
+    <div className="automation-actions"><button type="submit" disabled={busy||!fixPeople}>{busy?'Saving…':'Save'}</button><button type="button" onClick={()=>onOpenPage?.('Telegram Integration')}>Open Telegram Integration</button></div>
    </form>}
   </>}
   {channelRow&&<AutomationChannelDialog row={channelRow} request={request} onClose={()=>setChannelRow(null)} onChanged={()=>void load()}/>}
