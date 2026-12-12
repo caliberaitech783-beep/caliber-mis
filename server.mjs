@@ -8436,10 +8436,12 @@ if(healthReportEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>healthReporte
 if(speedAlarmEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>speedAlarm.start(),110000);
 if(isLiveSlot())speedHistory.start();
 // Fix it on the Speed report: requests kept here, the AI agent runs on GitHub (server/routes/speed-fix.mjs).
-registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity:speedFixAgentIdentity,history:speedHistory,
- recipients:()=>speedFixPeopleLogins(pool),drain:()=>misTelegram.drain(),
+const speedFix=registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity:speedFixAgentIdentity,history:speedHistory,
+ recipients:()=>speedFixPeopleLogins(pool),drain:()=>misTelegram.drain(),autoOn:()=>automationOn('speed-fix'),startedAt:Date.now()-Math.round(process.uptime()*1000),
  context:async()=>({speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats(),slowestRoutes:performanceMonitor.snapshot().slowestRoutes}),
  audit:(req,{action,reference,details})=>{req.audit={eventType:'Release',module:'Speed fix',action,targetType:'Speed fix request',targetReference:reference,details};}});
+// Automatic Fix it (A35): a red 2-hour block starts a fix by itself, on the live server only.
+if(isLiveSlot())speedFix.start();
 // The Speed report: one India day's hourly figures of the five site actions (shared/speed-report.mjs colours them).
 app.get('/api/speed-report',requireSession,requireMisAdministrator,async(req,res)=>{
   try{res.set('Cache-Control','no-store').json({date:String(req.query.date),hours:await speedHistory.day(String(req.query.date||''))});}
