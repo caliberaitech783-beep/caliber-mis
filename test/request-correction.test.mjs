@@ -1,5 +1,4 @@
-// Request correction from the card status screen (development request, 8 Dec 2026): the button is offered only from
-// the issue boxes, it opens the saved card the issue points at, and MIS corrects trips, machine numbers, times, the
+// Request correction opens the saved card the issue points at, and MIS corrects trips, machine numbers, times, the
 // machine-wise summary and the readings of that card (VLB, LMV, ELB, DLB) without an OTP, with everything recorded.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +9,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {applyCardCorrection,newCardProblems,summaryProblems,registerCardCorrection} from '../server/routes/vlb-card-correction.mjs';
 import {REQUEST_CORRECTION_GROUPS,requestCorrectionOffered,mentionedBooks,correctionForm,correctionChanges,blankCorrectionTrip,blankCorrectionSummary} from '../shared/request-correction.mjs';
 import {CARD_GROUPS} from '../shared/scan-card-groups.mjs';
+import {meterContinuityIssues} from '../server/rules/vlb-meter-continuity.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
 import {auditDetailKept} from '../shared/audit-details.mjs';
 
@@ -20,16 +20,31 @@ const vlb=(extra={})=>({bookDate:'2026-11-30',location:'Sasti OC',cardShift:'II'
  trips:[trip('14:00','14:20'),trip('14:40','15:00'),trip('15:20','15:40')],scanMachineSummary:[{equipmentName:'EX1',tripCount:3}],
  machineSummary:[{equipmentName:'EX1',tripCount:3}],totalRecords:3,openingTrips:3,endingTrips:3,totalTrips:3,...extra});
 
-test('the button is offered from the eight issue boxes only, never from All cards or All okay',()=>{
+test('without a previous meter conflict only the eight issue boxes offer correction',()=>{
  const card={id:'c1',status:'review',draft:{bookDate:'2026-12-02'}};
  assert.deepEqual([...REQUEST_CORRECTION_GROUPS],['brown','red','error','wrong-door','wrong-caliber','wrong-hmr','wrong-kmr','mws-ted']);
  // Every box of Card status except All okay.
  assert.deepEqual(CARD_GROUPS.map(group=>group.id).filter(id=>id!=='orange').sort(),[...REQUEST_CORRECTION_GROUPS].sort());
  for(const group of REQUEST_CORRECTION_GROUPS)assert.equal(requestCorrectionOffered(group,card),true,group);
- // The same card opened from All cards or All okay does not show it, whatever its issues.
  for(const group of ['all','orange','actionable','duplicate',''])assert.equal(requestCorrectionOffered(group,card),false,group);
  assert.equal(requestCorrectionOffered('wrong-hmr',null),false);
  assert.equal(requestCorrectionOffered('wrong-hmr',{status:'posted'}),false,'a saved card is not under review');
+});
+
+test('general review can correct the named previous VLB card after advancing to a meter conflict',()=>{
+ const previous={book_no:'VLB_S/2ND-DEC26/S3/563',data:{bookDate:'2026-12-02',cardShift:'III',closingHmr:23148,closingKmr:314010.2}};
+ const draft={bookDate:'2026-12-03',openingHmr:23151,openingKmr:314054.2};
+ const messages=meterContinuityIssues(draft,{previous});
+ assert.equal(messages.length,2);
+ assert.deepEqual(mentionedBooks(messages),[previous.book_no]);
+ const card={status:'review',draft,checks:{errors:messages}};
+ for(const group of ['all','actionable',''])for(const message of messages){
+  for(const key of ['errors','warnings'])assert.equal(requestCorrectionOffered(group,{...card,checks:{[key]:[message]}}),true);
+ }
+ for(const status of ['posted','queued','reading'])assert.equal(requestCorrectionOffered('all',{...card,status}),false);
+ assert.equal(requestCorrectionOffered('all',{...card,draft:{bookDate:'2026-12-01'}}),false);
+ assert.equal(requestCorrectionOffered('orange',card),false);
+ assert.equal(requestCorrectionOffered('all',{...card,checks:{errors:['Missing opening HMR']}}),false);
 });
 
 test('the cutoff belongs to the current card, including 2 December; missing dates cannot enter',()=>{
@@ -46,7 +61,7 @@ test('Caliber ID and all employee names are rejected by the correction field all
 test('the card review header has the button between the heading and "Show only fields needing input"',()=>{
  const scan=source('bulk-card-scanning.jsx');
  assert.match(scan,/'Review all card values'\}<\/h2>\{requestCorrectionOffered\(groupFilter,card\)&&<button type="button" className="scan-request-correction-button" disabled=\{busy\} onClick=\{\(\)=>setCorrectionFor\(card\.id\)\}>Request correction<\/button>\}\{card&&<button type="button" onClick=\{\(\)=>setShowAll\(value=>!value\)\}>/);
- // The box that was clicked decides (groupFilter), and the saved card takes the left half while the scan stays on the right.
+ // The panel uses the same eligibility check as the button.
  assert.match(scan,/const correctionOpen=Boolean\(card&&correctionFor===card\.id&&requestCorrectionOffered\(groupFilter,card\)\);/);
  assert.match(scan,/\{correctionOpen&&<ScanRequestCorrection key=\{card\.id\}[^\n]*\/>\}\r?\n <div className="scan-draft" hidden=\{correctionOpen\}>/);
  assert.match(scan,/onSaved=\{saved=>\{setCorrectionFor\(''\);[^\n]*void load\(batch\.id\)/,'the checks of the card under review are run again');
