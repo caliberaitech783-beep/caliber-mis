@@ -1,3 +1,15 @@
+# Batch change Approve / Reject in a Telegram channel: Automation Centre A36 (12 December 2026)
+
+Owner, 12 December 2026, after a PR's batch approval timed out unseen: "create a channel named OTP OPEN BATCHES and send this message there" (the batch change Approve / Reject).
+
+- Cause: the Approve / Reject went only to the CALIBER MIS bot chat, which is muted and full of speed alerts, so the 20 minutes ran out.
+- New Automation Centre line A36 "Batch change Approve / Reject" (`channel:true`, `server/rules/automation-catalogue.mjs`). A channel is linked the usual way: create it in Telegram, add the Pulse-II bot as an administrator, post the code from the Automation Centre.
+- `registerBatchChangeApproval` takes `channelFor`. Each new request also goes to that channel, with the same text and buttons. A failed channel post stops nothing. The channel never counts as "sent": with no approver linked, nothing is asked.
+- `server/routes/mis-telegram.mjs`: a tap in a channel is accepted only for `bca:` buttons, and only in the channel linked to A36. The logins are those linked to the tapper's own private chat (`from.id`), so only Mohit Chadda or Dhruv can decide; the channel's message is then edited to say who decided.
+- A36 OFF stops only the channel copy. The approvers always get their own messages, or no batch change could go live.
+- Not an approval code: OTP lines (`*-otp`) still never go to a channel.
+- Tests: `test/batch-approval-channel.test.mjs`.
+
 # VLB batch board: an unchanged batch answers without the page being built again (12 December 2026)
 
 Owner, 12 December 2026, after the 18:00 to 20:00 Speed report (Open VLB batch 18.6 s average, 6% inside 3 s): "VLB board refresh: answer nothing changed without rebuilding the whole page", "do the needful, merge it and make it live".
