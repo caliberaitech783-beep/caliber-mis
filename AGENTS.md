@@ -1,3 +1,6 @@
+# HR Pulse reads each card's batch (12 December 2026)
+
+Owner, on HR Pulse's Trip card and logbook page: "i want to dee batch name also in which batch his attendence is there". The HR attendance feed names one batch per site, date and shift only, and a shift can have several, so HR Pulse reads each person's batch from `GET /api/integrations/hr/attendance/batches?from=&to=` (`server/routes/hr-card-batches.mjs`): card number to batch name, at most 31 days, cut to the sites of the login. It only reads; the attendance feed, its day signatures and kept answers are untouched. `test/hr-card-batches.test.mjs` checks it.
 # Batch change approval shows the question, the fix and who asked (12 December 2026)
 
 Owner, with Dhruv's Telegram message in hand: Dhruv could not tell what was asked, by whom, and what the fix was. The Telegram Approve / Reject (`server/routes/batch-change-approval.mjs`) now shows:
@@ -15,7 +18,7 @@ Where the words come from (`scripts/batch-change-approval.mjs`): a pull request 
 The first release that carries this change is still asked with the old message, because the live Pulse-II builds the message; every later ask has the new one. `test/batch-change-approval.test.mjs` checks it.
 # BD hours are read even for a card the transfer dates hold (12 December 2026)
 
-The owner: "Fix the BD Hours issue ... should not be repeated", on a Gauri Pauni card for E58 that read "BD hours not checked: Pulse could not provide them (This asset was not assigned to this site...)". `readHours` (`server/routes/log-book.mjs`) only reads Pulse's breakdown list, so it never refuses a machine for its current site or its transfer history; the card is still held by the save check (`resolveLogBookData`). Never put an assignment check back into the lookup. A shift of another site is still refused. `test/bd-hours-held-card.test.mjs` checks it.
+The owner: "Fix the BD Hours issue ... should not be repeated", on a Gauri Pauni card for E58 that read "BD hours not checked: Pulse could not provide them (This asset was not assigned to this site...)". `readHours` (`server/routes/log-book.mjs`) only reads Pulse's breakdown list, so a machine that HAS transfer history is not refused for its current site or its transfer dates; the card is still held by the save check (`resolveLogBookData`). A machine with no transfer history at another site is refused as before (a vehicle card saves with a site hold there, and its BD hours stay the user's). A shift of another site is still refused. `test/bd-hours-held-card.test.mjs` checks it.
 
 # Pulse transfer history never blanks or blocks entry (11 December 2026)
 

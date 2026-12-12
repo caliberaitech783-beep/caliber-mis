@@ -70,6 +70,8 @@ import {createEmployeeMasterDoor,registerEmployeeMasterDoor} from './server/rout
 import {createAttendanceApproval,registerAttendanceApproval} from './server/routes/attendance-approval.mjs';
 import {createHrAttendanceChange,registerHrAttendanceChange} from './server/routes/hr-attendance-change.mjs';
 import {requireHrAttendance} from './server/routes/hr-attendance-access.mjs';
+import {registerHrCardBatches} from './server/routes/hr-card-batches.mjs';
+import {sharedLogBookSites} from './server/services/log-book-site-list.mjs';
 import {registerHrMasterImport} from './server/routes/hr-master-import.mjs';
 import {registerAFormMaster} from './server/routes/a-form-master.mjs';
 import {registerErpEmployees} from './server/routes/erp-employee-source.mjs';
@@ -8215,6 +8217,7 @@ registerTelegramSendPdf(app,{sender:createTelegramSendPdf({pool,approvers:()=>at
 const hrAttendanceChanges=createHrAttendanceChange({pool,approvers:()=>attendanceApproval.approvers(),sendPdf:sendSanctionResultPdf,
  deliverOtp:request=>approvalOtpDelivery.send(request),sendText:(chatId,text,options)=>misTelegram.sendText(chatId,text,options),ensure:()=>logBooks.initialize()});
 registerHrAttendanceChange(app,{requireHr:requireHrAttendance(),changes:hrAttendanceChanges});
+registerHrCardBatches(app,{pool,guard:requireHrAttendance(),filterSites:sharedLogBookSites(pool)});
 // After every production release the workflow reports what it deployed; the owner gets it on Telegram.
 registerReleaseReport(app,{verifyIdentity:releaseIdentity,ownerLogins:()=>ownerTelegramLogins(pool),
  telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),audit:releaseAudit});
