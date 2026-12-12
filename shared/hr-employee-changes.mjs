@@ -23,7 +23,9 @@ export const HR_CHANGE_EXISTING_FIELDS=[...new Set([...HR_MASTER_EXISTING_FIELDS
 const text=value=>value===null||value===undefined?'':String(value).trim();
 const same=(a,b)=>String(a??'')===String(b??'');
 // HR Pulse sends 8, 9, 10, 11 or 12 (null while not set); anything else is left blank.
-export const hrWorkingHours=value=>{const hours=Number(value);return value!==null&&value!==''&&[8,9,10,11,12].includes(hours)?`${hours} hours`:'';};
+// HR Pulse's Working Hour Master (28 Nov 2026) sets which hours HR may choose, one list for Corporate / HO and OB / COAL,
+// so any whole number of hours from 1 to 24 that HR Pulse sends is taken.
+export const hrWorkingHours=value=>{const hours=Number(value);return value!==null&&value!==''&&Number.isInteger(hours)&&hours>=1&&hours<=24?`${hours} hours`:'';};
 const siteOf=record=>text(record.site||record.currentLocation||record.location);
 const words=name=>text(name).toUpperCase().split(/[^A-Z]+/).filter(Boolean);
 export const nameKey=name=>words(name).join(' ');
