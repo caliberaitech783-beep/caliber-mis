@@ -51,7 +51,7 @@ import {registerScannerConnectorAuth} from './server/routes/scanner-connector-au
 import {installMisCredentialClient} from './server/routes/mis-credential-client.mjs';
 import {installMisLoginHandoff} from './server/routes/mis-login-handoff.mjs';
 import {authorizeMisRequest} from './shared/mis-application-access.mjs';
-import {misDatabaseConfig,databasePoolMax} from './server/rules/mis-database-config.mjs';
+import {misDatabaseConfig,databasePoolMax,databasePoolSettings} from './server/rules/mis-database-config.mjs';
 import {registerMisDomainRedirect} from './server/routes/mis-domain.mjs';
 import {registerHrModule} from './server/routes/hr-module.mjs';
 import {registerMisSharedSignIn} from './server/routes/mis-shared-signin.mjs';
@@ -397,12 +397,11 @@ const HIERARCHY_REPORT_SCHEDULE_SETTING_KEY='hierarchy_report_schedules';
 const AUDIT_REASON_HEADER='x-audit-reason';
 const AUDIT_DEVICE_ID_HEADER='x-bdms-device-id';
 
+// Connections stay open 5 minutes unused (was 30 s) with TCP keep-alive: server/rules/mis-database-config.mjs.
 const databasePool=new Pool({
   connectionString:connectionString||undefined,
   ssl:databaseSsl,
-  max:databasePoolMax(),
-  idleTimeoutMillis:30000,
-  connectionTimeoutMillis:10000
+  ...databasePoolSettings()
 });
 // Before the row-security wrapper takes hold of connect, so every checkout is counted.
 const poolClients=trackPoolClients(databasePool,{requestLabel:()=>{const req=currentRequest();return req?`${req.method} ${normalizeRoutePath(req.originalUrl||req.path)}`:'';}});

@@ -29,6 +29,26 @@ Owner, 12 December 2026, after the 18:00 to 20:00 Speed report (Open VLB batch 1
 - `/api/diagnostics/speed-test` shows `vlbPageReuse` (`reused`, `built`, `markFailures`).
 - In the test, an unchanged ask read 5 statements against 23 for a built page.
 - `test/vlb-page-reuse.test.mjs` checks it.
+# Database connections kept open, and the batch history read by batch (12 December 2026)
+
+Owner, 12 December 2026, with the Azure charts of the database: CPU 80 to 90% from about 11:00 to 19:00 on 2 vCores, and 22,700 new connections a day.
+
+- **Connections** (`databasePoolSettings` in `server/rules/mis-database-config.mjs`): the web server's pool and every scan engine's pool keep an unused connection 5 minutes (`MIS_DATABASE_IDLE_SECONDS`, 10 to 1800; was 30 s), with TCP keep-alive every 60 s (Azure drops outbound flows idle about 4 minutes). Each new connection was a TLS handshake and a new PostgreSQL process.
+- New index `mis_vlb_batch_audit_batch_idx (batch_id,id DESC)`: the batch page and its change mark read the history by batch; before, only `occurred_at` was indexed.
+- The board's "nothing changed" answer is `server/services/vlb-page-reuse.mjs` (section below); a second fingerprint written for the same purpose in this change was dropped in favour of it.
+- `test/mis-database-config.test.mjs` checks it.
+
+# Speed report: hour against hour, and Claude working live in the Fix it pop-up (12 December 2026)
+
+Owner, 12 December 2026, on the Speed report: "in an hour it is showing 10 seconds, the next hour 8: improvement, so green; then 6, green again; then 9, above 8, red", and "Claude progress is shown but upon clicking nothing is happening ... the exact wordings when Claude is working in code should show here, how much percentage it has run, how much time is left and percentage left".
+
+- **Hour by hour** (`hourTrend` in `shared/speed-report.mjs`): each hour's average, shown to 0.1 s, is compared with the latest earlier hour of the same day with calls (an empty hour is skipped). Green ▼ faster, red ▲ slower, grey the same or the first hour. The speed-rule colour of the hour stays in the cell's title. The 2-hour blocks and the action table still use the speed rule.
+- **The pop-up looked empty**: in the dark theme its title, time and update lines were white on white (the Speed report card too). The pop-up now keeps its own light colours and is drawn on the page itself (`createPortal`), never inside the dashboard; the Speed report has a dark card in the dark theme.
+- **Percentage and time left** (`fixProgress` in `shared/speed-fix-steps.mjs`): only the work moves the bar (Claude 20, tests 20, release 45 minutes = 85); the wait for Claude to start and for the night window move nothing. A step counts by its time, at most 95% of it until the next step starts. The time left is `fixEstimate` (night window included). A step past twice its usual minutes shows a warning (e.g. Claude not started after 20 minutes). The table button shows the percentage.
+- **Claude working, live**: the workflow runs Claude Code itself (`claude -p ... --output-format stream-json --verbose`, the same program the Claude Code action ran; same tools, turns and secrets) into `.speed-fix/stream.jsonl`. The relay reads it every 3 s and sends the lines every 15 s (`streamLines`: what Claude says, each file read, searched or edited, each command, test results; never its thinking). Pulse-II keeps the last 150 lines per fix under `speed_fix_activity:<id>` (not in the request list), only while the fix is open. `GET /api/speed-fix/requests?id=` returns them; the pop-up reads every 10 s and follows the newest line. `node scripts/speed-fix-agent.mjs show` prints the same lines in the GitHub log.
+- **The agent had never run**: the 10-minute schedule started no run in its first 3.5 hours, so every Fix it sat at "Waiting for Claude to start". The cron is written again (`4-59/10`) and the end of every MIS validation run also starts a look (`workflow_run`).
+- `test/speed-fix-live.test.mjs` checks it.
+
 # Card auto-save never waits on Pulse inside the save (12 December 2026)
 
 Owner, 12 December 2026, after the 18:00 to 20:00 Speed report (card auto-save 25.6 s average, 63.0 s worst, 0% inside 3 s): "yes start on auto-save not waiting on Pulse".

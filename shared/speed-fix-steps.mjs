@@ -52,3 +52,28 @@ export function indiaWhen(iso,now=Date.now()){
  const date=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'numeric',month:'short'}).format(new Date(at));
  return `${indiaClock(iso)} IST${diff===0?'':diff===1?` tomorrow (${date})`:` on ${date}`}`;
 }
+
+// How far a fix has run (owner, 12 Dec 2026: "how much percentage it has run, tentatively how much time is left and
+// how much percentage is left"). The work is Claude, the tests and the release (20 + 20 + 45 = 85 minutes); the wait for
+// Claude to start and the wait for the night window are not work, so they move no percentage. A step counts by the time spent in it, at most 95% of the step until
+// the next one starts, so the bar never says done before it is. The minutes left come from fixEstimate (night wait
+// included). late: the step has run past twice its usual minutes (e.g. Claude has not started 20 minutes after Fix it).
+const WAITS=new Set(['waiting','ready']);
+const work=s=>WAITS.has(s.key)?0:s.minutes;
+export const WORK_MINUTES=SPEED_FIX_STEPS.reduce((n,s)=>n+work(s),0);
+export function fixProgress(request,{now=Date.now(),ahead=0}={}){
+ const status=stepKey(request?.status);
+ if(status==='live')return {percent:100,left:0,minutesLeft:0,late:null};
+ const index=SPEED_FIX_STEPS.findIndex(s=>s.key===status);
+ if(index<0)return null;
+ const step=SPEED_FIX_STEPS[index];
+ const since=Date.parse(request.stageAt||request.claimedAt||request.requestedAt)||now;
+ const spent=Math.max(0,(now-since)/60000);
+ const usual=step.minutes+(index===0?ahead*50:0);
+ let done=SPEED_FIX_STEPS.slice(0,index).reduce((n,s)=>n+work(s),0);
+ if(usual>0)done+=work(step)*Math.min(0.95,spent/usual);
+ const percent=Math.max(0,Math.min(99,Math.floor(done*100/WORK_MINUTES)));
+ const estimate=fixEstimate(request,{now,ahead});
+ const late=usual>0&&spent>usual*2?{step:step.key,minutes:Math.round(spent),usual}:null;
+ return {percent,left:100-percent,minutesLeft:estimate?.minutes??null,workMinutesLeft:Math.max(0,Math.round(WORK_MINUTES-done)),readyAt:estimate?.readyAt||null,late};
+}

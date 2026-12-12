@@ -35,10 +35,10 @@ export function engineChildren(env=process.env){
 async function runChild(){
  const lane=process.env.MIS_SCAN_ENGINE_LANE;
  const excluded=JSON.parse(process.env.MIS_SCAN_ENGINE_EXCLUDED||'[]');
- const [{misDatabaseConfig},{scanBlobConfig,createScanBlobStorage},{registerBulkCardScanning}]=await Promise.all([
+ const [{misDatabaseConfig,databasePoolSettings},{scanBlobConfig,createScanBlobStorage},{registerBulkCardScanning}]=await Promise.all([
   import('./rules/mis-database-config.mjs'),import('./services/scan-blob-storage.mjs'),import('./routes/bulk-card-scanning.mjs')]);
  const {connectionString,ssl}=misDatabaseConfig();
- const pool=new pg.Pool({connectionString,ssl,max:Number(process.env.MIS_SCAN_ENGINE_DB_CONNECTIONS)||4,idleTimeoutMillis:30000,connectionTimeoutMillis:10000});
+ const pool=new pg.Pool({connectionString,ssl,...databasePoolSettings(process.env,{max:Number(process.env.MIS_SCAN_ENGINE_DB_CONNECTIONS)||4})});
  pool.on('error',error=>console.error(`[engine ${label(lane)}] database connection error (will reconnect):`,error?.code||error?.message));
  const imageStorage=createScanBlobStorage(scanBlobConfig());
  // The engine serves no pages: route registration goes to a no-op app.

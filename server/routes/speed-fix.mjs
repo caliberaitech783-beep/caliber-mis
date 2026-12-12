@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {blockRows,SPEED_ACTIONS,istHour,blockLabel,BLOCK_HOURS} from '../../shared/speed-report.mjs';
-import {SPEED_FIX_FINAL,fixEstimate,stepKey,isOpenFix,minutesText,indiaClock,indiaWhen,inReleaseWindow} from '../../shared/speed-fix-steps.mjs';
+import {SPEED_FIX_FINAL,fixEstimate,fixProgress,stepKey,isOpenFix,minutesText,indiaClock,indiaWhen,inReleaseWindow} from '../../shared/speed-fix-steps.mjs';
 
 // "Fix it" on the Speed report (owner, 12 Dec 2026): when a site action is slow, a user presses Fix it and an AI
 // agent (Claude on GitHub, .github/workflows/speed-fix-agent.yml, every 10 minutes) prepares the speed fix. Autopilot
@@ -13,7 +13,10 @@ import {SPEED_FIX_FINAL,fixEstimate,stepKey,isOpenFix,minutesText,indiaClock,ind
 //   GET  /api/speed-fix/requests  the latest requests, each with Claude's updates and the expected time;
 //   POST /api/speed-fix/claim     the agent takes the oldest waiting request, with today's speed figures;
 //   POST /api/speed-fix/claim-release  in the night window, the agent takes the oldest fix that is ready to go live;
-//   POST /api/speed-fix/progress  the agent adds an update line, and may move the request to its next step;
+//   POST /api/speed-fix/progress  the agent adds an update line, and may move the request to its next step; it also
+//                                 sends Claude's own working lines as they happen ("Reading …", "Running tests …"),
+//                                 kept apart under speed_fix_activity:<id>, the last ACTIVITY_KEEP of them;
+//   GET  /api/speed-fix/requests?id=<id>  the same list, with that request's working lines (the live feed);
 //   POST /api/speed-fix/finish    the agent says how it ended (live, no fix found, failed).
 export const SPEED_FIX_KEY='speed_fix_requests';
 export const SPEED_FIX_DAILY=5;              // at most 5 fixes asked a day with the button, all users together
@@ -25,6 +28,8 @@ const RESTART_SLOW_MS=20*60000;              // a release makes the first 20 min
 const SAME_ACTION_MS=24*3600000;             // the same action is fixed at most once in 24 hours
 export const SPEED_FIX_STALE_MS=3*3600000;   // no word from the agent for 3 hours: marked failed
 const KEEP=200,MAX_UPDATES=60;
+export const ACTIVITY_KEY='speed_fix_activity:',ACTIVITY_KEEP=150;
+const ACTIVITY_KINDS=new Set(['say','read','search','edit','run','test','error','done','plan']);
 const MOVES=new Set(['working','checks','ready','releasing']);
 const FINISH=new Set(['live','no-fix','failed','rejected','pr','checks']);
 const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,max);
@@ -99,8 +104,16 @@ export function registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity,hi
   const ahead=r.status==='waiting'?list.filter(o=>o.id!==r.id&&['waiting','working','checks','pr'].includes(o.status)&&Date.parse(o.requestedAt)<Date.parse(r.requestedAt)).length:0;
   return {id:r.id,date:r.date,start:r.start,action:r.action,actionName:r.actionName,colour:r.colour,requestedBy:r.auto?'Autopilot':r.requestedBy?.name||r.requestedBy?.login||'',userId:r.auto?'':userId(r),auto:Boolean(r.auto),
    requestedAt:r.requestedAt,status:stepKey(r.status),stageAt:r.stageAt||r.claimedAt||r.requestedAt,finishedAt:r.finishedAt||'',prNumber:r.prNumber||null,
-   summary:r.summary||'',note:r.note||'',updates:r.updates||[],told:r.told||null,estimate:fixEstimate(r,{now:now(),ahead})};
+   summary:r.summary||'',note:r.note||'',updates:r.updates||[],told:r.told||null,estimate:fixEstimate(r,{now:now(),ahead}),progress:fixProgress(r,{now:now(),ahead})};
  };
+ // Claude's working lines of one request: {lines:[{at,text,kind}],turns,at}.
+ const readActivity=async ids=>{
+  if(!ids.length)return {};
+  const {rows}=await pool.query('SELECT setting_key,setting_value FROM app_settings WHERE setting_key=ANY($1::text[])',[ids.map(id=>ACTIVITY_KEY+id)]);
+  return Object.fromEntries(rows.map(row=>[row.setting_key.slice(ACTIVITY_KEY.length),row.setting_value||{}]));
+ };
+ const cleanActivity=list=>(Array.isArray(list)?list:[]).slice(-ACTIVITY_KEEP).map(line=>({at:Number.isFinite(Date.parse(line?.at))?stamp(Date.parse(line.at)):stamp(now()),
+  text:clean(line?.text,240),kind:ACTIVITY_KINDS.has(line?.kind)?line.kind:'say'})).filter(line=>line.text);
  const note=async(id,text)=>withList(async(list,save)=>{if(list.some(o=>o.id===id))await save(list.map(o=>o.id===id?withUpdate(o,now(),text):o));});
  const toldText=(told,what)=>told.sent?`Telegram sent to ${told.sent} chat${told.sent===1?'':'s'} (${told.people} people on the list): ${what}.`:`Nobody on the list has connected Telegram, so nobody was told (${what}).`;
 
@@ -143,7 +156,17 @@ export function registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity,hi
   try{
    const {rows}=await pool.query('SELECT setting_value FROM app_settings WHERE setting_key=$1',[SPEED_FIX_KEY]);
    const list=Array.isArray(rows[0]?.setting_value?.requests)?rows[0].setting_value.requests:[];
-   res.set('Cache-Control','no-store').json({requests:list.slice(-20).reverse().map(r=>shown(r,list)),dailyLimit:SPEED_FIX_DAILY});
+   const requests=list.slice(-20).reverse().map(r=>shown(r,list));
+   // The live line of every open fix, and every line of the one whose pop-up is open (?id=).
+   const want=String(_req.query?.id||'').slice(0,40);
+   const activity=await readActivity([...new Set([...requests.filter(r=>isOpenFix(r.status)).map(r=>r.id),...(want?[want]:[])])]);
+   for(const r of requests){
+    const a=activity[r.id];if(!a)continue;
+    const lines=Array.isArray(a.lines)?a.lines:[];
+    r.live={text:lines.at(-1)?.text||'',at:a.at||lines.at(-1)?.at||'',turns:Number(a.turns)||0,lines:lines.length};
+    if(r.id===want)r.activity=lines;
+   }
+   res.set('Cache-Control','no-store').json({requests,dailyLimit:SPEED_FIX_DAILY});
   }catch(error){failRes(res,error)}
  });
 
@@ -183,9 +206,22 @@ export function registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity,hi
  app.post('/api/speed-fix/progress',async(req,res)=>{
   try{
    await agent(req);
-   const body=req.body||{},move=String(body.status||''),text=clean(body.text,300);
+   const body=req.body||{},move=String(body.status||''),text=clean(body.text,300),lines=cleanActivity(body.activity),turns=Number(body.turns);
    if(move&&!MOVES.has(move))fail('Unknown step.',400);
-   if(!text&&!move)fail('Nothing to add.',400);
+   if(!text&&!move&&!lines.length&&!Number.isFinite(turns))fail('Nothing to add.',400);
+   // Claude's working lines go to their own row, so the list of requests is not written for each of them.
+   if(lines.length||Number.isFinite(turns)){
+    const id=String(body.id||'').slice(0,40);
+    const {rows}=await pool.query('SELECT setting_value FROM app_settings WHERE setting_key=$1',[SPEED_FIX_KEY]);
+    const row=(rows[0]?.setting_value?.requests||[]).find(r=>r.id===id);
+    if(!row)fail('No such speed fix request.',404);
+    if(isOpenFix(row.status)){
+     const kept=(await readActivity([id]))[id]||{};
+     const value={lines:[...(Array.isArray(kept.lines)?kept.lines:[]),...lines].slice(-ACTIVITY_KEEP),turns:Number.isFinite(turns)&&turns>=0?Math.round(turns):Number(kept.turns)||0,at:stamp(now())};
+     await pool.query(`INSERT INTO app_settings(setting_key,setting_value,updated_at) VALUES($1,$2::jsonb,NOW()) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value,updated_at=NOW()`,[ACTIVITY_KEY+id,JSON.stringify(value)]);
+    }
+    if(!text&&!move)return res.json({request:shown(row),activity:lines.length});
+   }
    const answer=await withList(async(list,save)=>{
     const row=list.find(r=>r.id===String(body.id||''));
     if(!row)fail('No such speed fix request.',404);

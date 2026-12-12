@@ -247,8 +247,8 @@ test('the agent may change app code and tests only, never the gates; checks must
 
 test('the agent workflow runs from main with the Claude secret, and Fix it is wired on screen and on the server',()=>{
  const wf=readFileSync(new URL('../.github/workflows/speed-fix-agent.yml',import.meta.url),'utf8');
- assert.match(wf,/cron: '\*\/10 \* \* \* \*'/);assert.match(wf,/if: github\.ref == 'refs\/heads\/main'/);assert.match(wf,/id-token: write/);
- assert.match(wf,/uses: anthropics\/claude-code-action@v1/);assert.match(wf,/secrets\.CLAUDE_CODE_OAUTH_TOKEN/);assert.match(wf,/secrets\.ANTHROPIC_API_KEY/);
+ assert.match(wf,/cron: '4-59\/10 \* \* \* \*'/);assert.match(wf,/workflow_run:\n    workflows: \['MIS validation'\]/);assert.match(wf,/if: github\.ref == 'refs\/heads\/main'/);assert.match(wf,/id-token: write/);
+ assert.match(wf,/claude -p "\$\(cat \.speed-fix\/prompt\.md\)" --output-format stream-json --verbose --max-turns 80/);assert.match(wf,/\| tee \.speed-fix\/stream\.jsonl \| node scripts\/speed-fix-agent\.mjs show/);assert.match(wf,/secrets\.CLAUDE_CODE_OAUTH_TOKEN/);assert.match(wf,/secrets\.ANTHROPIC_API_KEY/);
  for(const step of ['claim','relay','publish','finish','release'])assert.match(wf,new RegExp(`node scripts/speed-fix-agent\\.mjs ${step}`));
  assert.match(wf,/cancel-in-progress: false/);assert.match(wf,/timeout-minutes: 300/);
  const script=readFileSync(new URL('../scripts/speed-fix-agent.mjs',import.meta.url),'utf8');
