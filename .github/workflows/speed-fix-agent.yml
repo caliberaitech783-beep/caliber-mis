@@ -1,0 +1,69 @@
+name: Speed fix agent
+
+# Fix it on the dashboard Speed report (owner, 12 Dec 2026). Every 10 minutes this asks Pulse-II for a waiting Fix it
+# request. When there is one, Claude (the sign-in saved in the CLAUDE_CODE_OAUTH_TOKEN secret, or ANTHROPIC_API_KEY when
+# that is saved) prepares the speed fix, the checks run, Mohit Chadda or Dhruv taps Approve on Telegram, and it is merged
+# and released (scripts/speed-fix-agent.mjs). With no request waiting the run ends in seconds.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+# One fix at a time.
+concurrency:
+  group: speed-fix-agent
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      # Its own branch and pull request, the checks and the merge-and-release start.
+      contents: write
+      pull-requests: write
+      actions: write
+      # Pulse-II knows this run by its GitHub identity.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+      - name: Take a waiting Fix it request
+        id: claim
+        run: node scripts/speed-fix-agent.mjs claim
+      - name: Install
+        if: steps.claim.outputs.found == 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Claude prepares the speed fix
+        if: steps.claim.outputs.found == 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.ANTHROPIC_API_KEY == '' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          prompt: ${{ steps.claim.outputs.prompt }}
+          claude_args: >-
+            --max-turns 80
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(node:*),Bash(npm test:*),Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(ls:*)"
+      - name: Open the pull request
+        id: publish
+        if: steps.claim.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/speed-fix-agent.mjs publish
+      - name: Checks, Telegram Approve, merge and release
+        if: steps.claim.outputs.found == 'true' && steps.publish.outputs.pr != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPEED_FIX_PR: ${{ steps.publish.outputs.pr }}
+        run: node scripts/speed-fix-agent.mjs finish
+      - name: Tell Pulse-II when the run broke
+        if: failure() && steps.claim.outputs.found == 'true' && hashFiles('.speed-fix/reported') == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node -e "import('./scripts/batch-change-approval.mjs').then(async ({identity,api})=>{const r=JSON.parse(require('fs').readFileSync('.speed-fix/request.json','utf8'));const t=await identity();await api(t,'/api/speed-fix/finish',{id:r.id,status:'failed',note:'The agent run stopped with an error; see GitHub Actions.'});})" || true

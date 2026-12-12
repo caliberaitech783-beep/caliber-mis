@@ -21,7 +21,7 @@ const gitOk=(...args)=>{try{execFileSync('git',args,{stdio:'ignore'});return tru
 
 export const askedBy=body=>(ASKED_BY.exec(String(body||''))?.[1]||'').replace(/\*+/g,'').trim().slice(0,80);
 
-async function identity(){
+export async function identity(){
  const url=process.env.ACTIONS_ID_TOKEN_REQUEST_URL,token=process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
  if(!url||!token)stop('GitHub gave this run no identity (the workflow needs "id-token: write"), so Telegram approval cannot be asked.');
  const response=await fetch(url+'&audience=pulse-ii-release',{headers:{Authorization:'bearer '+token}});
@@ -30,7 +30,7 @@ async function identity(){
  console.log('::add-mask::'+value);
  return value;
 }
-async function api(token,path,body){
+export async function api(token,path,body){
  let response;
  try{response=await fetch(BASE_URL+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});}
  catch{return {error:'Pulse-II did not answer.'};}
