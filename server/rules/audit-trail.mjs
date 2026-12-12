@@ -196,6 +196,7 @@ export function auditShouldRecord(method = "", path = "", {statusCode = 0, event
 const PAYROLL_REFUSALS = Object.freeze([
   ["/api/attendance-approval", "Approval", "Attendance approval"],
   ["/api/final-roster", "Attendance", "Final Attendance Roster"],
+  ["/api/daily-mapping", "Attendance", "Daily mapping"],
   ["/api/salary", "Payroll", "Salary processing"],
   // Owner, 2 Dec 2026: "record dashboard refusals too". Kept in the audit trail only: the dashboard only shows, so its
   // refusals are not among PAYROLL_PATHS, the requests the Salary Tracker counts as problems met while doing payroll.

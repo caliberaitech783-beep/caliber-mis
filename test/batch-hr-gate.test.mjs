@@ -121,23 +121,24 @@ test('the screen',()=>{
 
 // Owner, 12 Dec 2026: every day is locked within 2 days ("1 tarik ka lock 3 ko hona hi chhiye ... tabhi 4 tarik ka shift
 // ban payega"), the lock is the Directors', from 18 December 2026.
+const ON={BATCH_LOCK_GATE_FROM:'on'};
 test('the locked rule: from 18 December a batch waits for the Directors lock of every date up to 3 days before it',()=>{
  assert.equal(LOCK_GATE_DAYS,3);assert.equal(LOCK_GATE_FROM,'2026-12-18');
- assert.equal(lockGateFrom({}),'2026-12-18');assert.equal(lockGateFrom({BATCH_LOCK_GATE_FROM:'2026-12-25'}),'2026-12-25');
+ assert.equal(lockGateFrom({}),null);assert.equal(lockGateFrom(ON),'2026-12-18');assert.equal(lockGateFrom({BATCH_LOCK_GATE_FROM:'2026-12-25'}),'2026-12-25');
  assert.equal(lockGateFrom({BATCH_LOCK_GATE_FROM:'off'}),null);assert.equal(lockGateFrom({BATCH_HR_GATE_FROM:'off'}),null);
  assert.equal(lockGateLastDate('2026-12-21'),'2026-12-18');
  // batches of 18, 19 and 20 Dec wait for no lock; 21 needs 18, 22 needs 18 and 19
- for(const date of ['2026-12-18','2026-12-19','2026-12-20'])assert.deepEqual(lockGateWaiting({date,env:{}}),[]);
- assert.deepEqual(lockGateWaiting({date:'2026-12-21',env:{}}),['2026-12-18']);
- assert.deepEqual(lockGateWaiting({date:'2026-12-22',env:{}}),['2026-12-18','2026-12-19']);
+ for(const date of ['2026-12-18','2026-12-19','2026-12-20'])assert.deepEqual(lockGateWaiting({date,env:ON}),[]);
+ assert.deepEqual(lockGateWaiting({date:'2026-12-21',env:ON}),['2026-12-18']);
+ assert.deepEqual(lockGateWaiting({date:'2026-12-22',env:ON}),['2026-12-18','2026-12-19']);
  // locked by the Directors, or let pass by the OTP: no longer waited for; a date with no batch is waited for too
- assert.deepEqual(lockGateWaiting({date:'2026-12-22',lockedDates:['2026-12-18'],env:{}}),['2026-12-19']);
- assert.deepEqual(lockGateWaiting({date:'2026-12-22',lockedDates:['2026-12-18'],passedDates:['2026-12-19'],env:{}}),[]);
+ assert.deepEqual(lockGateWaiting({date:'2026-12-22',lockedDates:['2026-12-18'],env:ON}),['2026-12-19']);
+ assert.deepEqual(lockGateWaiting({date:'2026-12-22',lockedDates:['2026-12-18'],passedDates:['2026-12-19'],env:ON}),[]);
  // a date after the approval window cannot be locked and is not waited for
- assert.deepEqual(lockGateWaiting({date:'2027-01-05',lockedDates:[],until:'2026-12-19',env:{}}),['2026-12-18','2026-12-19']);
+ assert.deepEqual(lockGateWaiting({date:'2027-01-05',lockedDates:[],until:'2026-12-19',env:ON}),['2026-12-18','2026-12-19']);
  // the 10-day rule keeps the dates before 18 Dec only
  const batchDates=['2026-12-16','2026-12-17','2026-12-18','2026-12-19'];
- assert.deepEqual(hrGateWaiting({date:'2026-12-30',batchDates,env:{}}),['2026-12-16','2026-12-17']);
+ assert.deepEqual(hrGateWaiting({date:'2026-12-30',batchDates,env:ON}),['2026-12-16','2026-12-17']);
  assert.deepEqual(hrGateWaiting({date:'2026-12-30',batchDates,env:{BATCH_LOCK_GATE_FROM:'off'}}),batchDates);
  const message=hrGateMessage({site:'Sasti OC',date:'2026-12-30',waiting:['2026-12-17','2026-12-18'],notLocked:['2026-12-18']});
  assert.match(message,/HR has not verified Sasti OC for 17-12-2026\./);assert.match(message,/Sasti OC is not locked for 18-12-2026\./);
@@ -147,6 +148,7 @@ test('the locked rule: from 18 December a batch waits for the Directors lock of 
 });
 
 test('through the batch routes: the batch of 21 Dec waits until the Directors lock 18 Dec; Site HR approval is not enough',async t=>{
+ process.env.BATCH_LOCK_GATE_FROM='on';t.after(()=>{delete process.env.BATCH_LOCK_GATE_FROM;});
  const {db,call,make,closed,sent}=await site(t);
  const key=siteKey('Sasti OC');
  await closed('2026-12-18');await closed('2026-12-19');await closed('2026-12-20');

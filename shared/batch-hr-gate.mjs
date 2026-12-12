@@ -29,13 +29,14 @@ export function hrGateFrom(env=typeof process==='undefined'?{}:process.env){
  if(OFF.includes(value.toLowerCase()))return null;
  return isDate(value)?value:HR_GATE_FROM;
 }
-// The first date the Directors must lock. BATCH_LOCK_GATE_FROM=YYYY-MM-DD moves it, =off keeps only the 10-day rule.
-// BATCH_HR_GATE_FROM=off switches both off.
+// The first date the Directors must lock. SWITCHED OFF by default (owner, 12 Dec 2026, the same day it was built:
+// "abhi ke liye aap lock mat karo"): only the 10-day rule runs. The Azure setting BATCH_LOCK_GATE_FROM=on starts it from
+// 18 Dec 2026, =YYYY-MM-DD from that date. BATCH_HR_GATE_FROM=off switches both off.
 export function lockGateFrom(env=typeof process==='undefined'?{}:process.env){
  if(!hrGateFrom(env))return null;
  const value=String(env?.BATCH_LOCK_GATE_FROM||'').trim();
  if(OFF.includes(value.toLowerCase()))return null;
- return isDate(value)?value:LOCK_GATE_FROM;
+ return isDate(value)?value:value.toLowerCase()==='on'?LOCK_GATE_FROM:null;
 }
 export const addDays=(date,days)=>{const at=new Date(date+'T00:00:00Z');at.setUTCDate(at.getUTCDate()+days);return at.toISOString().slice(0,10);};
 // The last date HR must have closed before a batch of `date` opens: 10 days before it.
