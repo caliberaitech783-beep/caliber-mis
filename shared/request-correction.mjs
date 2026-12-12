@@ -5,12 +5,17 @@
 // This file holds what the screen and the tests share: where the button is offered, which saved cards a warning
 // names, and the changes a filled form asks for.
 
-// The boxes of Card status that offer the button. A card opened from All cards or All okay never shows it, even when
-// the same card is also in one of these boxes: the box that was clicked decides, not the card.
+// Issue boxes always offer correction on eligible cards. General review can also reach a named previous card.
 export const REQUEST_CORRECTION_GROUPS=Object.freeze(['brown','red','error','wrong-door','wrong-caliber','wrong-hmr','wrong-kmr','mws-ted']);
 export const REQUEST_CORRECTION_REVIEW_FROM='2026-12-02';
 export const requestCorrectionReviewAllowed=date=>/^\d{4}-\d{2}-\d{2}$/.test(String(date||''))&&date>=REQUEST_CORRECTION_REVIEW_FROM;
-export const requestCorrectionOffered=(group,card)=>Boolean(card)&&REQUEST_CORRECTION_GROUPS.includes(group)&&!['queued','reading','posted'].includes(card.status)&&requestCorrectionReviewAllowed(card.draft?.bookDate);
+export function requestCorrectionOffered(group,card){
+ if(!card||['queued','reading','posted'].includes(card.status)||!requestCorrectionReviewAllowed(card.draft?.bookDate))return false;
+ if(REQUEST_CORRECTION_GROUPS.includes(group))return true;
+ if(!['all','actionable',''].includes(group))return false;
+ const {errors=[],warnings=[]}=card.checks||{};
+ return [...errors,...warnings].some(message=>/\b(?:HMR|KMR)\b/i.test(message)&&/\bprevious card\b/i.test(message)&&mentionedBooks(message).length>0);
+}
 
 // The fields of each book, with the labels the form shows.
 export const CORRECTION_METER_FIELDS=Object.freeze({
