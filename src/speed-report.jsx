@@ -3,25 +3,26 @@
 import React,{useEffect,useState} from 'react';
 import {Gauge,RefreshCw,Wrench,X,CheckCircle2,Circle,LoaderCircle} from 'lucide-react';
 import {SPEED_ACTIONS,BLOCK_HOURS,MIN_CALLS,blockRows,blockLabel,istHour,speedColour} from '../shared/speed-report.mjs';
-import {SPEED_FIX_STEPS,SPEED_FIX_FINAL,isOpenFix,minutesText,indiaClock,indiaWhen} from '../shared/speed-fix-steps.mjs';
+import {SPEED_FIX_STEPS,SPEED_FIX_FINAL,stepKey,isOpenFix,minutesText,indiaClock,indiaWhen} from '../shared/speed-fix-steps.mjs';
 import './speed-report.css';
 
 const seconds=ms=>ms?`${(ms/1000).toFixed(ms<10000?2:1)} s`:'—';
 const percent=(part,count)=>count?`${Math.floor(part*100/count)}%`:'—';
 const COLOUR_TEXT={green:'Good',orange:'Close to the limit',red:'Over the limit',few:`Too few calls (under ${MIN_CALLS})`,none:'No calls'};
-const FIX_TEXT={...Object.fromEntries(SPEED_FIX_STEPS.map(s=>[s.key,s.name])),...SPEED_FIX_FINAL};
+const FIX_NAMES={...Object.fromEntries(SPEED_FIX_STEPS.map(s=>[s.key,s.name])),...SPEED_FIX_FINAL};
+const FIX_TEXT=status=>FIX_NAMES[stepKey(status)]||status;
 const BLOCKS=Array.from({length:24/BLOCK_HOURS},(_,i)=>i*BLOCK_HOURS);
 
 // The progress pop-up of one Fix it request (owner, 12 Dec 2026): Claude's updates as they come, and the expected
 // time it is resolved. Read again every 15 seconds while open.
 export function FixProgress({fix,onClose}){
- const index=SPEED_FIX_STEPS.findIndex(s=>s.key===fix.status),open=index>=0,resolved=fix.status==='live';
+ const index=SPEED_FIX_STEPS.findIndex(s=>s.key===stepKey(fix.status)),open=index>=0,resolved=fix.status==='live';
  useEffect(()=>{const key=e=>{if(e.key==='Escape')onClose();};window.addEventListener('keydown',key);return ()=>window.removeEventListener('keydown',key);},[onClose]);
  return <div className="sr-modal-back" onClick={e=>{if(e.target===e.currentTarget)onClose();}}>
   <div className="sr-modal" role="dialog" aria-modal="true" aria-labelledby="sr-modal-title">
    <header><h3 id="sr-modal-title"><Wrench aria-hidden="true"/> Fix it · {fix.actionName}</h3><button type="button" className="sr-modal-close" onClick={onClose} aria-label="Close"><X aria-hidden="true"/></button></header>
    <p className="lb-muted">{fix.date} · {blockLabel(fix.start)} · {fix.colour==='red'?'over the limit':'close to the limit'} · {fix.auto?'started by Autopilot: the Speed report found it red':`started by ${fix.requestedBy}${fix.userId?` (user ID ${fix.userId})`:''}`}</p>
-   {open&&fix.estimate&&<p className="sr-eta">Expected to be resolved by about <b>{indiaWhen(fix.estimate.readyAt)}</b> · in about {minutesText(fix.estimate.minutes)}<br/><small>A fix goes live only in the night window, 2 to 5 AM, so no shift is slowed.</small></p>}
+   {open&&fix.estimate&&<p className="sr-eta">Expected to be resolved by about <b>{indiaWhen(fix.estimate.readyAt)}</b> · in about {minutesText(fix.estimate.minutes)}<br/><small>A fix goes live as soon as every test and the speed gate pass.</small></p>}
    {!open&&<p className={'sr-eta '+(resolved?'done':'stopped')}>{SPEED_FIX_FINAL[fix.status]||fix.status}{fix.finishedAt?` · ${indiaClock(fix.finishedAt)} IST`:''}</p>}
    <ol className="sr-steps">
     {SPEED_FIX_STEPS.map((step,i)=>{const state=resolved||(open&&i<index)?'done':open&&i===index?'now':'later';
@@ -74,7 +75,7 @@ export default function SpeedReport({session,fetcher=fetch,now=()=>Date.now()}){
    const r=await fetcher('/api/speed-fix/request',{method:'POST',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({date,start:chosen,action:row.key})});
    const d=await r.json().catch(()=>({}));
    if(!r.ok)throw new Error(d.error||'Fix it could not be asked.');
-   setFixNote(d.already?`A fix for ${row.name} is already in hand: ${FIX_TEXT[d.request.status]||d.request.status}.`:`Fix it asked for ${row.name}. Claude starts within 10 minutes; once every test passes it goes live on its own in the night window (2 to 5 AM).`);
+   setFixNote(d.already?`A fix for ${row.name} is already in hand: ${FIX_TEXT(d.request.status)}.`:`Fix it asked for ${row.name}. Claude starts within 10 minutes; once every test passes it goes live on its own, at once.`);
    setFixes(list=>[d.request,...list.filter(f=>f.id!==d.request.id)]);setShownFix(d.request.id);
    setReads(n=>n+1);
   }catch(e){setFixNote(e.message);}finally{setAsking('');}
@@ -101,10 +102,10 @@ export default function SpeedReport({session,fetcher=fetch,now=()=>Date.now()}){
    <div className="speed-report-scroll"><table className="speed-report-table">
     <caption>{date} · {blockLabel(chosen)} · <span className={'sr-status '+view.colour}>{COLOUR_TEXT[view.colour]}</span></caption>
     <thead><tr><th scope="col">Action</th><th scope="col">Calls</th><th scope="col">Average</th><th scope="col">Worst</th><th scope="col">Limit</th><th scope="col">Inside limit</th><th scope="col">Status</th><th scope="col">AI fix</th></tr></thead>
-    <tbody>{view.rows.map(r=><tr key={r.key} className={'sr-row '+r.colour}><th scope="row">{r.name}</th><td>{r.count}</td><td>{seconds(r.averageMs)}</td><td>{seconds(r.maxMs)}</td><td>{seconds(r.limitMs)}</td><td>{percent(r.within,r.count)}</td><td><span className={'sr-status '+r.colour}>{COLOUR_TEXT[r.colour]}</span></td><td>{openFix(r.key)?<button type="button" className="sr-fix-state" onClick={()=>setShownFix(openFix(r.key).id)} title="See Claude's updates and the expected time">{FIX_TEXT[openFix(r.key).status]} · View progress</button>:busyFix&&['red','orange'].includes(r.colour)?<span className="lb-muted" title="One fix at a time: Fix it opens again once the open fix is live or has ended.">Wait: {busyFix.actionName} fix open ({busyFix.auto?'Autopilot':busyFix.requestedBy})</span>:['red','orange'].includes(r.colour)?<button type="button" className="sr-fix" disabled={Boolean(asking)} onClick={()=>askFix(r)} title="Claude prepares a speed fix; it goes live on its own in the night window (2 to 5 AM) once every test passes. The MIS members are told on Telegram. A red block also starts a fix by itself."><Wrench aria-hidden="true"/>{asking===r.key?'Asking…':'Fix it'}</button>:''}</td></tr>)}</tbody>
+    <tbody>{view.rows.map(r=><tr key={r.key} className={'sr-row '+r.colour}><th scope="row">{r.name}</th><td>{r.count}</td><td>{seconds(r.averageMs)}</td><td>{seconds(r.maxMs)}</td><td>{seconds(r.limitMs)}</td><td>{percent(r.within,r.count)}</td><td><span className={'sr-status '+r.colour}>{COLOUR_TEXT[r.colour]}</span></td><td>{openFix(r.key)?<button type="button" className="sr-fix-state" onClick={()=>setShownFix(openFix(r.key).id)} title="See Claude's updates and the expected time">{FIX_TEXT(openFix(r.key).status)} · View progress</button>:busyFix&&['red','orange'].includes(r.colour)?<span className="lb-muted" title="One fix at a time: Fix it opens again once the open fix is live or has ended.">Wait: {busyFix.actionName} fix open ({busyFix.auto?'Autopilot':busyFix.requestedBy})</span>:['red','orange'].includes(r.colour)?<button type="button" className="sr-fix" disabled={Boolean(asking)} onClick={()=>askFix(r)} title="Claude prepares a speed fix; it goes live on its own, at once, once every test passes. The MIS members are told on Telegram. A red block also starts a fix by itself."><Wrench aria-hidden="true"/>{asking===r.key?'Asking…':'Fix it'}</button>:''}</td></tr>)}</tbody>
    </table></div>
    {fixNote&&<p role="status" className="sr-fix-note">{fixNote}</p>}
-   {fixes.length>0&&<details className="sr-fixes"><summary>AI speed fixes ({fixes.length})</summary><ul>{fixes.map(f=><li key={f.id}><button type="button" className="automation-link" onClick={()=>setShownFix(f.id)}>View progress</button> <b>{f.actionName}</b> · {f.date} {blockLabel(f.start)} · {f.auto?'automatic':`asked by ${f.requestedBy}`} · <span className={'sr-fix-status '+f.status}>{FIX_TEXT[f.status]||f.status}</span>{f.prNumber?` · PR #${f.prNumber}`:''}{f.summary?<div className="lb-muted">{f.summary}</div>:''}{f.note?<div className="lb-muted">{f.note}</div>:''}</li>)}</ul></details>}
+   {fixes.length>0&&<details className="sr-fixes"><summary>AI speed fixes ({fixes.length})</summary><ul>{fixes.map(f=><li key={f.id}><button type="button" className="automation-link" onClick={()=>setShownFix(f.id)}>View progress</button> <b>{f.actionName}</b> · {f.date} {blockLabel(f.start)} · {f.auto?'automatic':`asked by ${f.requestedBy}`} · <span className={'sr-fix-status '+f.status}>{FIX_TEXT(f.status)}</span>{f.prNumber?` · PR #${f.prNumber}`:''}{f.summary?<div className="lb-muted">{f.summary}</div>:''}{f.note?<div className="lb-muted">{f.note}</div>:''}</li>)}</ul></details>}
    <div className="speed-report-hours">
     <table aria-label={`${date} hour by hour: average time per action`}>
      <thead><tr><th scope="col">Hour by hour</th>{Array.from({length:24},(_,h)=><th key={h} scope="col" className={h>=chosen&&h<chosen+BLOCK_HOURS?'chosen':''}>{String(h).padStart(2,'0')}</th>)}</tr></thead>

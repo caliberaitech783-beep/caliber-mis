@@ -3,8 +3,8 @@ name: Speed fix agent
 # Fix it on the dashboard Speed report (owner, 12 Dec 2026). Every 10 minutes this asks Pulse-II for a waiting Fix it
 # request. When there is one, Claude (the sign-in saved in the CLAUDE_CODE_OAUTH_TOKEN secret, or ANTHROPIC_API_KEY when
 # that is saved) prepares the speed fix and the checks run. Autopilot (owner, 12 Dec 2026): when every check passes it is
-# merged and released with no Telegram tap, in the night window only (02:00 to 05:00 India time; a fix ready in the day
-# waits, and a night run releases it), and the run waits until it is live (scripts/speed-fix-agent.mjs). Claude's
+# merged and released with no Telegram tap, at once, at any time of day (owner, 12 Dec 2026: no more 2 AM start), and
+# the run waits until it is live (scripts/speed-fix-agent.mjs). Claude's
 # update lines reach the user's progress pop-up through the relay. With no request waiting the run ends in seconds.
 on:
   schedule:
@@ -66,7 +66,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SPEED_FIX_PR: ${{ steps.publish.outputs.pr }}
         run: node scripts/speed-fix-agent.mjs finish
-      - name: Night window - release a fix that is ready
+      - name: Release a fix left ready by the old night window
         if: steps.claim.outputs.mode == 'release'
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,18 +1,18 @@
 import {randomUUID} from 'node:crypto';
 import {blockRows,SPEED_ACTIONS,istHour,blockLabel,BLOCK_HOURS} from '../../shared/speed-report.mjs';
-import {SPEED_FIX_FINAL,fixEstimate,stepKey,isOpenFix,minutesText,indiaClock,indiaWhen,inReleaseWindow} from '../../shared/speed-fix-steps.mjs';
+import {SPEED_FIX_FINAL,fixEstimate,stepKey,isOpenFix,minutesText,indiaClock,indiaWhen} from '../../shared/speed-fix-steps.mjs';
 
 // "Fix it" on the Speed report (owner, 12 Dec 2026): when a site action is slow, a user presses Fix it and an AI
 // agent (Claude on GitHub, .github/workflows/speed-fix-agent.yml, every 10 minutes) prepares the speed fix. Autopilot
 // (owner, 12 Dec 2026: "only to enhance the speed, so there is no approval required"): when every check passes it goes
-// live with no Telegram tap, in the night window (02:00 to 05:00 India time) so no shift is slowed. Automatic Fix it
+// live with no Telegram tap, at once, at any time of day (owner, 12 Dec 2026: no more 2 AM start). Automatic Fix it
 // (owner, 12 Dec 2026: "we authorise auto fix whenever the error comes"): when a 2-hour block ends with an action red,
 // the server asks for the fix itself (autoCheck, rules below). The MIS members (Automation Centre > Fix it people) are
 // told on Telegram when a fix starts and again when it is resolved, or not. This server keeps the requests:
 //   POST /api/speed-fix/request   a signed-in user asks to fix one action of one red or orange 2-hour block;
 //   GET  /api/speed-fix/requests  the latest requests, each with Claude's updates and the expected time;
 //   POST /api/speed-fix/claim     the agent takes the oldest waiting request, with today's speed figures;
-//   POST /api/speed-fix/claim-release  in the night window, the agent takes the oldest fix that is ready to go live;
+//   POST /api/speed-fix/claim-release  the agent takes the oldest fix left "ready" by the old night window, to go live;
 //   POST /api/speed-fix/progress  the agent adds an update line, and may move the request to its next step;
 //   POST /api/speed-fix/finish    the agent says how it ended (live, no fix found, failed).
 export const SPEED_FIX_KEY='speed_fix_requests';
@@ -43,7 +43,7 @@ export function speedFixStartMessage(r,estimate){
  return ['🛠 PULSE-II · SPEED ISSUE OPENED','',slowText(r),`Fix started by: ${who(r)}`,'',
   'Claude AI is working on it now. This issue needs to be resolved.',
   ...(estimate?[`Expected to be resolved by: about ${indiaWhen(estimate.readyAt,Date.parse(r.requestedAt)||Date.now())} (in about ${minutesText(estimate.minutes)})`]:[]),
-  'A fix goes live only in the night window, 2 to 5 AM, so no shift is slowed.',
+  'A fix goes live as soon as every test and the speed gate pass, at any time of day.',
   '','You will get another message when it is resolved.'].join('\n');
 }
 export function speedFixEndMessage(r){
@@ -151,7 +151,7 @@ export function registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity,hi
   try{
    const claims=await agent(req);
    const taken=await withList(async(list,save)=>{
-    if(list.some(r=>['working','checks','pr'].includes(r.status)))return null; // one fix at a time; ready ones wait for the night
+    if(list.some(r=>['working','checks','pr'].includes(r.status)))return null; // one fix at a time
     const next=list.find(r=>r.status==='waiting');
     if(!next)return null;
     const claimed=withUpdate({...next,status:'working',claimedAt:stamp(now()),stageAt:stamp(now()),runId:String(claims.run_id||'')},now(),'Claude has started: reading the speed figures and the code of this action.');
@@ -163,16 +163,15 @@ export function registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity,hi
   }catch(error){failRes(res,error)}
  });
 
- // The night window: the oldest fix that passed every test goes live, one at a time.
+ // A fix left "ready" by the old night window (it passed every test) goes live now, one at a time.
  app.post('/api/speed-fix/claim-release',async(req,res)=>{
   try{
    await agent(req);
-   if(!inReleaseWindow(now()))return res.json({request:null,reason:'outside the night window'});
    const taken=await withList(async(list,save)=>{
     if(list.some(r=>r.status==='releasing'))return null;
     const next=list.find(r=>r.status==='ready');
     if(!next)return null;
-    const moved=withUpdate({...next,status:'releasing',stageAt:stamp(now())},now(),'Night window: going live now (about 45 minutes).');
+    const moved=withUpdate({...next,status:'releasing',stageAt:stamp(now())},now(),'Going live now (about 45 minutes).');
     await save(list.map(r=>r.id===next.id?moved:r));
     return moved;
    });

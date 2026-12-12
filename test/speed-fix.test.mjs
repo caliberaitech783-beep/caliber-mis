@@ -8,7 +8,7 @@ import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {registerSpeedFix,SPEED_FIX_DAILY,SPEED_FIX_AUTO_DAILY,speedFixStartMessage,speedFixEndMessage} from '../server/routes/speed-fix.mjs';
 import {registerBatchChangeApproval,AUTOPILOT} from '../server/routes/batch-change-approval.mjs';
-import {fixEstimate,inReleaseWindow,nextReleaseStart} from '../shared/speed-fix-steps.mjs';
+import {fixEstimate,stepKey,isOpenFix} from '../shared/speed-fix-steps.mjs';
 import {addCall,emptyFigures} from '../shared/speed-report.mjs';
 import {changedFilesProblem,checksState,agentBrief} from '../scripts/speed-fix-agent.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
@@ -91,14 +91,14 @@ test('the MIS members are told on Telegram when a fix starts and when it is reso
  const asked=await s.call('/api/speed-fix/request',{login:'anoop',body:{date:'2026-12-12',start:10,action:'auto-save'}});
  const r=asked.request;
  assert.equal(r.userId,'ANOOP');
- // 12:30 IST: Claude and the tests by about 13:20, then the night window: live by about 02:45 tomorrow.
- assert.equal(r.estimate.minutes,14*60+15);assert.equal(r.estimate.readyAt,'2026-12-12T21:15:00.000Z');
+ // 12:30 IST: Claude and the tests by about 13:20, then straight on to the release: live by about 14:05 today.
+ assert.equal(r.estimate.minutes,95);assert.equal(r.estimate.readyAt,'2026-12-12T08:35:00.000Z');
  // The list, the owner and the person who pressed it; one message each; nobody without Telegram.
  let sent=await s.outbox();
  assert.deepEqual(sent.map(m=>m.chat_id).sort(),['111','333','444']);
  assert.match(sent[0].message,/SPEED ISSUE OPENED/);assert.match(sent[0].message,/Fix started by: ANOOP|user ID ANOOP/);
  assert.match(sent[0].message,/Card auto-save was over its limit \(red\) on 2026-12-12, 10:00–12:00 India time/);
- assert.match(sent[0].message,/Expected to be resolved by: about 02:45 IST tomorrow \(13 Dec\) \(in about 14 h 15 min\)/);assert.match(sent[0].message,/night window, 2 to 5 AM/);
+ assert.match(sent[0].message,/Expected to be resolved by: about 14:05 IST \(in about 1 h 35 min\)/);assert.match(sent[0].message,/goes live as soon as every test and the speed gate pass/);assert.doesNotMatch(sent[0].message,/night|2 to 5 AM/);
  assert.match(r.updates.at(-1).text,/Telegram sent to 3 chats \(4 people on the list\): issue opened/);
  assert.equal(s.drains.n,1);
  // A second press of the same slow action sends nothing new.
@@ -110,7 +110,7 @@ test('the MIS members are told on Telegram when a fix starts and when it is reso
  await s.call('/api/speed-fix/progress',{token:'agent',body:{id:r.id,text:'Claude: Found the cause: the save reads the site list every time.'}});
  assert.equal((await s.call('/api/speed-fix/progress',{token:'nope',body:{id:r.id,text:'x'}})).code,401);
  let seen=(await s.call('/api/speed-fix/requests',{login:'anoop',method:'GET'})).requests[0];
- assert.equal(seen.status,'working');assert.equal(seen.estimate.minutes,14*60+10);
+ assert.equal(seen.status,'working');assert.equal(seen.estimate.minutes,80);
  assert.deepEqual(seen.updates.slice(-2).map(u=>u.text),['Claude has started: reading the speed figures and the code of this action.','Claude: Found the cause: the save reads the site list every time.']);
  await s.call('/api/speed-fix/progress',{token:'agent',body:{id:r.id,text:'Tests running.',status:'checks',prNumber:820}});
  await s.call('/api/speed-fix/progress',{token:'agent',body:{id:r.id,text:'Going live.',status:'releasing'}});
@@ -137,22 +137,19 @@ test('not resolved: the members are told it could not be fixed, and why',()=>{
  assert.match(speedFixStartMessage({...r,status:'waiting'},null),/close to its limit \(orange\)/);
 });
 
-test('the expected time: each step\'s usual minutes, then the night window (2 to 5 AM), then the release',()=>{
- const ist=t=>Date.parse(`2026-12-12T${t}:00+05:30`);
- assert.equal(inReleaseWindow(ist('02:00')),true);assert.equal(inReleaseWindow(ist('04:14')),true);
- assert.equal(inReleaseWindow(ist('04:15')),false);assert.equal(inReleaseWindow(ist('01:59')),false);assert.equal(inReleaseWindow(ist('13:30')),false);
- assert.equal(nextReleaseStart(ist('13:30')),Date.parse('2026-12-13T02:00:00+05:30'));
- assert.equal(nextReleaseStart(ist('01:10')),ist('02:00'));assert.equal(nextReleaseStart(ist('03:00')),ist('03:00'));
- const at=ist('13:30'),iso=ms=>new Date(ms).toISOString();
- // Day time: whatever the step, live by 02:45 the next night.
- assert.equal(fixEstimate({status:'waiting',requestedAt:iso(at)},{now:at,ahead:1}).minutes,13*60+15);
- assert.equal(fixEstimate({status:'ready',stageAt:iso(at)},{now:at}).minutes,13*60+15);
- // In the night: straight on. A request one place behind waits 50 minutes for the one ahead.
- const night=ist('02:30');
- assert.equal(fixEstimate({status:'waiting',requestedAt:iso(night)},{now:night,ahead:1}).minutes,50+50+45);
- assert.equal(fixEstimate({status:'ready',stageAt:iso(night)},{now:night}).minutes,45);
- assert.equal(fixEstimate({status:'pr',stageAt:iso(night-30*60000)},{now:night}).minutes,2+45);
- assert.equal(fixEstimate({status:'live'},{now:at}),null);
+test('the expected time: each step\'s usual minutes, then straight on to the release, at any hour (no night window)',()=>{
+ const ist=t=>Date.parse(`2026-12-12T${t}:00+05:30`),iso=ms=>new Date(ms).toISOString();
+ for(const at of [ist('13:30'),ist('02:30'),ist('21:42')]){
+  // Waiting, Claude, tests, release: 10 + 20 + 20 + 45. A request one place behind waits 50 minutes for the one ahead.
+  assert.equal(fixEstimate({status:'waiting',requestedAt:iso(at)},{now:at}).minutes,95);
+  assert.equal(fixEstimate({status:'waiting',requestedAt:iso(at)},{now:at,ahead:1}).minutes,50+95);
+  assert.equal(fixEstimate({status:'pr',stageAt:iso(at-30*60000)},{now:at}).minutes,2+45);
+  assert.equal(fixEstimate({status:'releasing',stageAt:iso(at)},{now:at}).minutes,45);
+ }
+ // A fix left "ready" by the old night window is still open and goes live at the next run.
+ assert.equal(stepKey('ready'),'releasing');assert.equal(isOpenFix('ready'),true);
+ assert.equal(fixEstimate({status:'ready',stageAt:iso(ist('13:30'))},{now:ist('13:30')}).minutes,45);
+ assert.equal(fixEstimate({status:'live'},{now:ist('13:30')}),null);
 });
 
 test('automatic Fix it: a red block starts a fix by itself; orange does not; each block is judged once',async t=>{
@@ -200,18 +197,17 @@ test('automatic Fix it: not after a release, not when A35 is OFF, at most 3 a da
  assert.deepEqual(fourth.started,[]);assert.match(fourth.skipped,/3 automatic fixes today/);
 });
 
-test('the night window: a fix that passed waits as ready, no other fix starts meanwhile, and it goes live from 2 AM',async t=>{
+test('no night window: a fix left ready goes live in the day at the next run; no other fix starts meanwhile',async t=>{
  const s=await setup();t.after(s.close);
  const one=(await s.call('/api/speed-fix/request',{login:'anoop',body:{date:'2026-12-12',start:10,action:'auto-save'}})).request;
  await s.call('/api/speed-fix/claim',{token:'agent'});
  await s.call('/api/speed-fix/progress',{token:'agent',body:{id:one.id,status:'ready',prNumber:830,text:'Every test passed.'}});
- // In the day: nothing to release; and while it waits, no other fix may be asked for.
- assert.equal((await s.call('/api/speed-fix/claim-release',{token:'agent'})).request,null);
+ // While it is open, no other fix may be asked for.
  assert.equal((await s.call('/api/speed-fix/request',{login:'anoop',body:{date:'2026-12-12',start:10,action:'scan-list'}})).code,409);
- // A ready fix is not marked failed for waiting all day.
- s.clock.at=Date.parse('2026-12-13T02:05:00+05:30');
- const night=await s.call('/api/speed-fix/claim-release',{token:'agent'});
- assert.equal(night.request.id,one.id);assert.equal(night.request.status,'releasing');assert.equal(night.request.prNumber,830);
+ // 12:30 IST, the middle of the day: it is taken to go live at once.
+ const now=await s.call('/api/speed-fix/claim-release',{token:'agent'});
+ assert.equal(now.request.id,one.id);assert.equal(now.request.status,'releasing');assert.equal(now.request.prNumber,830);
+ assert.equal(now.request.updates.at(-1).text,'Going live now (about 45 minutes).');
  assert.equal((await s.call('/api/speed-fix/claim-release',{token:'agent'})).request,null);
  await s.call('/api/speed-fix/finish',{token:'agent',body:{id:one.id,status:'live'}});
  assert.equal((await s.call('/api/speed-fix/request',{login:'anoop',body:{date:'2026-12-12',start:10,action:'scan-list'}})).request.status,'waiting');
@@ -252,7 +248,7 @@ test('the agent workflow runs from main with the Claude secret, and Fix it is wi
  for(const step of ['claim','relay','publish','finish','release'])assert.match(wf,new RegExp(`node scripts/speed-fix-agent\\.mjs ${step}`));
  assert.match(wf,/cancel-in-progress: false/);assert.match(wf,/timeout-minutes: 300/);
  const script=readFileSync(new URL('../scripts/speed-fix-agent.mjs',import.meta.url),'utf8');
- assert.match(script,/autopilot:true/);assert.match(script,/if\(!inReleaseWindow\(Date\.now\(\)\)\)\{/);assert.match(wf,/steps\.claim\.outputs\.mode == 'release'/);assert.doesNotMatch(script,/WAIT_TAP/);assert.match(script,/merge-base','--is-ancestor',commit,live/);
+ assert.match(script,/autopilot:true/);assert.doesNotMatch(script,/inReleaseWindow|status:'ready'/);assert.match(script,/no waiting for the night window\.\n await goLive\(r,pr,info\);/);assert.match(wf,/steps\.claim\.outputs\.mode == 'release'/);assert.doesNotMatch(script,/WAIT_TAP/);assert.match(script,/merge-base','--is-ancestor',commit,live/);
  const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
  assert.match(server,/workflowFile:'speed-fix-agent\.yml'\}\);/);
  assert.match(server,/if\(isLiveSlot\(\)\)speedFix\.start\(\);/);assert.match(server,/autoOn:\(\)=>automationOn\('speed-fix'\)/);
