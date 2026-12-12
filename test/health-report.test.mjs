@@ -193,7 +193,7 @@ test('it runs only on the live slot and is the Automation Centre line A25 with i
  assert.match(line.trigger,/10:00, 16:00 and 21:00 IST/);
  const source=readFileSync(new URL('../src/automation-centre.jsx',import.meta.url),'utf8');
  assert.match(source,/row\.key==='health-report'&&<><button[^>]*onClick=\{\(\)=>void sendHealthSample\(row\)\}>Send sample to Telegram<\/button><button[^>]*onClick=\{\(\)=>setTab\('Speed report people'\)\}>Change people<\/button><\/>/);
- assert.match(source,/const TABS=\[[^\]]*'Speed report people'\]/);
+ assert.match(source,/const TABS=\[[^\]]*'Speed report people'[,\]]/);
  const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
  assert.match(server,/if\(healthReportEnabled\(\)&&isLiveSlot\(\)\)scheduleBackgroundStart\(\(\)=>healthReporter\.start\(\)/);
 });
