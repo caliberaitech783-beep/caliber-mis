@@ -30,18 +30,21 @@ test('each hour against the hour before: 10 → 8 green, → 6 green, → 9 red,
  assert.deepEqual(hourTrend({},'close').map(h=>h.trend),Array(24).fill('none'));
 });
 
-test('the percentage: only the work moves it (Claude, the tests, the release), never the waits; the time left includes the night',()=>{
+test('the percentage: only the work moves it (Claude, the tests, the release), never the waits; the time left has no night wait',()=>{
  const at=Date.parse('2026-12-12T13:50:00Z'),ago=m=>new Date(at-m*60000).toISOString(); // 19:20 IST
  assert.equal(WORK_MINUTES,85);
  const waiting=fixProgress({status:'waiting',stageAt:ago(3)},{now:at});
  assert.equal(waiting.percent,0);assert.equal(waiting.left,100);assert.equal(waiting.late,null);
- assert.ok(waiting.minutesLeft>400,'the night window is in the time left');
+ // No night window (owner, 12 Dec 2026): 7 minutes more for Claude to start, then 85 minutes of work.
+ assert.equal(waiting.minutesLeft,92);assert.equal(waiting.workMinutesLeft,85);
  assert.deepEqual(fixProgress({status:'waiting',stageAt:ago(200)},{now:at}).late,{step:'waiting',minutes:200,usual:10});
  const working=fixProgress({status:'working',stageAt:ago(10)},{now:at});
  assert.equal(working.percent,11);assert.equal(working.workMinutesLeft,75);
  // A step never shows done before the next one starts.
  assert.equal(fixProgress({status:'working',stageAt:ago(90)},{now:at}).percent,22);
- assert.equal(fixProgress({status:'ready',stageAt:ago(60)},{now:at}).percent,47);
+ assert.equal(fixProgress({status:'checks',stageAt:ago(10)},{now:at}).percent,35);
+ // A fix left "ready" by the old night window counts as going live.
+ assert.equal(fixProgress({status:'ready',stageAt:ago(20)},{now:at}).percent,70);
  assert.equal(fixProgress({status:'releasing',stageAt:ago(20)},{now:at}).percent,70);
  assert.deepEqual(fixProgress({status:'live'},{now:at}),{percent:100,left:0,minutesLeft:0,late:null});
  assert.equal(fixProgress({status:'failed'},{now:at}),null);
