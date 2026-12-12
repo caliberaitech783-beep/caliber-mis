@@ -1,3 +1,22 @@
+# VLB batch board: an unchanged batch answers without the page being built again (12 December 2026)
+
+Owner, 12 December 2026, after the 18:00 to 20:00 Speed report (Open VLB batch 18.6 s average, 6% inside 3 s): "VLB board refresh: answer nothing changed without rebuilding the whole page", "do the needful, merge it and make it live".
+
+- Cause: the board asks for its batch every 10 s. Each ask built the whole page (several dozen queries, the cards' snapshots, the machine coverage), hashed it, and only then answered 304 when nothing had changed.
+- Change (`server/services/vlb-page-reuse.mjs`, `readBoardPage` in `server/routes/vlb-batches.mjs`): each board read first reads the batch's change mark (`readPageMark`, about 5 short reads). When the mark and the view (login, actor, sites, batch switches) match a page built less than 30 s ago, that page answers. Otherwise the page is built as before and kept.
+- The mark covers:
+  - the batch row;
+  - its VLB / ELB / DLB entries and their log books;
+  - every log book of its site and date (all kinds, deleted ones included);
+  - its fleet, machines, machine answers, audit, reopen requests and approval codes;
+  - the waiting scans, the stage wait and the "Present - 0 trips" entries. These three use the page's own reads.
+- Not in the mark, so shown at most 30 s late: the Equipment master copy, Pulse's breakdown copy, trip handovers, and an approval code expiring.
+- Kept pages are held to 64 MB and 200 views, the oldest dropped first.
+- Any request to `/api/vlb-batches` other than a read drops every kept page. A mark that fails builds the page in full.
+- Switch: `MIS_VLB_PAGE_REUSE_MS` (`off` / 0 builds every ask as before; up to 120000). Off in tests unless set.
+- `/api/diagnostics/speed-test` shows `vlbPageReuse` (`reused`, `built`, `markFailures`).
+- In the test, an unchanged ask read 5 statements against 23 for a built page.
+- `test/vlb-page-reuse.test.mjs` checks it.
 # Card auto-save never waits on Pulse inside the save (12 December 2026)
 
 Owner, 12 December 2026, after the 18:00 to 20:00 Speed report (card auto-save 25.6 s average, 63.0 s worst, 0% inside 3 s): "yes start on auto-save not waiting on Pulse".
