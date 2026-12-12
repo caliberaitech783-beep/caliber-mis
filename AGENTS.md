@@ -1,3 +1,15 @@
+# Card auto-save never waits on Pulse inside the save (12 December 2026)
+
+Owner, 12 December 2026, after the 18:00 to 20:00 Speed report (card auto-save 25.6 s average, 63.0 s worst, 0% inside 3 s): "yes start on auto-save not waiting on Pulse".
+
+- Cause: inside the save, with its database connection and the batch lock held, the BD hours read (`readHours` in `server/routes/log-book.mjs`) asked Pulse for the vehicle transfer history (up to 6 s) and took a second connection for the Pulse ID links. A failed or slow read was not kept, so every save waited again. With the connections full, a save holding one waited for another.
+- Change 1: the automatic save, Save all and the VLB batch machine entry read the transfer history before the lock (as the manual save already did) and hand it to the BD hours read inside it (`entryTransfers`). `readSaveEquipment` returns `transfers`; `logBookOps.readTransfers` for the VLB batch.
+- Change 2: `readTransferHistory({staleMs})` in `server/routes/pulse-master-sync.mjs`, used only by `readEntryTransfers` with `allowLocalFallback` (the saves and entry lists):
+  - a copy up to 5 minutes old (`ENTRY_TRANSFER_STALE_MS`) answers at once while one read refreshes it behind. The stored transfers they fall back to are up to an hour old.
+  - after a failed read, those callers use their stored transfers at once for 30 s (`TRANSFER_FAILURE_HOLD_MS`).
+  - a read already running 6 s keeps no further caller waiting; one running 60 s is given up and replaced.
+- Not changed: callers without `staleMs` keep the 30 s copy, one shared read and no kept failures. The breakdown feed already had its copy, a 5 s limit and a read before the lock.
+- `test/auto-save-no-pulse-wait.test.mjs` checks it.
 # One driver on several machines in one shift: one failed card no longer wipes out the shift (12 December 2026)
 
 Owner, 12 December 2026, with Trip card OT vs Final Roster OT of Majri OC (CMLL6429 on 12 and 14 Nov, CMLL1699 on 10 Nov): "find the bug for single driver operated 3 vehicles for single shift", then "Haan, kar do". Shift A on two or three trip cards, each with trips, read as a duty of 0 trips and 0 hours, so Shift B gave no OT.
