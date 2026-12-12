@@ -17,8 +17,11 @@ import {displaySiteName} from '../../shared/region-scope.mjs';
 //
 // It runs on the live slot only. Server instances share one claim per window
 // (mis_health_reports), so one message is sent. A report is sent only in the first 30 minutes after
-// its time: a server that starts later does not send an old report. MIS_HEALTH_REPORT=off stops it;
-// the Automation Centre switch A25 stops it too.
+// its time: a server that starts later does not send an old report. The Automation Centre switch A25 stops it too.
+//
+// Switched off (owner, 12 Dec 2026: "Please switch off this message. I don't require this anymore."):
+// the scheduled 10:00 / 16:00 / 21:00 report is no longer sent unless MIS_HEALTH_REPORT=on is set.
+// The dashboard speed test (preview) and the Automation Centre "Send sample" button still work.
 
 export const HEALTH_REPORT_SCHEMA=`CREATE TABLE IF NOT EXISTS mis_health_reports(window_key TEXT PRIMARY KEY,sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),summary JSONB)`;
 export const REPORT_TITLE='PULSE-II SPEED REPORT';
@@ -236,7 +239,7 @@ export function liveFigures({performance,scanning,pool,pulseCopy},from){
 }
 
 export const isLiveSlot=(env=process.env)=>!env.WEBSITE_SLOT_NAME||String(env.WEBSITE_SLOT_NAME).toLowerCase()==='production';
-export const healthReportEnabled=(env=process.env)=>!['off','0','false','no'].includes(String(env.MIS_HEALTH_REPORT??'').trim().toLowerCase());
+export const healthReportEnabled=(env=process.env)=>['on','1','true','yes'].includes(String(env.MIS_HEALTH_REPORT??'').trim().toLowerCase());
 
 export function createHealthReporter({pool,telegram,live=()=>({}),recipients=()=>healthReportLogins(pool),now=()=>Date.now(),log=console}){
  let ready=null,running=false;
