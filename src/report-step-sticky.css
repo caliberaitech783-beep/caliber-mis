@@ -7,12 +7,11 @@
   border-left: 5px solid var(--report-accent, #56309a);
   background: var(--brand-gradient, linear-gradient(125deg, #522e90 0%, #b72d6e 52%, #f04e53 100%));
 }
-.generated-report-section[data-step-look] > .reports-section-heading h2 { color: #fff; font-weight: 800; }
-.generated-report-section[data-step-look] > .reports-section-heading p { color: #fff; font-size: 11px; font-weight: 700; }
-.generated-report-section[data-step-look] > .reports-section-heading .generated-report-icon { border-color: #ffffff66; background: #ffffff18; color: #fff; }
+.generated-report-section[data-step-look] > .reports-section-heading :is(h2, p, .generated-report-icon, .generated-report-icon svg) { color: #fff !important; }
+.generated-report-section[data-step-look] > .reports-section-heading h2 { font-weight: 800; }
+.generated-report-section[data-step-look] > .reports-section-heading p { font-size: 11px; font-weight: 700; }
+.generated-report-section[data-step-look] > .reports-section-heading .generated-report-icon { border-color: #ffffff66; background: #ffffff18; }
 :root[data-theme="dark"] .generated-report-section[data-step-look] > .reports-section-heading { background: #18263d; border-left-color: #b28cf0; }
-:root[data-theme="dark"] .generated-report-section[data-step-look] > .reports-section-heading h2 { color: #f2f6fc; }
-:root[data-theme="dark"] .generated-report-section[data-step-look] > .reports-section-heading p { color: #d5deeb; }
 
 /* The Batch Status report kept the width of its widest table, so the whole report scrolled sideways inside its dashboard
    tab. It now keeps to the width of the screen and the table scrolls sideways in its own box, as in every other step. */

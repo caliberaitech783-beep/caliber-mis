@@ -17,10 +17,9 @@ test('every report step heading stays under the top bar on a computer screen, no
 test('a step heading is bold and easy to pick out, by day and at night',()=>{
  assert.match(css,/\[data-step-look\] > \.reports-section-heading \{[^}]*border-left: 5px solid var\(--report-accent, #56309a\);/);
  assert.match(css,/\[data-step-look\] > \.reports-section-heading \{[^}]*background: var\(--brand-gradient,/);
- assert.match(css,/\[data-step-look\] > \.reports-section-heading p \{ color: #fff; font-size: 11px; font-weight: 700; \}/);
- assert.match(css,/\[data-step-look\] > \.reports-section-heading h2 \{ color: #fff; font-weight: 800; \}/);
- assert.match(css,/\[data-step-look\] > \.reports-section-heading \.generated-report-icon \{[^}]*color: #fff;/);
- assert.match(css,/:root\[data-theme="dark"\] \.generated-report-section\[data-step-look\] > \.reports-section-heading p \{ color: #d5deeb; \}/);
+ assert.match(css,/\[data-step-look\] > \.reports-section-heading :is\(h2, p, \.generated-report-icon, \.generated-report-icon svg\) \{ color: #fff !important; \}/);
+ assert.match(css,/\[data-step-look\] > \.reports-section-heading p \{ font-size: 11px; font-weight: 700; \}/);
+ assert.match(css,/\[data-step-look\] > \.reports-section-heading h2 \{ font-weight: 800; \}/);
 });
 
 test('a dashboard Sr No tab no longer scrolls sideways on its own, so its step headings can stay in view',()=>{
