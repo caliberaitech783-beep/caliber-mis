@@ -67,7 +67,7 @@ test('Caliber Directory lists: profile link, badges and View team kept on the sh
  const page=readFileSync(new URL('../src/main.jsx',import.meta.url),'utf8'),module=readFileSync(new URL('../src/employee-transfer.jsx',import.meta.url),'utf8');
  assert.ok(page.includes('<CaliberDirectoryPage token={session?.token || authToken} ReportSection={ReportSection} />'));
  assert.ok(module.includes('<CaliberDirectoryPage token={token} ReportSection={ReportSection}/>'));
- assert.equal((source.match(/ ReportSection=\{ReportSection\}/g)||[]).length,3,'every directory list gets the table');
+ assert.equal((source.match(/ ReportSection=\{ReportSection\}/g)||[]).length,5,'every directory list gets the table, and both sub-tabs pass it on');
 });
 
 test('Employee Master: the page of 50 on the shared table with View details; search, location and paging stay',async()=>{
