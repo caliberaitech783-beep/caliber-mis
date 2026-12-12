@@ -24,18 +24,26 @@ export async function readWaitingScans(client,{site,date,shift}){
  // The scan tables are created by the scanning routes. A server or test without scanning has none,
  // and then nothing can be waiting. (Checked first: a failed query would abort the transaction.)
  if(!(await client.query("SELECT to_regclass('mis_scan_cards') IS NOT NULL AND to_regclass('mis_scan_batches') IS NOT NULL AS ready")).rows[0]?.ready)return [];
- const {rows}=await client.query(`SELECT b.id,b.name,b.kind,b.expected_context AS context,
-   count(c.id)::int AS waiting,
-   count(c.id) FILTER(WHERE c.status IN('queued','reading'))::int AS reading,
-   count(c.id) FILTER(WHERE c.status='error')::int AS failed
-  FROM mis_scan_batches b JOIN mis_scan_cards c ON c.batch_id=b.id
-  WHERE b.expected_context->>'bookDate'=$1
-   AND COALESCE(b.expected_context->>'cancelled','false')<>'true'
-   AND NOT(b.expected_context ?| ARRAY['deletedVlbBatch','deletedScanEntry'])
-   AND c.status=ANY($2::text[]) AND c.duplicate_of IS NULL
-   AND c.review_note<>ALL($3::text[]) AND c.review_note NOT LIKE 'Card deleted manually by user%'
-   AND NOT(COALESCE(c.raw_fields,'{}'::jsonb) ? 'manualDeletion')
-  GROUP BY b.id ORDER BY min(b.created_at),b.id`,[date,WAITING_SCAN_STATUSES,SKIPPED_NOTES]);
+ // The day's scan entries are found first (a few dozen), then only their cards are counted, through the
+ // (batch_id,ordinal) key. Until 12 Dec 2026 the cards were picked by status first, so every unsaved card ever
+ // scanned was read and joined before the date was checked; the batch page sends this on every refresh.
+ const {rows}=await client.query(`WITH b AS MATERIALIZED (
+   SELECT id,name,kind,expected_context,created_at FROM mis_scan_batches
+   WHERE expected_context->>'bookDate'=$1
+    AND COALESCE(expected_context->>'cancelled','false')<>'true'
+    AND NOT(expected_context ?| ARRAY['deletedVlbBatch','deletedScanEntry'])),
+  c AS (SELECT c.batch_id,
+    count(*)::int AS waiting,
+    count(*) FILTER(WHERE c.status IN('queued','reading'))::int AS reading,
+    count(*) FILTER(WHERE c.status='error')::int AS failed
+   FROM mis_scan_cards c
+   WHERE c.batch_id IN(SELECT id FROM b)
+    AND c.status=ANY($2::text[]) AND c.duplicate_of IS NULL
+    AND c.review_note<>ALL($3::text[]) AND c.review_note NOT LIKE 'Card deleted manually by user%'
+    AND NOT(COALESCE(c.raw_fields,'{}'::jsonb) ? 'manualDeletion')
+   GROUP BY c.batch_id)
+  SELECT b.id,b.name,b.kind,b.expected_context AS context,c.waiting,c.reading,c.failed
+  FROM b JOIN c ON c.batch_id=b.id ORDER BY b.created_at,b.id`,[date,WAITING_SCAN_STATUSES,SKIPPED_NOTES]);
  const wanted=canonicalSiteName(site);
  return rows.filter(row=>canonicalSiteName(row.context?.location)===wanted&&bookShiftCode(row.context?.cardShift)===shift)
   .map(row=>({id:row.id,name:row.name,book:scanEntryBook(row.kind,row.context),waiting:row.waiting,reading:row.reading,failed:row.failed}));

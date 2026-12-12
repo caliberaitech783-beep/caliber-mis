@@ -22,6 +22,7 @@ import {twoStageEnabled,batchStage,activeSiteHolds,holdSummary,buildMachineSnaps
 import {pendingTransferFor} from '../routes/vehicle-transfer-express.mjs';
 
 import {readBatchStageWait} from './vlb-batch-queue.mjs';
+import {sideRead} from '../services/vlb-page-steps.mjs';
 import {multiDayBatches} from '../../shared/multi-day-batches.mjs';
 import {batchStagesFree as batchLocksPaused} from '../../shared/batch-modules-together.mjs';
 import {batchFleetCoverage} from '../../shared/batch-fleet-coverage.mjs';
@@ -126,10 +127,20 @@ async function machineRows(client,batch){
 
 // Everything the batch page needs for the two-stage view. Holds are re-evaluated here against
 // the current Equipment master, so a completed transfer clears them on the next read.
-export async function stageDetails(client,batch,{assets,tripCardRecords,vlbCards,lmvRecords,pulseRows}={}){
+// fork and step: from the batch page read only (server/services/vlb-page-steps.mjs). Reads that do not depend on each
+// other then run on connections of their own; a lock or close passes neither and reads everything on its own client.
+export async function stageDetails(client,batch,{assets,tripCardRecords,vlbCards,lmvRecords,pulseRows,fork=null,step=(name,work)=>work}={}){
  if(!twoStageEnabled())return {twoStage:false,stage:batch.closed_at?'closed':'open'};
+ const stage=batchStage(batch);
+ const early=fork?{
+  waitingScans:sideRead(fork,client,db=>stage==='closed'?[]:batchWaitingScans(db,batch)),
+  stageWait:sideRead(fork,client,db=>readBatchStageWait(db,batch)),
+  drillShifts:sideRead(fork,client,db=>batchDrillShifts(db,batch)),
+  elb:sideRead(fork,client,db=>batchElbRecords(db,batch)),
+  dlb:sideRead(fork,client,db=>batchDlbRecords(db,batch)),
+ }:null;
  assets??=await equipmentAssets(client);
- const stage=batchStage(batch),vlb=await batchVlbRecords(client,batch),elb=await batchElbRecords(client,batch),dlb=await batchDlbRecords(client,batch);
+ const vlb=await batchVlbRecords(client,batch),elb=early?await step('elbCards',early.elb):await batchElbRecords(client,batch),dlb=early?await early.dlb:await batchDlbRecords(client,batch);
  const holds=[];for(const hold of holdSummary([...vlb,...elb],assets))holds.push({...hold,pendingTransfer:await pendingTransferFor(client,hold.assetId).catch(()=>null)});
  const snapshot=stage==='vlb_open'?buildMachineSnapshot(vlb,assets,batch.site):null;
  const machines=snapshot?snapshot.machines:await machineRows(client,batch);
@@ -163,7 +174,7 @@ export async function stageDetails(client,batch,{assets,tripCardRecords,vlbCards
    (cards[record.id]??=[]).push(index);
   });
  }
- const waitingScans=stage==='closed'?[]:await batchWaitingScans(client,batch);
+ const waitingScans=early?await step('waitingScans',early.waitingScans):stage==='closed'?[]:await batchWaitingScans(client,batch);
  const lmvWaiting=stage==='lmv_open'?lmvLockScanBlocker(waitingScans):'';
  // The sentence this stage's next step is refused with; the page shows it once, as the waiting list.
  const waitingScanMessage=stage==='vlb_open'?vlbLockScanBlocker(waitingScans):stage==='lmv_open'?lmvWaiting:stage==='elb_open'?closeScanBlocker(waitingScans):'';
@@ -172,9 +183,9 @@ export async function stageDetails(client,batch,{assets,tripCardRecords,vlbCards
  // The panel is shown from 27 Nov 2026 (shared/batch-roster-show.mjs); before that it is read only when the stop applies.
  const cardOrder=shiftCardGroups(vlb.filter(record=>record?.book_type!=='lmv'&&record?.data?.docType!=='LMV')),cardOrderStops=shiftCardOrderStops(batch.report_date);
  const rosterShown=machineRosterShown();
- const coverage=rosterShown||coverageStop(batch).active?await machineCoverage(client,batch,{assets,vlbRecords:vlbCards,lmvRecords,fleet,elbRecords:elb,pulseRows}):null;
+ const coverage=rosterShown||coverageStop(batch).active?await step('coverage',machineCoverage(client,batch,{assets,vlbRecords:vlbCards,lmvRecords,fleet,elbRecords:elb,pulseRows})):null;
  const fleetCoverage=rosterShown?coverage:null,stop=coverage?.stop;
- return {twoStage:true,stage,stageWait:await readBatchStageWait(client,batch),holds,machines,fleet,fleetProgress:progress,elbRecords:elb,dlbRecords:dlb,dlbShifts:await batchDrillShifts(client,batch),elbTripCardRows,waitingScans,waitingScanMessage,fleetCoverage,
+ return {twoStage:true,stage,stageWait:early?await early.stageWait:await readBatchStageWait(client,batch),holds,machines,fleet,fleetProgress:progress,elbRecords:elb,dlbRecords:dlb,dlbShifts:early?await early.drillShifts:await batchDrillShifts(client,batch),elbTripCardRows,waitingScans,waitingScanMessage,fleetCoverage,
   lockBlockers:stage==='vlb_open'?[...lockBlockers({stage,records:vlb,holds,unresolved:snapshot.unresolved,waitingScans}),...coverageBlockers(coverage,['vlb'],stop)]:[],
   lmvLockBlockers:stage==='lmv_open'?[...(lmvWaiting?[lmvWaiting]:[]),...coverageBlockers(coverage,['lmv'],stop)]:[],
   closeBlockers:stage==='elb_open'?[...closureBlockers({stage,fleet,holds,duplicates,waitingScans}),...coverageBlockers(coverage,['vlb','elb','lmv'],stop),...(cardOrderStops?orderBlockers(cardOrder):[])]:[],
