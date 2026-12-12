@@ -174,7 +174,7 @@ export async function stageDetails(client,batch,{assets,tripCardRecords,vlbCards
  const rosterShown=machineRosterShown();
  const coverage=rosterShown||coverageStop(batch).active?await machineCoverage(client,batch,{assets,vlbRecords:vlbCards,lmvRecords,fleet,elbRecords:elb,pulseRows}):null;
  const fleetCoverage=rosterShown?coverage:null,stop=coverage?.stop;
- return {twoStage:true,stage,stageWait:await readBatchStageWait(client,batch),holds,machines,fleet,fleetProgress:progress,elbRecords:elb,dlbRecords:dlb,dlbShifts:await batchDrillShifts(client,batch),elbTripCardRows,waitingScans,waitingScanMessage,fleetCoverage,
+ return {twoStage:true,stage,stageWait:await readBatchStageWait(client,batch),holds,machines,fleet,fleetProgress:progress,elbRecords:elb,dlbRecords:dlb,dlbShifts:batchDrillShifts(batch),elbTripCardRows,waitingScans,waitingScanMessage,fleetCoverage,
   lockBlockers:stage==='vlb_open'?[...lockBlockers({stage,records:vlb,holds,unresolved:snapshot.unresolved,waitingScans}),...coverageBlockers(coverage,['vlb'],stop)]:[],
   lmvLockBlockers:stage==='lmv_open'?[...(lmvWaiting?[lmvWaiting]:[]),...coverageBlockers(coverage,['lmv'],stop)]:[],
   closeBlockers:stage==='elb_open'?[...closureBlockers({stage,fleet,holds,duplicates,waitingScans}),...coverageBlockers(coverage,['vlb','elb','lmv'],stop),...(cardOrderStops?orderBlockers(cardOrder):[])]:[],
@@ -432,9 +432,8 @@ export async function lockLmv(client,batch,actor,{assets,pulseRows}={}){
 }
 
 // The 12-hour drill shifts (day / night) whose Drill Log Book cards go in this batch (shared/drill-batch-shift.mjs).
-export async function batchDrillShifts(client,batch){
- const {rows}=await client.query("SELECT id,record_data FROM master_records WHERE master_name='Shift Master'");
- return batchDrillPeriods(batch.shift,{shifts:rows.map(row=>({...row.record_data,id:String(row.id)})),site:batch.site,date:batch.report_date});
+function batchDrillShifts(batch){
+ return batchDrillPeriods(batch.shift,{site:batch.site});
 }
 
 export async function lockDlb(client,batch,actor,{assets}={}){
@@ -444,7 +443,7 @@ export async function lockDlb(client,batch,actor,{assets}={}){
  const drills=assets.filter(asset=>isDrillMachine(asset)&&canonicalSiteName(asset.currentLocation||asset.site||asset.location)===canonicalSiteName(batch.site));
  const saved=await batchDlbRecords(client,batch);
  // DLB is optional (main, 27 Nov 2026); the audit names the drill shifts whose cards go in this batch (shared/drill-batch-shift.mjs).
- const periods=await batchDrillShifts(client,batch);
+ const periods=batchDrillShifts(batch);
  const locked=(await client.query("UPDATE mis_vlb_batches SET stage='elb_open',dlb_locked_at=NOW() WHERE id=$1 RETURNING *,book_date::text AS report_date",[batch.id])).rows[0];
  await auditVlbBatch(client,batch,actor,'dlb_locked',{cards:saved.length,siteDrills:drills.length,drillShifts:periods});
  return locked;

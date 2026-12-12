@@ -693,10 +693,9 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
    // The four modules of a batch are worked together (shared/batch-modules-together.mjs): DLB in every open stage.
    if(batch.stage!=='dlb_open'&&!batchStagesFree())fail('DLB entry is available only after LMV is locked and before DLB is locked.',409);
    if(canonicalSiteName(batch.site)!==canonicalSiteName(data.location)||batch.report_date!==data.bookDate)fail('The DLB must retain its batch site and date.',409);
-   // A 12-hour drill shift goes in the 8-hour batch in which it starts (shared/drill-batch-shift.mjs).
+   // DLB period and batch eligibility share the rule used by the batch detail and form.
    if(!drillShiftEntryAllowed(shift,batch.shift,data.shiftPeriod))fail('Select the shift belonging to this batch.',409);
-   const siteShifts=(await client.query("SELECT id,record_data FROM master_records WHERE master_name='Shift Master'")).rows.map(row=>({...row.record_data,id:String(row.id)}));
-   const periodIssue=drillBatchShiftIssue(data.shiftPeriod,batch.shift,{shifts:siteShifts,site:batch.site,date:batch.report_date});if(periodIssue)fail(periodIssue,409);
+   const periodIssue=drillBatchShiftIssue(data.shiftPeriod,batch.shift,{site:batch.site});if(periodIssue)fail(periodIssue,409);
    // One person, one site per date and shift (server/rules/driver-one-site-per-shift.mjs), for the drill operator too:
    // the shift is the batch's, or Day / Night when the Shift Master entry is named so. (The edit below cannot change
    // the operator, the shift, the date or the site, so it does not ask again.)
