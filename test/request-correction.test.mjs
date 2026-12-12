@@ -313,3 +313,21 @@ test('a 2 December review can edit 1 December and November; earlier current card
  assert.equal(oldSaved.status,200,JSON.stringify(oldSaved.data));
  assert.equal((await db.query('SELECT revision FROM mis_log_books WHERE id=$1',[id])).rows[0].revision,2);
 });
+
+test('Request correction accepts the 1 Dec Shift C baseline but protects the 2 Dec handover',async t=>{
+ const {add,call}=await harness(t);
+ const options={source:'request-correction',reviewDate:'2026-12-02'};
+ const insert=(name,bookDate,cardShift,openingHmr,closingHmr,openingKmr,closingKmr)=>add(name,'vehicle',bookDate,
+  vlb({bookDate,cardShift,openingHmr,closingHmr,openingKmr,closingKmr}),118,'mis_vlb_batch_entries');
+ await insert('SASTI/1/B','2026-12-01','II',27630,27636,358400,358440);
+ const baseline=await insert('SASTI/1/C','2026-12-01','III',27640,27642,358455,358481);
+ const current=await insert('SASTI/2/A','2026-12-02','I',27643,27646,358482,358520);
+ const changes=[{field:'openingHmr',value:27641},{field:'closingHmr',value:27643},{field:'openingKmr',value:358456},{field:'closingKmr',value:358482}];
+ const saved=await call(request(baseline,changes,options));
+ assert.equal(saved.status,200,JSON.stringify(saved.data));
+ assert.equal(saved.data.revision,2);
+ const wrongClose=await call(request(baseline,[{field:'closingHmr',value:27644}],{...options,revision:2}));
+ assert.match(wrongClose.data.error,/Closing HMR .* does not meet opening HMR/);
+ const wrongOpen=await call(request(current,[{field:'openingHmr',value:27644}],options));
+ assert.match(wrongOpen.data.error,/Opening HMR .* does not continue from closing HMR/);
+});

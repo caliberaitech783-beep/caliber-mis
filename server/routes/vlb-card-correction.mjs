@@ -320,7 +320,9 @@ export function registerCardCorrection(app,{pool,protect}){
    if(touched.machines.length||touched.summaryMachines.length){await resolveMachines(client,kind,next,touched);if(touched.rows)next.machineSummary=machineSummary(next.trips);}
    const problems=[...newCardProblems(row.data,next,kind),...summaryProblems(next,touched)];
    if(problems.length)fail(problems.join(' '));
-   if(kind==='vehicle'&&newRulesApply(next)&&done.some(change=>METERS.includes(change.field)))await assertMeterContinuity(client,{...next,assetId:next.assetId},{recordId:row.id});
+   if(kind==='vehicle'&&newRulesApply(next)&&done.some(change=>METERS.includes(change.field))){
+    await assertMeterContinuity(client,next,{recordId:row.id,requestCorrection:body.source==='request-correction'});
+   }
    const at=new Date().toISOString(),by=actor.login;
    next.correctionHistory=[...history,{requestKey,at,by,reason,evidence,changes:done,revisionBefore:row.revision}];
    const saved=(await client.query('UPDATE mis_log_books SET data=$1::jsonb,updated_at=NOW(),revision=revision+1 WHERE id=$2 AND revision=$3 RETURNING id,book_no,book_type,data,revision,created_at,updated_at',[JSON.stringify(next),row.id,row.revision])).rows[0];
