@@ -1,7 +1,9 @@
 // The Fix it agent's steps around the AI (.github/workflows/speed-fix-agent.yml; owner, 12 Dec 2026).
 //   claim    take the oldest waiting Fix it request from Pulse-II and write the AI's brief (.speed-fix/prompt.md)
 //   note     the AI's own update line for the user's progress pop-up ("node scripts/speed-fix-agent.mjs note ...")
-//   relay    in the background: sends the AI's update lines to Pulse-II every 20 seconds
+//   relay    in the background: sends the AI's update lines, and Claude's own working lines read from its stream
+//            (.speed-fix/stream.jsonl: "Reading …", "Editing …", "Running tests …"), to Pulse-II every 15 seconds
+//   show     reads Claude's stream on stdin and prints the same working lines in the GitHub log
 //   publish  after the AI: check what it changed, commit it to its own branch, open the pull request, start the checks
 //   finish   wait for the checks; autopilot (owner, 12 Dec 2026: speed fixes need no approval). Inside the night window
 //            (02:00 to 04:15 India time) merge and release at once; otherwise the fix waits as "ready"
@@ -9,17 +11,18 @@
 //            until it is live on Pulse-II to say it is resolved
 // Every way out reports back to Pulse-II, which tells the MIS members on Telegram.
 import {execFileSync} from 'node:child_process';
-import {appendFileSync,existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {appendFileSync,closeSync,existsSync,fstatSync,mkdirSync,openSync,readFileSync,readSync,writeFileSync} from 'node:fs';
+import {createInterface} from 'node:readline';
 import {identity,api} from './batch-change-approval.mjs';
 import {inReleaseWindow} from '../shared/speed-fix-steps.mjs';
 
-const DIR='.speed-fix',LOG=`${DIR}/progress.log`,SENT=`${DIR}/progress.sent`,STOP=`${DIR}/relay.stop`;
+const DIR='.speed-fix',LOG=`${DIR}/progress.log`,SENT=`${DIR}/progress.sent`,STOP=`${DIR}/relay.stop`,STREAM=`${DIR}/stream.jsonl`;
 const WAIT_CHECKS_MS=Number(process.env.SPEED_FIX_CHECKS_MS||50*60000),WAIT_MERGE_MS=Number(process.env.SPEED_FIX_MERGE_MS||20*60000),
  WAIT_LIVE_MS=Number(process.env.SPEED_FIX_LIVE_MS||150*60000),POLL_MS=Number(process.env.SPEED_FIX_POLL_MS||30000);
 const HEALTH=process.env.SPEED_FIX_HEALTH_URL||'https://pulse-ll.cmll.in/api/health';
 // The AI may change app code and tests only. Workflows, scripts, packages and the gates themselves are never its to change.
 const ALLOWED=/^(?:server\.mjs$|(?:server|shared|src|test)\/)/;
-const NEVER=/^(?:shared\/batch-change-files\.mjs|shared\/speed-report\.mjs|shared\/speed-fix-steps\.mjs|server\/routes\/(?:batch-change-approval|speed-fix|release-otp)\.mjs|server\/services\/(?:github-oidc|speed-fix-people)\.mjs|test\/(?:speed-gate|batch-change-approval|speed-fix)\.test\.mjs)$/;
+const NEVER=/^(?:shared\/batch-change-files\.mjs|shared\/speed-report\.mjs|shared\/speed-fix-steps\.mjs|server\/routes\/(?:batch-change-approval|speed-fix|release-otp)\.mjs|server\/services\/(?:github-oidc|speed-fix-people)\.mjs|test\/(?:speed-gate|batch-change-approval|speed-fix|speed-fix-live)\.test\.mjs)$/;
 
 const say=line=>{console.log(line);if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,line+'\n');};
 const output=(name,value)=>{if(process.env.GITHUB_OUTPUT)appendFileSync(process.env.GITHUB_OUTPUT,`${name}=${value}\n`);};
@@ -106,14 +109,95 @@ async function sendNotes(id){
  const done=existsSync(SENT)?Number(readFileSync(SENT,'utf8'))||0:0;
  for(let i=done;i<lines.length;i++){await progress(id,'Claude: '+lines[i]);writeFileSync(SENT,String(i+1));}
 }
+// Claude's stream (claude -p --output-format stream-json --verbose), one JSON event a line, turned into the lines a
+// person sees in Claude Code: what it says, each file it reads, searches or edits, each command and test result.
+// Thinking is not shown; nor is the note command (its lines come through the updates). Returns [{text,kind}].
+const quote=text=>String(text??'').replace(/\s+/g,' ').trim();
+const cut=(text,max)=>{const t=quote(text);return t.length>max?t.slice(0,max-1)+'…':t;};
+export function streamLines(event,{root=process.env.GITHUB_WORKSPACE||process.cwd()}={}){
+ const file=path=>{const p=String(path||'').replaceAll('\\','/'),base=String(root||'').replaceAll('\\','/').replace(/\/$/,'');return base&&p.startsWith(base+'/')?p.slice(base.length+1):p;};
+ const out=[];
+ if(event?.type==='system'&&event.subtype==='init')out.push({kind:'say',text:'Claude started and is reading the brief.'});
+ if(event?.type==='assistant')for(const part of event.message?.content||[]){
+  if(part.type==='text'&&quote(part.text))out.push({kind:'say',text:cut(part.text,240)});
+  if(part.type!=='tool_use')continue;
+  const i=part.input||{};
+  if(part.name==='Read')out.push({kind:'read',text:`Reading ${file(i.file_path)}`});
+  else if(part.name==='Grep')out.push({kind:'search',text:cut(`Searching the code for "${i.pattern}"${i.path?` in ${file(i.path)}`:''}`,240)});
+  else if(part.name==='Glob')out.push({kind:'search',text:cut(`Looking for files: ${i.pattern}`,240)});
+  else if(part.name==='Edit'||part.name==='MultiEdit')out.push({kind:'edit',text:`Editing ${file(i.file_path)}`});
+  else if(part.name==='Write')out.push({kind:'edit',text:`Writing ${file(i.file_path)}`});
+  else if(part.name==='TodoWrite'){const now=(i.todos||[]).find(t=>t.status==='in_progress');if(now)out.push({kind:'plan',text:cut(`Next: ${now.activeForm||now.content}`,240)});}
+  else if(part.name==='Bash'){
+   const cmd=quote(i.command);
+   if(/speed-fix-agent\.mjs note\b/.test(cmd))continue;
+   out.push(/node --test|npm test/.test(cmd)?{kind:'test',text:cut(`Running tests: ${cmd}`,240)}:{kind:'run',text:cut(`Running: ${cmd}`,240)});
+  }
+  else out.push({kind:'run',text:cut(`${part.name} ${i.description||''}`,240)});
+ }
+ if(event?.type==='user')for(const part of event.message?.content||[]){
+  if(part.type!=='tool_result')continue;
+  const body=Array.isArray(part.content)?part.content.map(c=>c.text||'').join('\n'):String(part.content||'');
+  const pass=/^# pass (\d+)/m.exec(body),failed=/^# fail (\d+)/m.exec(body);
+  if(pass&&failed)out.push({kind:Number(failed[1])?'error':'test',text:`Tests: ${pass[1]} passed, ${failed[1]} failed`});
+  else if(part.is_error)out.push({kind:'error',text:cut(`That step did not work: ${body}`,200)});
+ }
+ if(event?.type==='result')out.push({kind:'done',text:event.subtype==='success'?`Claude finished its work (${event.num_turns||0} steps, ${Math.round((event.duration_ms||0)/60000)} min).`
+  :event.subtype==='error_max_turns'?`Claude stopped: it reached its step limit (${event.num_turns||0} steps).`:`Claude stopped: ${cut(event.subtype||'error',80)}.`});
+ return out;
+}
+// Claude's steps so far: one for each message it wrote.
+export const streamTurn=(event,seen)=>{if(event?.type==='assistant'&&event.message?.id)seen.add(event.message.id);return seen.size;};
+
+// Reads the stream file from where it stopped; only whole lines.
+export function readStream(state,file=STREAM){
+ if(!existsSync(file))return [];
+ const fd=openSync(file,'r');
+ try{
+  const size=fstatSync(fd).size;if(size<=state.offset)return [];
+  const buffer=Buffer.alloc(size-state.offset);readSync(fd,buffer,0,buffer.length,state.offset);
+  const text=buffer.toString('utf8'),end=text.lastIndexOf('\n');if(end<0)return [];
+  state.offset+=Buffer.byteLength(text.slice(0,end+1));
+  const lines=[];
+  for(const raw of text.slice(0,end).split('\n')){
+   let event;try{event=JSON.parse(raw);}catch{continue;}
+   state.turns=streamTurn(event,state.seen);
+   for(const line of streamLines(event))lines.push({...line,at:new Date().toISOString()});
+  }
+  return lines;
+ }finally{closeSync(fd);}
+}
+async function sendActivity(id,state){
+ state.pending.push(...readStream(state));
+ if(!state.pending.length&&state.turns===state.sentTurns)return;
+ const batch=state.pending.slice(0,60);
+ const answer=await progress(id,'',{activity:batch,turns:state.turns});
+ if(answer?.error)return;
+ state.pending.splice(0,batch.length);state.sentTurns=state.turns;
+}
+export const streamState=()=>({offset:0,seen:new Set(),turns:0,sentTurns:-1,pending:[]});
 async function relay(){
- const id=request().id;
- while(!existsSync(STOP)){await sendNotes(id).catch(()=>{});await pause(20000);}
+ const id=request().id,state=streamState();
+ let last=0;
+ while(!existsSync(STOP)){
+  // The stream file is read every 3 seconds (so each line keeps nearly its own time) and sent every 15 seconds.
+  state.pending.push(...readStream(state));
+  if(Date.now()-last>=15000){last=Date.now();await sendNotes(id).catch(()=>{});await sendActivity(id,state).catch(()=>{});}
+  await pause(3000);
+ }
+ await sendActivity(id,state).catch(()=>{});
+}
+// The same lines in the GitHub log, while the raw stream goes to the file.
+async function show(){
+ for await(const raw of createInterface({input:process.stdin})){
+  try{for(const line of streamLines(JSON.parse(raw)))console.log(`[${line.kind}] ${line.text}`);}catch{}
+ }
 }
 
 async function publish(){
  const r=request();
  writeFileSync(STOP,'1');await sendNotes(r.id).catch(()=>{});
+ // The relay sends Claude's last working lines itself once it sees the stop file (within 3 seconds).
  const files=sh('git','status','--porcelain','--untracked-files=all').split('\n').filter(Boolean).map(l=>l.slice(3).replace(/^"|"$/g,'').split(' -> ').pop()).filter(f=>!f.startsWith(DIR+'/'));
  if(!files.length){output('pr','');return end(r.id,'no-fix','Claude found no safe speed fix; nothing was changed.');}
  const problem=changedFilesProblem(files);
@@ -215,7 +299,7 @@ async function goLive(r,pr,info){
 }
 
 if(process.argv[1]&&import.meta.url===new URL(`file://${process.argv[1].replaceAll('\\','/').replace(/^(?=[A-Za-z]:)/,'/')}`).href){
- const step={claim,note,relay,publish,finish,release}[process.argv[2]];
- if(!step){console.log('Use: node scripts/speed-fix-agent.mjs claim|note|relay|publish|finish|release');process.exit(1);}
+ const step={claim,note,relay,show,publish,finish,release}[process.argv[2]];
+ if(!step){console.log('Use: node scripts/speed-fix-agent.mjs claim|note|relay|show|publish|finish|release');process.exit(1);}
  await step();
 }
