@@ -36,7 +36,7 @@ import {createScanBatchReporter,scanBatchReportEnabled} from './server/services/
 import {createHealthReporter,healthReportEnabled,isLiveSlot} from './server/services/health-report.mjs';
 import {createSpeedAlarm,speedAlarmEnabled} from './server/services/speed-alarm.mjs';
 import {createSpeedHistory} from './server/services/speed-history.mjs';
-import {pageStepStats} from './server/services/vlb-page-steps.mjs';
+import {pageStepStats,sideReadStatus} from './server/services/vlb-page-steps.mjs';
 import {healthReportLogins} from './server/services/health-report-people.mjs';
 import {createGithubOidcVerifier} from './server/services/github-oidc.mjs';
 import {scanBlobConfig,createScanBlobStorage} from './server/services/scan-blob-storage.mjs';
@@ -198,6 +198,7 @@ import {requireUserSessionView,isSessionViewOnlyUser,canForceCloseUserSessions,c
 import {bdAgeingReportHandler} from './shared/bd-ageing-report.mjs';
 import {backupDiagnostic,deliveryDiagnostic,diagnosticState,formatBytes,runDiagnostics} from './server/services/system-diagnostics.mjs';
 import {createPerformanceMonitor,performanceDiagnostic,trackPoolClients,normalizeRoutePath} from './server/services/performance-monitor.mjs';
+import {createReadLane,readLaneMax} from './server/services/read-lane.mjs';
 import {HOUSEKEEPING_CATEGORIES,housekeepingCategory,purgeRequestError} from './server/rules/data-housekeeping.mjs';
 import {PURGEABLE_TABLES,deadRowShare,diskState,sharePercent,tableLabel} from './server/rules/storage-management.mjs';
 import {MAX_TRANSLATION_CHARS,normalizeLanguage,translationCacheKey,translatorFromEnvironment} from './server/services/text-translation.mjs';
@@ -299,6 +300,10 @@ app.use((req,res,next)=>{
   };
   next();
 });
+// Read lane (12 Dec 2026): at most a few batch page reads at once, so saves always find a database connection
+// (server/services/read-lane.mjs). After the timer above, so the Speed report counts the wait too.
+const readLane=createReadLane({max:readLaneMax(process.env,databasePoolMax())});
+app.use(readLane);
 // The shared request feed is only reused between writes. Clearing on the way in
 // stops a poll that overlaps a write from repopulating stale rows, and clearing
 // again when the write has answered means the refresh that follows a click
@@ -8433,7 +8438,7 @@ const healthReporter=createHealthReporter({pool,telegram:telegramOutboxSender(po
 const speedAlarm=createSpeedAlarm({monitor:performanceMonitor,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),recipients:()=>healthReportLogins(pool)});
 app.get('/api/diagnostics/speed-test',requireSession,requireMisAdministrator,async(req,res,next)=>{
  try{
-  res.set('Cache-Control','no-store').json({...await healthReporter.preview(),speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats()});
+  res.set('Cache-Control','no-store').json({...await healthReporter.preview(),speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats(),readLane:readLane.status(),vlbSideReads:sideReadStatus()});
  }catch(error){next(error);}
 });
 registerAutomationCentre(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram,exchangeFilingWatch});
