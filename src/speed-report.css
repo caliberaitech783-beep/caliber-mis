@@ -70,3 +70,39 @@ button.sr-fix-state{border:1px solid #1d3f73;background:#eef3fb;color:#1d3f73;bo
 .sr-summary{white-space:pre-wrap;font-size:.88rem;margin:0}
 .sr-modal .spin{animation:sr-spin 1.2s linear infinite}
 @keyframes sr-spin{to{transform:rotate(360deg)}}
+/* Hour by hour against the hour before (owner, 12 Dec 2026): green faster, red slower, grey same or first. */
+.speed-report .speed-report-hours td.sr-trend{font-variant-numeric:tabular-nums;white-space:nowrap}
+.speed-report .speed-report-hours td.sr-trend.better{background:#cdeed5!important;color:#0d4f1e!important;font-weight:700}
+.speed-report .speed-report-hours td.sr-trend.worse{background:#ffd0d0!important;color:#8a0f0f!important;font-weight:700}
+.speed-report .speed-report-hours td.sr-trend:is(.same,.first){background:#eef0f3!important;color:#333!important}
+.speed-report .sr-trend-mark{font-size:.7em;margin-left:2px;vertical-align:1px}
+.speed-report .sr-key{display:inline-block;padding:0 6px;border-radius:4px;font-weight:700}
+.speed-report .sr-key.better{background:#cdeed5;color:#0d4f1e}.speed-report .sr-key.worse{background:#ffd0d0;color:#8a0f0f}.speed-report .sr-key.same{background:#eef0f3;color:#333}
+/* The pop-up keeps its own light colours in either theme, so no text is ever white on white. */
+.sr-modal{color:#1d2330;color-scheme:light}
+.sr-modal h3,.sr-modal h4{color:#1d2330}
+.sr-modal .lb-muted{color:#5d6470}
+.sr-modal h4{display:flex;align-items:center;gap:6px}.sr-modal h4 svg{width:16px;height:16px}.sr-modal h4 small{font-weight:500;color:#5d6470}
+.sr-modal .sr-eta,.sr-modal .sr-summary,.sr-modal .sr-updates li{color:#1d2330}
+.sr-progress{margin:12px 0 6px}
+.sr-progress-bar{height:12px;border-radius:6px;background:#e4e8ee;overflow:hidden}
+.sr-progress-bar span{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#1d3f73,#3c7be0);transition:width .4s}
+.sr-progress p{margin:6px 0 0;font-size:.9rem}.sr-progress small{color:#5d6470}
+.sr-late{background:#fff1e0;border-left:4px solid #ef8a00;padding:8px 10px;border-radius:6px;margin:10px 0;font-size:.88rem;color:#5a3300}
+.sr-live{background:#14161c;color:#e6e8ee;border-radius:8px;padding:8px 10px;max-height:240px;overflow:auto;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.sr-live-line{display:flex;gap:6px;align-items:baseline;padding:1px 0;word-break:break-word}
+.sr-live-line time{color:#8a91a0;flex:none}
+.sr-live-line>span{flex:none;width:1.4em;text-align:center}
+.sr-live-line.edit{color:#ffd27a}.sr-live-line.test{color:#9fe0b0}.sr-live-line.error{color:#ff9d9d}.sr-live-line.done{color:#7fe3a0;font-weight:700}.sr-live-line.say{color:#fff}
+.sr-live-empty{color:#8a91a0;font-style:italic}
+.sr-live-cursor{color:#3c7be0;animation:sr-blink 1s steps(1) infinite}
+@keyframes sr-blink{50%{opacity:0}}
+/* Dark theme: the Speed report reads on a dark card (12 Dec 2026: its text was white on white). */
+:root[data-theme="dark"] .speed-report{background:#241d27;border-color:#45354d;color:#f4eefb}
+:root[data-theme="dark"] .speed-report-rule,:root[data-theme="dark"] .speed-report .lb-muted{color:#cbbfd6}
+:root[data-theme="dark"] .speed-report .sr-fix-note{background:#2c3550;border-color:#465883;color:#eef3ff}
+:root[data-theme="dark"] .speed-report .sr-block span{color:#cbbfd6}
+:root[data-theme="dark"] .speed-report .sr-block.none{background:#2d2331;color:#a99cb3}
+:root[data-theme="dark"] .speed-report .sr-block:is(.green,.orange,.red,.few){color:#1d2330}
+:root[data-theme="dark"] .speed-report .sr-block:is(.green,.orange,.red,.few) span{color:#3a3f4a}
+:root[data-theme="dark"] .speed-report-hours thead th.chosen{background:#56309a;color:#fff}

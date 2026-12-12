@@ -21,6 +21,7 @@ import {createVlbBatchAlertWorker,registerVlbBatchAlertSettings,readAlertSetting
 import {createEquipmentMismatchWorker,registerEquipmentMismatch} from './server/routes/equipment-pulse-mismatch.mjs';
 import {createAutomationCentre,registerAutomationCentre} from './server/routes/automation-centre.mjs';
 import {automationOn,configureAutomationSwitches} from './server/services/automation-switches.mjs';
+import {automationChannelFor} from './server/services/automation-channels.mjs';
 import {createPulseWriter} from './server/rules/pulse-writer.mjs';
 import {createPulseTransferSwitch} from './server/services/pulse-transfer-switch.mjs';
 import {acceptancePeople,completeAcceptance,createTransferPulseQueue,findTransferEquipment,queueAcceptance} from './server/rules/vehicle-transfer-acceptance.mjs';
@@ -50,7 +51,7 @@ import {registerScannerConnectorAuth} from './server/routes/scanner-connector-au
 import {installMisCredentialClient} from './server/routes/mis-credential-client.mjs';
 import {installMisLoginHandoff} from './server/routes/mis-login-handoff.mjs';
 import {authorizeMisRequest} from './shared/mis-application-access.mjs';
-import {misDatabaseConfig,databasePoolMax} from './server/rules/mis-database-config.mjs';
+import {misDatabaseConfig,databasePoolMax,databasePoolSettings} from './server/rules/mis-database-config.mjs';
 import {registerMisDomainRedirect} from './server/routes/mis-domain.mjs';
 import {registerHrModule} from './server/routes/hr-module.mjs';
 import {registerMisSharedSignIn} from './server/routes/mis-shared-signin.mjs';
@@ -396,12 +397,11 @@ const HIERARCHY_REPORT_SCHEDULE_SETTING_KEY='hierarchy_report_schedules';
 const AUDIT_REASON_HEADER='x-audit-reason';
 const AUDIT_DEVICE_ID_HEADER='x-bdms-device-id';
 
+// Connections stay open 5 minutes unused (was 30 s) with TCP keep-alive: server/rules/mis-database-config.mjs.
 const databasePool=new Pool({
   connectionString:connectionString||undefined,
   ssl:databaseSsl,
-  max:databasePoolMax(),
-  idleTimeoutMillis:30000,
-  connectionTimeoutMillis:10000
+  ...databasePoolSettings()
 });
 // Before the row-security wrapper takes hold of connect, so every checkout is counted.
 const poolClients=trackPoolClients(databasePool,{requestLabel:()=>{const req=currentRequest();return req?`${req.method} ${normalizeRoutePath(req.originalUrl||req.path)}`:'';}});
@@ -8206,6 +8206,8 @@ const batchChangeApproval=registerBatchChangeApproval(app,{pool,verifyAgentIdent
  verifyPrIdentity:createGithubOidcVerifier({audience:'pulse-ii-release',repository:'caliberaitech783-beep/caliber-mis',workflowFile:'batch-change-approval.yml',refPattern:/^refs\/pull\/\d+\/merge$/}),
  verifyReleaseIdentity:releaseIdentity,
  sendButtons:(chatId,text,buttons,options)=>misTelegram.sendButtons(chatId,text,buttons,options),
+ // The channel linked to A36 ("OTP OPEN BATCHES"), unless A36 is switched OFF (which stops only this copy).
+ channelFor:async()=>await automationOn('batch-change-approval')?(await automationChannelFor(pool,'batch-change-approval'))?.chatId||null:null,
  audit:(req,{action,reference,details})=>{req.audit={eventType:'Release',module:'Batch change approval',action,targetType:'Workflow run',targetReference:reference,details};}});
 // A tapped button belongs to a release approval, a batch change approval, the Employee Master door or an attendance day; each knows its own buttons.
 telegramCallbacks.handle=async input=>(await releaseOtp.handleTelegramCallback(input))??(await batchChangeApproval.handleTelegramCallback(input))??(await employeeMasterDoor.handleTelegramCallback(input))??attendanceApproval.handleTelegramCallback(input);

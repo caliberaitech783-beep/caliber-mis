@@ -115,7 +115,10 @@ export function batchApprovalMessage(request){
  }
 }
 
-export function registerBatchChangeApproval(app,{pool,verifyPrIdentity,verifyReleaseIdentity,verifyAgentIdentity=null,sendButtons,approverLogins=BATCH_APPROVER_LOGINS,now=()=>Date.now(),audit=()=>{}}){
+// channelFor (owner, 12 Dec 2026, "OTP OPEN BATCHES"): the chat id of the Telegram channel linked to Automation Centre
+// line A36, or null. Each request is posted there too, with the same buttons, so it is not lost among the speed alerts in a
+// muted bot chat. A tap there counts only for Mohit Chadda or Dhruv (mis-telegram.mjs knows the person who tapped).
+export function registerBatchChangeApproval(app,{pool,verifyPrIdentity,verifyReleaseIdentity,verifyAgentIdentity=null,sendButtons,channelFor=async()=>null,approverLogins=BATCH_APPROVER_LOGINS,now=()=>Date.now(),audit=()=>{}}){
  const approvers=approverLogins.map(l=>String(l).trim().toLowerCase()).filter(Boolean);
  const token=req=>String(req.headers.authorization||'').replace(/^Bearer\s+/i,'').trim();
  // Which workflow is asking: a pull request run (its number from GitHub's own claim) or the production release.
@@ -176,9 +179,11 @@ export function registerBatchChangeApproval(app,{pool,verifyPrIdentity,verifyRel
     const text=batchApprovalMessage(request);
     let sent=0;for(const row of rows){try{if(await sendButtons(row.chat_id,text,buttons,{parse_mode:'HTML'}))sent++;}catch{}}
     if(!sent)fail('Neither Mohit Chadda nor Dhruv has Telegram linked to MIS, so no approval could be asked.',503);
+    // The channel copy: a failed post never stops the request, the approvers already have it.
+    let channel=false;try{const chatId=await channelFor();if(chatId)channel=Boolean(await sendButtons(chatId,text,buttons,{parse_mode:'HTML'}));}catch{}
     const at=now(),row={id,...request,status:'awaiting',requestedAt:new Date(at).toISOString(),expiresAt:new Date(at+BATCH_APPROVAL_TTL_MINUTES*60000).toISOString()};
     await save([...list.map(r=>expired(r)?{...r,status:'expired'}:r),row]);
-    return {status:'awaiting',id,expiresAt:row.expiresAt,sentTo:sent};
+    return {status:'awaiting',id,expiresAt:row.expiresAt,sentTo:sent,channel};
    });
    if(!answer.already)audit(req,{action:'Batch change approval asked on Telegram',reference:request.runId,details:{kind,pr,head,askedBy:request.askedBy,fileCount:request.fileCount}});
    res.json(answer);
