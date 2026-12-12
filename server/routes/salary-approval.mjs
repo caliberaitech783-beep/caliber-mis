@@ -24,7 +24,7 @@ import {employeeNumber} from '../../shared/hr-employee-master.mjs';
 import {approversFor} from '../../shared/attendance-approval.mjs';
 import {validMonth,monthLabel} from '../../shared/final-roster.mjs';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
-import {STAGE,NO_BANK_REMARK,salaryDirectors,salaryRole,reviewSheet,noBankLines,hasTurn,turnOf,holdRefusal,removeRefusal,releaseRefusal,passRefusal,approveRefusal,returnTargets,checkReturn,checkReopen,staleRefusal,releaseOtpText,reopenOtpText} from '../../shared/salary-approval.mjs';
+import {STAGE,NO_BANK_REMARK,TRIAL_REMARK,trialLines,salaryDirectors,salaryRole,reviewSheet,noBankLines,hasTurn,turnOf,holdRefusal,removeRefusal,releaseRefusal,passRefusal,approveRefusal,returnTargets,checkReturn,checkReopen,staleRefusal,releaseOtpText,reopenOtpText} from '../../shared/salary-approval.mjs';
 import {ledgerSheet,ledgerReleaseRefusal,ledgerOtpText,maskAccount,maskIfsc,payAmount} from '../../shared/salary-bank.mjs';
 import {returnKind} from '../../shared/salary-notices.mjs';
 import {runScheme,RUN_SCHEME_LABEL} from '../../shared/salary-calc.mjs';
@@ -53,6 +53,10 @@ export const SALARY_APPROVAL_SCHEMA=`
 
 const SITES=REGION_DATA.flatMap(region=>region.sites);
 const fail=(status,message)=>Object.assign(new Error(message),{status});
+const TRIAL_SQL="SELECT record_data FROM master_records WHERE master_name='Employee master' AND record_data->>'hrTrial'='true'";
+// master_records belongs to the server, not to this module: without it nobody is on trial.
+const trialNumbers=async db=>(await db.query("SELECT to_regclass('master_records') AS found")).rows[0]?.found
+ ?new Set((await db.query(TRIAL_SQL)).rows.map(row=>recordNumber(row.record_data)).filter(Boolean)):new Set();
 const lower=value=>String(value||'').trim().toLowerCase();
 const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
 const knownSite=value=>SITES.find(name=>canonicalSiteName(name)===canonicalSiteName(value))||'';
@@ -133,6 +137,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
   const saved=await liveRun(pool,at),run=salary?.fillRunBanks?await salary.fillRunBanks(saved):saved,trail=await trailOf(at);
   if(!run)return {site:at.site,month,monthLabel:monthLabel(month),scheme:at.scheme,schemeLabel:schemeName(at),role,run:null,trail};
   const holds=(await liveHolds(pool,at)).map(holdOut),sheet=reviewSheet(run.lines,holds),turn=hasTurn(run.status,role);
+  const trial=run.status==='approved'?new Set():await trialNumbers(pool);
   const outOfDate=run.status==='approved'?'':await stale(at,run);
   const requests=(await pool.query("SELECT * FROM mis_salary_otps WHERE site_key=$1 AND month=$2 AND calc_no=$3 AND status='sent' AND expires_at>$4 ORDER BY requested_at DESC",[at.siteKey,month,run.calc_no,iso()])).rows.map(otpOut);
   const last=[...trail].reverse().find(step=>['sent-back','rhr-passed','approved','reopened','re-run-reopened','saved'].includes(step.action)&&step.calcNo===run.calc_no);
@@ -143,7 +148,7 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
   return {site:at.site,month,monthLabel:monthLabel(month),scheme:at.scheme,schemeLabel:schemeName(at),role,trail,exported,waitingFixes:waits,waitingPaid:waits>0&&Boolean(await bank?.paidFor?.({site:at.site,month})),
    run:{calcNo:run.calc_no,status:run.status,stage:STAGE[run.status]||run.status,turn:turnOf(run.status),payDate:run.pay_date,savedBy:run.saved_name||run.saved_by,savedAt:run.saved_at,
     approvedBy:run.status==='approved'?approval?.by||'':'',approvedAt:run.status==='approved'?approval?.at||null:null},
-   rows:sheet.rows.map(row=>({...row,hold:row.hold&&{...row.hold,mine:!row.hold.fixed&&row.hold.byLogin===lower(user.login),byLogin:undefined}})),summary:sheet.summary,
+   rows:sheet.rows.map(row=>({...row,...(trial.has(row.number)?{trial:true}:{}),hold:row.hold&&{...row.hold,mine:!row.hold.fixed&&row.hold.byLogin===lower(user.login),byLogin:undefined}})),summary:sheet.summary,
    sentBack:last?.action==='sent-back'?{by:last.by,role:last.role,at:last.at,remark:last.remark,to:last.details?.to||''}:null,stale:outOfDate,
    can:{hold:turn,pass:!passRefusal({status:run.status,role}),approve:!approveRefusal({status:run.status,role}),returnTo:returnTargets(run.status,role),release:run.status==='rhr_passed'&&role.director,reopen:run.status==='approved'&&role.view&&!exported},
    directors:salaryDirectors(await approvers(),at.site),requests};
@@ -207,21 +212,26 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
    if(outOfDate)throw fail(409,outOfDate);
    // An account entered after the sheet was saved is on it before anybody is held for having none.
    if(salary?.fillRunBanks)run=await salary.fillRunBanks(run,client);
-   const noBank=noBankLines(run.lines,(await liveHolds(client,at)).map(holdOut)).map(line=>({number:String(line.number),name:String(line.name||''),toPay:Math.round(Number(line.toPay)||0)}));
-   if(noBank.length){
+   // The system's holds: trial candidates first (their own remark), then everyone left without a bank account.
+   const autoHold=async(lines,remark)=>{
+    const list=lines.map(line=>({number:String(line.number),name:String(line.name||''),toPay:Math.round(Number(line.toPay)||0)}));
+    if(!list.length)return 0;
     // One statement each for the holds and their trail lines: a site's first month can have hundreds of them.
     await client.query(`INSERT INTO mis_salary_holds(site_key,site,month,scheme,employee_number,employee_name,remark,held_role,held_by,held_name,held_at,calc_no,to_pay,fixed_at,auto)
      SELECT $1::text,$2::text,$3::text,$10::text,t.number,t.name,$4::text,'Director',$5::text,$6::text,$7::timestamptz,$8::text,t."toPay",$7::timestamptz,TRUE FROM jsonb_to_recordset($9::jsonb) AS t(number text,name text,"toPay" integer)`,
-     [at.siteKey,at.site,month,NO_BANK_REMARK,by.login,by.name,at_,run.calc_no,JSON.stringify(noBank),at.scheme]);
+     [at.siteKey,at.site,month,remark,by.login,by.name,at_,run.calc_no,JSON.stringify(list),at.scheme]);
     await client.query(`INSERT INTO mis_salary_trail(site_key,site,month,scheme,calc_no,action,role,by_login,by_name,at,employee_number,employee_name,remark,details)
      SELECT $1::text,$2::text,$3::text,$10::text,$4::text,'auto-held','System',$5::text,$6::text,$7::timestamptz,t.number,t.name,$8::text,jsonb_build_object('toPay',t."toPay") FROM jsonb_to_recordset($9::jsonb) AS t(number text,name text,"toPay" integer)`,
-     [at.siteKey,at.site,month,run.calc_no,by.login,by.name,at_,NO_BANK_REMARK,JSON.stringify(noBank),at.scheme]);
-   }
+     [at.siteKey,at.site,month,run.calc_no,by.login,by.name,at_,remark,JSON.stringify(list),at.scheme]);
+    return list.length;
+   };
+   const trialHeld=await autoHold(trialLines(run.lines,(await liveHolds(client,at)).map(holdOut),await trialNumbers(client)),TRIAL_REMARK);
+   const noBank=await autoHold(noBankLines(run.lines,(await liveHolds(client,at)).map(holdOut)),NO_BANK_REMARK);
    const holds=(await liveHolds(client,at)).map(holdOut),{summary}=reviewSheet(run.lines,holds);
    await client.query('UPDATE mis_salary_runs SET status=$2 WHERE id=$1',[run.id,'approved']);
    await fixHolds(client,run,at_);
    const paid=bank?await bank.onApproved(client,run,holds,{at:at_,by}):{bankEmployees:0,bankTotal:0,nothingToPay:0};
-   const details={...figures(summary),autoHeld:noBank.length,...paid};
+   const details={...figures(summary),autoHeld:noBank,...(trialHeld?{trialHeld}:{}),...paid};
    await note(client,run,{action:'approved',role:'Director',by,at:at_,details});
    if(paid.bankEmployees>0)await notices?.queue(client,{site:at.site,siteKey:at.siteKey,month,calcNo:run.calc_no,kind:'approved',actor:by.login,details:{by:by.name,scheme:schemeName(at),bankEmployees:paid.bankEmployees,bankTotal:paid.bankTotal}});
    // HR Pulse's loans: what the salaries not on hold deducted is now recovered there.

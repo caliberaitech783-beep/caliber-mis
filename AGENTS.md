@@ -1660,3 +1660,13 @@ Owner: "2nd shift previous hmr and kmr not showing in the 3rd shift opening. Fix
 - The closing written on a VLB / LMV card under a meter fault approval is the previous closing when it runs forward from that card's opening (24 hours, 250 km; not 0).
 - When it is not, the previous closing is unknown: no older card's closing is offered, filled or compared; the panel names the card and says so (`unknown` in the answer).
 - The VLB save check reads the same function (`knownClosing` in `shared/previous-readings.mjs`), so the screen and the save compare with one figure. `test/previous-readings.test.mjs` checks it.
+
+## Trial candidates from HR Pulse (12 December 2026)
+
+Owner (HR Pulse), 12 December 2026: a driver or operator passed by the Driver Trainer must be usable on VLB, ELB, LMV and DLB cards before final approval ("build option B").
+
+- HR Pulse sends them with status `TRIAL` when asked with `trials=1` (caliber-hr `server/mis-employee-sync.mjs`), under the Employee ID that stays theirs on joining.
+- `markTrial` (`shared/hr-employee-master.mjs`) sets `hrTrial` and appends " (TRIAL)" to the designation; `designationKey` ignores the mark.
+- Salary Approval: at the Director's approval the system holds their salary (`TRIAL_REMARK`), released from the hold salary ledger with a Director's OTP like any other hold.
+- Approved by the Directors: the mark goes. Rejected: HR Pulse stops sending them, so they are off HR's list; saved cards keep them.
+- `test/hr-trial-ids.test.mjs` checks it.

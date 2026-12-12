@@ -29,6 +29,13 @@ export const FINANCE_LEVEL=5;
 // Owner, 29 Nov 2026: a passing salary with no bank account no. or IFSC is put on hold by the system when the Director
 // approves ("Hold them automatically"), with this remark, and waits in the hold salary ledger.
 export const NO_BANK_REMARK='No bank details';
+// Owner, 12 Dec 2026: the salary of a trial candidate (HR Pulse, passed by the Driver Trainer, not yet approved by
+// the Directors) is put on hold by the system when the Director approves the sheet, and waits in the same ledger.
+export const TRIAL_REMARK='Trial - not approved yet';
+export const trialLines=(lines,holds,numbers)=>{
+ const held=new Set((holds||[]).map(hold=>String(hold.number)));
+ return (lines||[]).filter(line=>numbers.has(String(line.number))&&!held.has(String(line.number)));
+};
 export const lineHasBank=line=>Boolean(String(line?.accountNo||'').trim()&&String(line?.ifsc||'').trim());
 
 const lower=value=>String(value||'').trim().toLowerCase();

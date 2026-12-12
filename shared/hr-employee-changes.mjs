@@ -12,7 +12,7 @@
 //  - what could put a wrong person on a number is held for a person to look at, and nothing changes for that
 //    number: the number on two lines in HR Pulse, or a completely different name on a number Pulse-II holds.
 import {canonicalSiteName} from './site-location.mjs';
-import {employeeNumber,recordNumber,hrSiteName,isDummyNumber,HR_MASTER_EXISTING_FIELDS} from './hr-employee-master.mjs';
+import {employeeNumber,recordNumber,hrSiteName,isDummyNumber,markTrial,HR_MASTER_EXISTING_FIELDS} from './hr-employee-master.mjs';
 
 // One minute's changes that would switch off more people than this are not applied by themselves.
 export const HR_COPY_STOP_LIMIT=50;
@@ -78,6 +78,7 @@ export function planHrChanges(existing,numbers,lines,{now=new Date().toISOString
   if(text(line.department))details.currentDepartmentName=text(line.department);
   if(text(line.designation))details.currentDesignationName=text(line.designation);
   if(!details.name){hold(number,line,'no-name','HR Pulse gives no name for this number. Nobody was changed.');continue;}
+  markTrial(details,line.status,rows.length?primary(rows).record_data:{});
   if(!rows.length){
    const id='CMPL'+number;
    inserts.push({caliberId:id,employeeId:id,caliberCode:'CMLL'+number,currentDepartmentName:'',currentDesignationName:'',...details,currentLocation:hrSite,site:hrSite,source:HR_COPY_SOURCE,hrImportedAt:now,hrCopiedAt:now,employeeMasterRevision:1});
