@@ -6,7 +6,7 @@ import express from 'express';
 import {PGlite} from '@electric-sql/pglite';
 import {DRILL_JOB_TYPES,drillJobMetrics,fixedDrillJobs,isDrillMachine} from '../shared/drill-log-book.mjs';
 import {normalizeDrillLogBook,registerLogBooks} from '../server/routes/log-book.mjs';
-import {batchDrillPeriods,drillBatchShiftIssue,drillPeriodBatchShift,drillShiftEntryAllowed} from '../shared/drill-batch-shift.mjs';
+import {batchDrillPeriods,drillBatchShiftIssue,drillShiftEntryAllowed} from '../shared/drill-batch-shift.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
 import {requestedMisPage} from '../src/mis-navigation.mjs';
 
@@ -55,53 +55,40 @@ test('DLB API saves a site drill, numbers it, blocks duplicates and returns the 
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.on('listening',resolve));t.after(()=>{server.closeAllConnections();server.close()});const url=`http://127.0.0.1:${server.address().port}`;
  const call=async(path,method='GET',body)=>{const response=await fetch(url+path,{method,headers:{Authorization:'admin','Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:response.status,data:await response.json()}};
  const options=await call('/api/log-books/options');assert.equal(options.status,200);assert.equal(options.data.assets[0].group,'DRILL');assert.equal(isDrillMachine(options.data.assets[0]),true);
- const batchId=randomUUID(),otherBatchId=randomUUID();for(const [id,shift] of [[batchId,'S2'],[otherBatchId,'S3']])await db.query("INSERT INTO mis_vlb_batches(id,name,site,book_date,shift,sequence,created_by,request_key,stage,vlb_locked_at,lmv_locked_at) VALUES($1,('DLB test batch ' || $3),'Sasti OB','2026-12-08',$3,1,('dlb-test-' || $3),$2,'dlb_open',NOW(),NOW())",[id,randomUUID(),shift]);
- const wrongBatch=await call('/api/drill-log-books','POST',{...base(),shiftId:'5',shiftPeriod:'night',batchId:otherBatchId,bookDate:'2026-12-08',requestKey:randomUUID()});assert.equal(wrongBatch.status,409);assert.match(wrongBatch.data.error,/Shift II \(B\)/);
- const body={...base(),shiftPeriod:'day',batchId,bookDate:'2026-12-08',requestKey:randomUUID()};const saved=await call('/api/drill-log-books','POST',body);
+ const batchId=randomUUID(),emptyBatchId=randomUUID(),nightBatchId=randomUUID();for(const [id,shift] of [[batchId,'S1'],[emptyBatchId,'S2'],[nightBatchId,'S3']])await db.query("INSERT INTO mis_vlb_batches(id,name,site,book_date,shift,sequence,created_by,request_key,stage,vlb_locked_at,lmv_locked_at) VALUES($1,('DLB test batch ' || $3),'Sasti OB','2026-12-08',$3,1,('dlb-test-' || $3),$2,'dlb_open',NOW(),NOW())",[id,randomUUID(),shift]);
+ const wrongBatch=await call('/api/drill-log-books','POST',{...base(),shiftId:'3',shiftPeriod:'night',batchId:emptyBatchId,bookDate:'2026-12-08',requestKey:randomUUID()});assert.equal(wrongBatch.status,409);assert.match(wrongBatch.data.error,/Shift III \(C\)/);
+ const body={...base(),shiftId:'4',shiftPeriod:'day',batchId,bookDate:'2026-12-08',requestKey:randomUUID()};const saved=await call('/api/drill-log-books','POST',body);
  assert.equal(saved.status,201,JSON.stringify(saved.data));assert.equal(saved.data.book_no,'CAL/DLB/08-12-26/001');assert.equal(saved.data.data.rigNo,'DR-01');assert.equal(saved.data.data.operatorName,'Drill Operator');
  assert.equal((await db.query('SELECT count(*)::int AS n FROM mis_dlb_batch_entries WHERE batch_id=$1',[batchId])).rows[0].n,1);
  const updated=await call('/api/drill-log-books/'+saved.data.id,'PUT',{...body,revision:saved.data.revision,compressorClosing:1011,machineClosing:1213});assert.equal(updated.status,200,JSON.stringify(updated.data));assert.equal(updated.data.data.compressorClosing,1011);assert.equal(updated.data.data.machineOpening,1200);assert.equal(updated.data.revision,2);
  const duplicate=await call('/api/drill-log-books','POST',{...body,requestKey:randomUUID()});assert.equal(duplicate.status,409);assert.match(duplicate.data.error,/already exists/);
- const nightBody={...body,shiftPeriod:'night',compressorOpening:1011,compressorClosing:1015,machineOpening:1213,machineClosing:1219,requestKey:randomUUID()};
+ const nightBody={...body,batchId:nightBatchId,shiftId:'5',shiftPeriod:'night',compressorOpening:1011,compressorClosing:1015,machineOpening:1213,machineClosing:1219,requestKey:randomUUID()};
  const gap=await call('/api/drill-log-books','POST',{...nightBody,machineOpening:1214});assert.equal(gap.status,400);assert.match(gap.data.error,/Machine HMR difference of \+1 hours/);
  const night=await call('/api/drill-log-books','POST',nightBody);assert.equal(night.status,201,JSON.stringify(night.data));assert.equal(night.data.data.shiftPeriod,'night');
  const register=await call('/api/drill-log-books');assert.equal(register.status,200);assert.deepEqual(register.data.records.map(row=>row.book_no).sort(),['CAL/DLB/08-12-26/001','CAL/DLB/08-12-26/002']);
- const deleted=await call('/api/drill-log-books/'+saved.data.id,'DELETE',{revision:updated.data.revision});assert.equal(deleted.status,200,JSON.stringify(deleted.data));assert.equal((await db.query('SELECT count(*)::int AS n FROM mis_dlb_batch_entries WHERE batch_id=$1',[batchId])).rows[0].n,1);
+ const deleted=await call('/api/drill-log-books/'+saved.data.id,'DELETE',{revision:updated.data.revision});assert.equal(deleted.status,200,JSON.stringify(deleted.data));assert.equal((await db.query('SELECT count(*)::int AS n FROM mis_dlb_batch_entries WHERE batch_id=$1',[batchId])).rows[0].n,0);
 });
 
-const SHIFTS=[['Shift A','06:00','14:00'],['Shift B','14:00','22:00'],['Shift C','22:00','06:00'],['Day','06:00','18:00'],['Night','18:00','06:00']].map(([shiftName,startTime,endTime])=>({site:'Majri OC',shiftName,startTime,endTime}));
-
-test('Jayant and Sasti DLB offer both periods in Shift II only',()=>{
- const date='2026-12-08';
- const shifts=[['Shift A','05:00','13:00'],['Shift B','12:00','21:00'],['Shift C','21:00','05:00'],['Day','06:00','18:00'],['Night','18:00','06:00']].map(([shiftName,startTime,endTime])=>({shiftName,startTime,endTime}));
- for(const site of ['Jayant OC','Sasti OC','sasti ob'])for(const rows of [shifts,[]]){
-  const context={site,date,shifts:rows.map(row=>({...row,site}))};
-  assert.deepEqual(batchDrillPeriods('S1',context),[]);
-  assert.deepEqual(batchDrillPeriods('S2',context),['day','night']);
-  assert.deepEqual(batchDrillPeriods('S3',context),[]);
-  assert.deepEqual(batchDrillPeriods('D',context),[]);
-  assert.deepEqual(batchDrillPeriods('N',context),[]);
-  assert.equal(drillBatchShiftIssue('night','S2',context),'');
-  assert.match(drillBatchShiftIssue('night','S3',context),/Shift II \(B\)/);
+test('Numbered DLB batches offer Day in Shift I, nothing in Shift II, and Night in Shift III at every location',()=>{
+ for(const site of ['Jayant OC','Sasti OC','sasti ob','Majri OC','Dudhichua East OC','']){
+  const context={site};
+  assert.deepEqual(batchDrillPeriods('S1',context),['day']);
+  assert.deepEqual(batchDrillPeriods('S2',context),[]);
+  assert.deepEqual(batchDrillPeriods('S3',context),['night']);
+  assert.equal(drillBatchShiftIssue('day','S1',context),'');
+  assert.equal(drillBatchShiftIssue('night','S3',context),'');
+  assert.match(drillBatchShiftIssue('night','S2',context),/Shift III \(C\)/);
+  assert.match(drillBatchShiftIssue('day','S3',context),/Shift I \(A\)/);
  }
 });
 
-test('A 12-hour drill shift goes in the 8-hour batch in which it starts',()=>{
- const context={shifts:SHIFTS,site:'Majri OC',date:'2026-11-27'};
- assert.equal(drillPeriodBatchShift('day',context),'S1');assert.equal(drillPeriodBatchShift('night',context),'S2');
- assert.deepEqual(batchDrillPeriods('S1',context),['day']);assert.deepEqual(batchDrillPeriods('S2',context),['night']);assert.deepEqual(batchDrillPeriods('S3',context),[]);
- assert.equal(drillBatchShiftIssue('night','S2',context),'');
- assert.match(drillBatchShiftIssue('day','S2',context),/Day drill shift starts at 06:00, so its card goes in the Shift I batch .*takes the Night drill shift/);
- assert.match(drillBatchShiftIssue('day','S3',context),/No drill shift starts in this batch: lock DLB without a card/);
- // Without Day / Night entries Day starts with Shift I and Night 12 hours later.
- const eight={...context,shifts:SHIFTS.slice(0,3)};
- assert.equal(drillPeriodBatchShift('day',eight),'S1');assert.equal(drillPeriodBatchShift('night',eight),'S2');
- // With no Shift Master at all the standard 05:00 / 13:00 / 21:00 shifts are used.
- assert.deepEqual(batchDrillPeriods('S1',{site:'Elsewhere'}),['day']);assert.deepEqual(batchDrillPeriods('S2',{site:'Elsewhere'}),['night']);
- // A night starting at 22:00 goes in Shift III.
- assert.deepEqual(batchDrillPeriods('S3',{...context,shifts:[...SHIFTS.slice(0,4),{site:'Majri OC',shiftName:'Night',startTime:'22:00',endTime:'10:00'}]}),['night']);
- // A 12-hour batch takes the drill shift of its own name.
- assert.deepEqual(batchDrillPeriods('D',context),['day']);assert.deepEqual(batchDrillPeriods('N',context),['night']);
- assert.equal(drillShiftEntryAllowed({shiftName:'Shift B'},'S2','night'),true);assert.equal(drillShiftEntryAllowed({shiftName:'Night'},'S2','night'),true);
- assert.equal(drillShiftEntryAllowed({shiftName:'Day'},'S2','night'),false);assert.equal(drillShiftEntryAllowed({shiftName:'Shift A'},'S2','night'),false);
+test('Dedicated 12-hour batches and Shift Master eligibility retain their existing rules',()=>{
+ assert.deepEqual(batchDrillPeriods('D',{site:'Dudhichua East OC'}),['day']);
+ assert.deepEqual(batchDrillPeriods('N',{site:'Dudhichua East OC'}),['night']);
+ assert.deepEqual(batchDrillPeriods('D',{site:'Jayant OC'}),[]);
+ assert.deepEqual(batchDrillPeriods('N',{site:'Sasti OC'}),[]);
+ assert.equal(drillShiftEntryAllowed({shiftName:'Shift C'},'S3','night'),true);
+ assert.equal(drillShiftEntryAllowed({shiftName:'Night'},'S3','night'),true);
+ assert.equal(drillShiftEntryAllowed({shiftName:'Day'},'S3','night'),false);
+ assert.equal(drillShiftEntryAllowed({shiftName:'Shift A'},'S3','night'),false);
 });
