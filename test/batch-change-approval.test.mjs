@@ -7,8 +7,8 @@ import {generateKeyPairSync,sign} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {isBatchChangeFile,batchChangeFiles} from '../shared/batch-change-files.mjs';
 import {createGithubOidcVerifier} from '../server/services/github-oidc.mjs';
-import {registerBatchChangeApproval,BATCH_APPROVER_LOGINS,batchApprovalMessage} from '../server/routes/batch-change-approval.mjs';
-import {askedBy,batchCommits} from '../scripts/batch-change-approval.mjs';
+import {registerBatchChangeApproval,BATCH_APPROVER_LOGINS,batchApprovalMessage,TELEGRAM_TEXT_LIMIT} from '../server/routes/batch-change-approval.mjs';
+import {askedBy,batchCommits,describe,loginFromEmail,summarise} from '../scripts/batch-change-approval.mjs';
 
 const HEAD='a'.repeat(40),OTHER='b'.repeat(40);
 
@@ -163,17 +163,26 @@ test('the release passes approved batch commits, asks for one pushed straight to
  const base=`http://127.0.0.1:${server.address().port}`;
  const run=()=>new Promise(resolve=>{
   const child=spawn(process.execPath,[new URL('../scripts/batch-change-approval.mjs',import.meta.url).pathname.replace(/^\/(?=[A-Za-z]:)/,''),'release'],{cwd:dir,
-   env:{...process.env,LIVE_COMMIT:live,RELEASE_COMMIT:git('rev-parse','HEAD'),BATCH_APPROVAL_BASE_URL:base,ACTIONS_ID_TOKEN_REQUEST_URL:base+'/token?x=1',ACTIONS_ID_TOKEN_REQUEST_TOKEN:'t',BATCH_APPROVAL_POLL_MS:'10',BATCH_APPROVAL_WAIT_MS:'2000',GITHUB_STEP_SUMMARY:''}});
+   env:{...process.env,LIVE_COMMIT:live,RELEASE_COMMIT:git('rev-parse','HEAD'),BATCH_APPROVAL_BASE_URL:base,ACTIONS_ID_TOKEN_REQUEST_URL:base+'/token?x=1',ACTIONS_ID_TOKEN_REQUEST_TOKEN:'t',BATCH_APPROVAL_POLL_MS:'10',BATCH_APPROVAL_WAIT_MS:'2000',GITHUB_STEP_SUMMARY:'',BATCH_APPROVAL_NO_GITHUB:'1'}});
   let out='';child.stdout.on('data',d=>out+=d);child.stderr.on('data',d=>out+=d);child.on('close',code=>resolve({code,out}));
  });
  let r=await run();
  assert.equal(r.code,0,r.out);assert.match(r.out,/all 1 batch commit\(s\) since the live version were approved/);assert.equal(state.asked.length,0);
  // Pushed straight to main, after the approved pull request: asked for main itself, with that commit named.
- const direct=commit('shared/scan-auto-save.mjs','d','direct push to main');
+ git('config','user.name','Umakant Shinde');git('config','user.email','140054488+Umakant35@users.noreply.github.com');
+ const direct=commit('shared/scan-auto-save.mjs','d','direct push to main\n\nQuestion: 2nd shift closing <not> shown in 3rd shift opening\nAsked by: Dhruv\nFix: read the approved card first');
  r=await run();
  assert.equal(r.code,0,r.out);assert.match(r.out,/1 batch commit\(s\) on main were not approved/);assert.match(r.out,/Release: approved by mohitchadda/);
  assert.equal(state.asked.length,1);assert.equal(state.asked[0].headSha,direct);assert.deepEqual(state.asked[0].commits.map(c=>c.sha),[direct]);
  assert.deepEqual(state.asked[0].files,['shared/scan-auto-save.mjs']);
+ // Who made it, who asked, the question and the fix go with the request (owner, 12 Dec 2026).
+ const sent=state.asked[0],c=sent.commits[0];
+ assert.equal(c.author,'Umakant Shinde');assert.equal(c.login,'Umakant35');assert.equal(c.askedBy,'Dhruv');assert.equal(c.pr,null);
+ assert.equal(c.question,'2nd shift closing <not> shown in 3rd shift opening');assert.equal(c.fix,'read the approved card first');
+ assert.deepEqual(c.files,[{path:'shared/scan-auto-save.mjs',additions:1,deletions:0,batch:true}]);
+ assert.equal(sent.askedBy,'Dhruv');assert.equal(sent.madeBy,'Umakant Shinde (GitHub ID: Umakant35)');
+ assert.equal(sent.question,c.question);assert.equal(sent.fix,'read the approved card first');
+ assert.match(r.out,/made by Umakant Shinde \(GitHub ID: Umakant35\), no pull request; asked by Dhruv; question written/);
  state.answer='rejected';
  r=await run();
  assert.equal(r.code,1,r.out);assert.match(r.out,/rejected by mohitchadda/);
@@ -189,4 +198,60 @@ test('every read of the Telegram tap asks GitHub for a fresh identity, because o
  assert.doesNotMatch(gate,/api\(token,'\/api\/batch-approval\/status'/);
  const agent=readFileSync(new URL('../scripts/speed-fix-agent.mjs',import.meta.url),'utf8');
  assert.doesNotMatch(agent,/api\(token,'\/api\/(?:batch-approval|speed-fix\/finish)/);
+});
+
+test('the question, the fix and who asked are read from a pull request description or a commit message',()=>{
+ const pr=describe(['Intro line.','','## Why','Dhruv could not tell **what** was asked.','','## Change','- `server/x.mjs`: shows the [question](https://x)','',
+  '## Checks','- 13 of 13 pass','','Asked by: Mohit Chadda','','🤖 Generated with [Claude Code](https://claude.com/claude-code)'].join('\n'));
+ assert.deepEqual(pr,{intro:'Intro line.',question:'Dhruv could not tell what was asked.',fix:'• server/x.mjs: shows the question'});
+ const bold=describe('Trial candidates (owner).\n\n**What changes**\n- marks them\n\n**Tests**: 230 of 230 pass\n');
+ assert.deepEqual(bold,{intro:'Trial candidates (owner).',question:'',fix:'• marks them'});
+ const commit=describe('Question: 2nd shift closing not shown\nAsked by: Dhruv\nFix: read the approved card\n\nCo-Authored-By: X <x@y>\nClaude-Session: https://claude.ai/code/s');
+ assert.deepEqual(commit,{intro:'',question:'2nd shift closing not shown',fix:'read the approved card'});
+ assert.deepEqual(describe(''),{intro:'',question:'',fix:''});
+ assert.equal(loginFromEmail('140054488+Umakant35@users.noreply.github.com'),'Umakant35');
+ assert.equal(loginFromEmail('caliberaitech783-beep@users.noreply.github.com'),'caliberaitech783-beep');
+ assert.equal(loginFromEmail('caliberaitech783@gmail.com'),'');
+ const two=[{sha:HEAD,subject:'First',author:'Umakant Shinde',login:'Umakant35',question:'Q1',askedBy:'Dhruv'},{sha:OTHER,subject:'Second',author:'Umakant Shinde',login:'Umakant35',question:'',askedBy:''}];
+ assert.deepEqual(summarise(two),{askedBy:'Dhruv',madeBy:'Umakant Shinde (GitHub ID: Umakant35)',question:'Q1',fix:'• aaaaaaa: First\n• bbbbbbb: Second'});
+});
+
+test('the Telegram message shows the question, the fix, who asked and who made each commit, and always fits one message',()=>{
+ const commit=(sha,extra={})=>({sha,subject:'Allow 1 Dec VLB baseline corrections',author:'Umakant Shinde',login:'Umakant35',date:'2026-12-12T07:38:00Z',pr:null,askedBy:'',question:'',fix:'',
+  files:[{path:'server/routes/vlb-card-correction.mjs',additions:3,deletions:1,batch:true},{path:'test/request-correction.test.mjs',additions:18,deletions:0,batch:false}],fileCount:2,...extra});
+ const unwritten=batchApprovalMessage({kind:'release',head:HEAD,askedBy:'',madeBy:'Umakant Shinde (GitHub ID: Umakant35)',question:'',fix:'• bbbbbbb: Allow 1 Dec VLB baseline corrections',
+  files:['server/routes/vlb-card-correction.mjs'],commits:[commit(OTHER)],runUrl:'https://github.com/x/y/actions/runs/1',actor:'caliberaitech783-beep'});
+ assert.match(unwritten,/<i>Not written<\/i> — pushed straight to main without a pull request/);
+ assert.match(unwritten,/Change made by:<\/b> Umakant Shinde \(GitHub ID: Umakant35\)/);
+ assert.match(unwritten,/❓ <b>Question<\/b> \(what was asked\)\n<i>Not written\.<\/i> Nobody wrote what was asked\. Ask Umakant Shinde \(GitHub ID: Umakant35\) before approving\./);
+ assert.match(unwritten,/🛠 <b>Fix done<\/b> \(the answer\)\n• bbbbbbb: Allow 1 Dec/);
+ assert.match(unwritten,/1\. <code>bbbbbbb<\/code><\/b> · 12 Dec, 13:08 IST/);
+ assert.match(unwritten,/Made by: Umakant Shinde \(GitHub ID: Umakant35\) · no pull request \(pushed straight to main\)/);
+ assert.match(unwritten,/Files \(2, \+21 −1 lines\): server\/routes\/vlb-card-correction\.mjs \(\+3 −1\) 🔸; test\/request-correction\.test\.mjs \(\+18 −0\)/);
+ assert.match(unwritten,/Release started by:<\/b> GitHub ID caliberaitech783-beep ✓/);
+ const written=batchApprovalMessage({kind:'pr',pr:812,title:'Previous closing <fix>',head:HEAD,askedBy:'Dhruv',madeBy:'GitHub ID: caliberaitech783-beep',
+  question:'2nd shift closing not shown in 3rd shift opening',fix:'Read the approved card first',files:['shared/previous-readings.mjs'],commits:[commit(HEAD,{askedBy:'Dhruv'})],actor:'bot'});
+ assert.match(written,/👤 <b>Asked by<\/b> \(who raised the question\)\nDhruv/);
+ assert.match(written,/\(what was asked\)\n2nd shift closing not shown in 3rd shift opening/);
+ assert.match(written,/\(the answer\)\nRead the approved card first/);
+ assert.match(written,/PR #812<\/b> — Previous closing &lt;fix&gt;/);
+ // Twelve long commits: less detail per commit, but still one Telegram message with every part.
+ const long='x'.repeat(600);
+ const big=batchApprovalMessage({kind:'release',head:HEAD,askedBy:'Dhruv',madeBy:'Umakant Shinde',question:long.repeat(3),fix:long.repeat(3),files:Array(40).fill('server/routes/vlb-batches.mjs'),
+  commits:Array.from({length:12},(_,i)=>commit(String(i).padStart(40,'c'),{question:long,fix:long,askedBy:'Dhruv',files:Array(30).fill({path:'server/routes/vlb-'+long.slice(0,100)+'.mjs',additions:1,deletions:1,batch:true}),fileCount:30})),commitCount:20,actor:'bot'});
+ assert.ok(big.replace(/<[^>]+>/g,'').length<=TELEGRAM_TEXT_LIMIT,String(big.replace(/<[^>]+>/g,'').length));
+ for(const part of ['Asked by','Question','Fix done','Batch files changed','Approve = release main','… and 16 more'])assert.ok(big.includes(part),part);
+});
+
+test('the request keeps the question, the fix and each commit\'s detail and sends them to the approvers',async t=>{
+ const s=await setup();t.after(s.close);
+ const r=await s.call('release','/api/batch-approval/request',ask({question:'Why\u0007is it slow?\nline two',fix:'Made it fast',madeBy:'Umakant Shinde (GitHub ID: Umakant35)',
+  commits:[{sha:OTHER,subject:'Fast',author:'Umakant Shinde',login:'Umakant35; rm',files:[{path:'server/routes/vlb-batches.mjs',additions:'9',deletions:2,batch:true}]}]}));
+ assert.equal(r.status,'awaiting');
+ assert.match(s.sent[0].text,/\(what was asked\)\nWhy is it slow\?\nline two/);
+ assert.match(s.sent[0].text,/\(the answer\)\nMade it fast/);
+ const saved=(await s.db.query("SELECT setting_value FROM app_settings")).rows[0].setting_value.requests[0];
+ assert.equal(saved.question,'Why is it slow?\nline two');assert.equal(saved.commitCount,1);
+ // A GitHub ID that is not one is dropped; a line count that is not a number is not shown.
+ assert.equal(saved.commits[0].login,'');assert.equal(saved.commits[0].files[0].additions,null);
 });

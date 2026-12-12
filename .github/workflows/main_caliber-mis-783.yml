@@ -35,6 +35,8 @@ jobs:
       actions: read
       # Pulse-II knows this run by its GitHub identity when it asks for a batch change approval.
       id-token: write
+      # The pull request a batch commit came by (its "Asked by", question and fix) for the Telegram approval.
+      pull-requests: read
     outputs:
       deploy: ${{ steps.window.outputs.deploy }}
       # How the release was started: merge or manual (scripts/release-window.sh).
@@ -107,6 +109,9 @@ jobs:
       - name: Batch changes approved on Telegram
         if: steps.window.outputs.deploy == 'true'
         run: node scripts/batch-change-approval.mjs release
+        env:
+          # Reads who made each commit and the pull request it came by, for the question / fix on Telegram.
+          GH_TOKEN: ${{ github.token }}
 
       # The full tests are the same tests the pull request checks ran. When those checks passed on exactly
       # this code (the same Git tree), they are not run a second time. Any doubt keeps them.

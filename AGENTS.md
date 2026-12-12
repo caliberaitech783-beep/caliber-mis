@@ -1,3 +1,19 @@
+# Batch change approval shows the question, the fix and who asked (12 December 2026)
+
+Owner, with Dhruv's Telegram message in hand: Dhruv could not tell what was asked, by whom, and what the fix was. The Telegram Approve / Reject (`server/routes/batch-change-approval.mjs`) now shows:
+
+- **Asked by** (who raised the question), **Change made by** (name and GitHub ID), and the GitHub ID that started the release or check.
+- **Question** (what was asked) and **Fix done** (the answer). When nobody wrote the question it says "Not written" and names the person to ask before approving.
+- **Detailed note**, commit by commit: time (IST), who made it, the pull request it came by or "pushed straight to main", its title, asked by / question / fix (when more than one commit), and the files with lines added and removed (🔸 = batch file).
+- The message is cut down step by step so it always fits one Telegram message (4,096 characters).
+
+Where the words come from (`scripts/batch-change-approval.mjs`): a pull request description, or a commit message, or the pull request a commit came by (the release reads it from GitHub with `GH_TOKEN`). Write them so the approver can read them:
+
+- a section `## Why` (or `Question:`), a section `## Change` (or `Fix:`), and the line `Asked by: <name>`;
+- a commit pushed straight to main must carry the same three lines in its message, or the approver sees "Not written".
+
+The first release that carries this change is still asked with the old message, because the live Pulse-II builds the message; every later ask has the new one. `test/batch-change-approval.test.mjs` checks it.
+
 # Pulse transfer history never blanks or blocks entry (11 December 2026)
 
 The log book options request and the manual save read vehicle transfer history from Pulse. On 11 Dec 2026 that read was refused ("not authorised to read the requested masters"), the whole request failed and driver, door, shift, equipment and job type showed blank on the scan and manual screens. Both now use the stored transfers when the read fails or takes over 6 seconds (`allowLocalFallback` in `server/services/log-book-transfer-history.mjs`); the owner's team chose this for saving too. A vehicle moved very recently can be judged by its old site until Pulse-II holds the transfer. `test/log-book-transfer-history-read.test.mjs` checks it.
