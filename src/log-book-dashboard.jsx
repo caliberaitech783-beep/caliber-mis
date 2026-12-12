@@ -11,6 +11,7 @@ import {loadSourceScanPages,revokeSourceScanPages,sourceScanFileNames} from './s
 import {OPERATIONAL_START} from '../shared/operational-start.mjs';
 import {sitesLowToHigh} from '../shared/site-entry-ranking.mjs';
 import {misPageAllowed} from '../shared/mis-application-access.mjs';
+import {isMisAdministrator} from '../shared/mis-admin-access.mjs';
 import BatchStatusReport from './batch-status-report.jsx';
 import ManpowerReports from './manpower-reports.jsx';
 import RecentActivityPanel,{useRecentActivity,windowLabel} from './log-book-recent-activity.jsx';
@@ -22,6 +23,8 @@ const OperationsReports=lazy(()=>import('./operations-reports.jsx'));
 // this in serial number one dashboard ... second in line"). It stands second in Sr 1: under the last 6, 12 and 24 hours,
 // above Batch Status & Turnaround. It loads after the cards and reads one day at a time.
 const CaliberRecheck=lazy(()=>import('./caliber-recheck.jsx'));
+// Sr 1, first in line (owner, 12 Dec 2026): the Speed report every 2 hours, for MIS administrators only.
+const SpeedReport=lazy(()=>import('./speed-report.jsx'));
 // Sr 9 · Drivers from Other Sites (owner, 10 Dec 2026): which site took how many drivers of other sites, their names and
 // the site each came from. Its own small reading, started the first time its tab is opened.
 const OtherSiteDrivers=lazy(()=>import('./other-site-drivers.jsx'));
@@ -180,7 +183,7 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
    {panels.map(panel=><button key={panel.sr} type="button" role="tab" id={'lb-sr-tab-'+panel.sr} aria-selected={sr===panel.sr} aria-controls={panel.sr===1?'lb-sr-1-recent lb-sr-1':'lb-sr-'+panel.sr} onClick={()=>chooseSr(panel.sr)}><b>Sr {panel.sr}</b><span>{panel.name}</span></button>)}
    <button type="button" role="tab" id="lb-sr-tab-all" aria-selected={sr===ALL_PANELS} onClick={()=>chooseSr(ALL_PANELS)} title="Every Sr No on one page, read one after another. Choose it to print the complete dashboard."><b>All</b><span>Every Sr No</span></button>
   </nav>
-  {data&&shown(1)&&<div role="tabpanel" id="lb-sr-1-recent" aria-labelledby="lb-sr-tab-1"><RecentActivityPanel recent={live.recent} error={live.error} Dialog={Dialog} customHours={live.customHours} onCustomHours={live.setCustomHours}/></div>}
+  {data&&shown(1)&&<div role="tabpanel" id="lb-sr-1-recent" aria-labelledby="lb-sr-tab-1">{isMisAdministrator(session)&&<Suspense fallback={<p role="status" className="lb-muted">Loading the Speed report…</p>}><SpeedReport session={session} fetcher={fetcher}/></Suspense>}<RecentActivityPanel recent={live.recent} error={live.error} Dialog={Dialog} customHours={live.customHours} onCustomHours={live.setCustomHours}/></div>}
   {selection?.kind&&<RecordDetails selection={selection} filters={applied} session={session} fetcher={fetcher} ReportSection={ReportSection} close={()=>setSelection(null)}/>}
   {selection?.sites&&<SitesDialog rows={sitesLowToHigh(data?.bySite,['vehicle','equipment'].filter(k=>data?.kinds?.includes(k)))} applied={applied} setSelection={setSelection} choose={choose}/>}
   {selection?.drafts&&<Dialog title="My recovery drafts" close={()=>setSelection(null)}><p>{number(data.totals.recoveryDrafts)} active server recovery copies match these filters. Copies saved only on another laptop are not counted here.</p><p>These copies are separate from saved logbook totals. Completed recovery copies are removed after their batch is saved and locked.</p>{goto?<button className="lb-apply" onClick={()=>goto('Drafts')}>Open Draft recovery</button>:<p className="lb-muted">Open MIS → Draft recovery in the live app to resume work.</p>}</Dialog>}

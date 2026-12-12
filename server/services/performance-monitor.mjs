@@ -112,6 +112,8 @@ export function createPerformanceMonitor({
   freezeThresholdMs = FREEZE_THRESHOLD_MS,
   slowRequestMs = SLOW_REQUEST_MS,
   log = console,
+  // Told of every finished API request ("GET /api/x/:id", ms, status): the hourly speed history keeps the five site actions.
+  onRequest = null,
 } = {}) {
   const startedAt = now();
   const active = new Map();
@@ -222,6 +224,7 @@ export function createPerformanceMonitor({
         const durationMs = now() - entry.startedAt;
         const key = `${entry.method} ${entry.route}`;
         finished('request', key);
+        if (onRequest) { try { onRequest(key, durationMs, status); } catch {} }
         let stats = routes.get(key);
         if (!stats) {
           if (routes.size >= MAX_ROUTES) return durationMs;
