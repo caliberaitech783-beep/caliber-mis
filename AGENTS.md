@@ -1,3 +1,6 @@
+# HR Pulse reads each card's batch (12 December 2026)
+
+Owner, on HR Pulse's Trip card and logbook page: "i want to dee batch name also in which batch his attendence is there". The HR attendance feed names one batch per site, date and shift only, and a shift can have several, so HR Pulse reads each person's batch from `GET /api/integrations/hr/attendance/batches?from=&to=` (`server/routes/hr-card-batches.mjs`): card number to batch name, at most 31 days, cut to the sites of the login. It only reads; the attendance feed, its day signatures and kept answers are untouched. `test/hr-card-batches.test.mjs` checks it.
 # Batch change approval shows the question, the fix and who asked (12 December 2026)
 
 Owner, with Dhruv's Telegram message in hand: Dhruv could not tell what was asked, by whom, and what the fix was. The Telegram Approve / Reject (`server/routes/batch-change-approval.mjs`) now shows:
