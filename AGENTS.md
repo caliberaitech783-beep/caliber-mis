@@ -1,13 +1,42 @@
-# VLB batch board: "changed since" refresh, and database connections kept open (12 December 2026)
+# Batch change Approve / Reject in a Telegram channel: Automation Centre A36 (12 December 2026)
 
-Owner, 12 December 2026: "Railway books so many tickets at a time ... we are not able to handle 5 to 10 users at a time", with the Azure charts of the database: CPU 80 to 90% from about 11:00 to 19:00 on 2 vCores, and 22,700 new connections a day. Between 18:00 and 20:00 the batch board was asked 678 times at 18.6 s each; each ask built the whole page again (31 statements) though nobody had touched the batch.
+Owner, 12 December 2026, after a PR's batch approval timed out unseen: "create a channel named OTP OPEN BATCHES and send this message there" (the batch change Approve / Reject).
 
-- **Changed since** (`server/services/vlb-page-freshness.mjs`): a board that holds the page (it sends If-None-Match, as it already did every 10 s) is first answered from one statement, the batch's fingerprint: the row versions (`xmin`) of the batch row and every open batch, its VLB, ELB and DLB entries and their log books, its ELB fleet lines and their log books, its machines, reopen requests, history (count and last id), approval OTPs (and whether each has expired), the LMV log books of its date, plus the scans still waiting for its site, date and shift (read as the page reads them). Unchanged, with the same ETag, under `MIS_VLB_PAGE_RECHECK_MS` (60 s) old: 304, and none of the page's reads run. Any committed change to those rows, by any server instance, job or scan engine, changes the fingerprint.
-- The page also shows what is not the batch's own rows (masters, Pulse breakdowns, trip handovers from other cards, attendance "Present, 0 trips", the machine roster): the page is built in full again at least every 60 s, so these show within a minute, as Pulse breakdowns already did. Any batch action (non-GET under `/api/vlb-batches`) on the instance forgets every kept fingerprint. The fingerprint is read before the page is built, so a change made during the build is never hidden. Kept per batch, login, site scope and permissions (at most 500). `MIS_VLB_PAGE_RECHECK_MS=off` builds every time. A fingerprint that cannot be read changes nothing.
-- New index `mis_vlb_batch_audit_batch_idx (batch_id,id DESC)`: the page's history read and the fingerprint read history by batch; before, only `occurred_at` was indexed.
-- Admin > Diagnostics, speed test: `vlbPageFreshness` counts asks, 304s from the fingerprint, full builds and unread fingerprints.
+- Cause: the Approve / Reject went only to the CALIBER MIS bot chat, which is muted and full of speed alerts, so the 20 minutes ran out.
+- New Automation Centre line A36 "Batch change Approve / Reject" (`channel:true`, `server/rules/automation-catalogue.mjs`). A channel is linked the usual way: create it in Telegram, add the Pulse-II bot as an administrator, post the code from the Automation Centre.
+- `registerBatchChangeApproval` takes `channelFor`. Each new request also goes to that channel, with the same text and buttons. A failed channel post stops nothing. The channel never counts as "sent": with no approver linked, nothing is asked.
+- `server/routes/mis-telegram.mjs`: a tap in a channel is accepted only for `bca:` buttons, and only in the channel linked to A36. The logins are those linked to the tapper's own private chat (`from.id`), so only Mohit Chadda or Dhruv can decide; the channel's message is then edited to say who decided.
+- A36 OFF stops only the channel copy. The approvers always get their own messages, or no batch change could go live.
+- Not an approval code: OTP lines (`*-otp`) still never go to a channel.
+- Tests: `test/batch-approval-channel.test.mjs`.
+
+# VLB batch board: an unchanged batch answers without the page being built again (12 December 2026)
+
+Owner, 12 December 2026, after the 18:00 to 20:00 Speed report (Open VLB batch 18.6 s average, 6% inside 3 s): "VLB board refresh: answer nothing changed without rebuilding the whole page", "do the needful, merge it and make it live".
+
+- Cause: the board asks for its batch every 10 s. Each ask built the whole page (several dozen queries, the cards' snapshots, the machine coverage), hashed it, and only then answered 304 when nothing had changed.
+- Change (`server/services/vlb-page-reuse.mjs`, `readBoardPage` in `server/routes/vlb-batches.mjs`): each board read first reads the batch's change mark (`readPageMark`, about 5 short reads). When the mark and the view (login, actor, sites, batch switches) match a page built less than 30 s ago, that page answers. Otherwise the page is built as before and kept.
+- The mark covers:
+  - the batch row;
+  - its VLB / ELB / DLB entries and their log books;
+  - every log book of its site and date (all kinds, deleted ones included);
+  - its fleet, machines, machine answers, audit, reopen requests and approval codes;
+  - the waiting scans, the stage wait and the "Present - 0 trips" entries. These three use the page's own reads.
+- Not in the mark, so shown at most 30 s late: the Equipment master copy, Pulse's breakdown copy, trip handovers, and an approval code expiring.
+- Kept pages are held to 64 MB and 200 views, the oldest dropped first.
+- Any request to `/api/vlb-batches` other than a read drops every kept page. A mark that fails builds the page in full.
+- Switch: `MIS_VLB_PAGE_REUSE_MS` (`off` / 0 builds every ask as before; up to 120000). Off in tests unless set.
+- `/api/diagnostics/speed-test` shows `vlbPageReuse` (`reused`, `built`, `markFailures`).
+- In the test, an unchanged ask read 5 statements against 23 for a built page.
+- `test/vlb-page-reuse.test.mjs` checks it.
+# Database connections kept open, and the batch history read by batch (12 December 2026)
+
+Owner, 12 December 2026, with the Azure charts of the database: CPU 80 to 90% from about 11:00 to 19:00 on 2 vCores, and 22,700 new connections a day.
+
 - **Connections** (`databasePoolSettings` in `server/rules/mis-database-config.mjs`): the web server's pool and every scan engine's pool keep an unused connection 5 minutes (`MIS_DATABASE_IDLE_SECONDS`, 10 to 1800; was 30 s), with TCP keep-alive every 60 s (Azure drops outbound flows idle about 4 minutes). Each new connection was a TLS handshake and a new PostgreSQL process.
-- `test/vlb-page-freshness.test.mjs` and `test/mis-database-config.test.mjs` check it.
+- New index `mis_vlb_batch_audit_batch_idx (batch_id,id DESC)`: the batch page and its change mark read the history by batch; before, only `occurred_at` was indexed.
+- The board's "nothing changed" answer is `server/services/vlb-page-reuse.mjs` (section below); a second fingerprint written for the same purpose in this change was dropped in favour of it.
+- `test/mis-database-config.test.mjs` checks it.
 
 # Speed report: hour against hour, and Claude working live in the Fix it pop-up (12 December 2026)
 

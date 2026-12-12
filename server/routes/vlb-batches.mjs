@@ -14,10 +14,9 @@ import {vlbBatchSelection,vlbBatchName,vlbRecordShift} from '../../shared/vlb-ba
 import {VLB_BATCH_SCHEMA,batchLogin,batchFail,lockVlbBatchWrites,lockVlbBatchScope,lockVlbBatchSite,vlbRecordScope,auditVlbBatch,matchingVlbBatch,syncVlbBatchRecord} from '../rules/vlb-batch-policy.mjs';
 import {createBreakdownRowsPrefetchCache,lockedReadHours} from '../../shared/breakdown-hours-source.mjs';
 import {jsonEntityTag,requestEtagMatches} from '../services/response-etag.mjs';
-import {createVlbPageFreshness} from '../services/vlb-page-freshness.mjs';
-import {readWaitingScans} from '../rules/vlb-waiting-scans.mjs';
 import {withoutRowSecurityRequest} from '../services/row-security.mjs';
 import {pageFork,sideRead,createPageTimer} from '../services/vlb-page-steps.mjs';
+import {createPageReuse,readPageMark,vlbPageReuseMs} from '../services/vlb-page-reuse.mjs';
 import {vlbBatchActor,batchPmAtSite} from '../rules/vlb-batch-access.mjs';
 import {readFleetBreakdowns,batchLmvRecords,stageDetails,lockVlb,lockLmv,lockDlb,unlockVlb,assertCloseAllowed,markShiftCardOrder,saveFleetDraft,saveFleetEntry,equipmentAssets} from '../rules/vlb-batch-stages.mjs';
 import {twoStageEnabled,batchStage,FLEET_STATUSES} from '../rules/vlb-two-stage.mjs';
@@ -133,7 +132,7 @@ export function createSharedRead({ttlMs=3000,now=()=>Date.now()}={}){
  return shared;
 }
 
-export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ensureBooks,sendOtp,imageStorage,logBookOps=null,approvalOtp={},batchEvents=()=>null,getActor=(session,client)=>vlbBatchActor(client,session),listCacheMs=3000,pageRecheckMs=undefined}){
+export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ensureBooks,sendOtp,imageStorage,logBookOps=null,approvalOtp={},batchEvents=()=>null,getActor=(session,client)=>vlbBatchActor(client,session),listCacheMs=3000,pageReuseMs=process.env.NODE_TEST_CONTEXT&&process.env.MIS_VLB_PAGE_REUSE_MS===undefined?0:vlbPageReuseMs()}){
  let ready;
  const prefetchFleetBreakdownRows=createBreakdownRowsPrefetchCache(logBookOps?.readBreakdownRows);
  // Every open batch board asks for the batch list every 4 s, and on 11 Nov 2026 those reads
@@ -145,17 +144,18 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
  // per visible batch set, with no per-log-book row-security check; each caller
  // still receives only batches of its own sites (siteAllowed below).
  const sharedBatchRows=createSharedRead({ttlMs:listCacheMs});
+ // Built batch pages, answered again while the batch's change mark is unchanged (server/services/vlb-page-reuse.mjs).
+ // Every batch action (any request here but a read) drops them all.
+ const pageReuse=createPageReuse({maxAgeMs:pageReuseMs});
  // Count reads share the metadata snapshot's lifetime and are coalesced for
  // identical visible batch sets. A new snapshot (including after any write)
  // cannot reuse old counts. Weak keys release expired snapshots automatically.
  const countsByRows=new WeakMap();
- app.use('/api/vlb-batches',(req,res,next)=>{if(req.method!=='GET'&&req.method!=='HEAD')res.on('finish',()=>sharedBatchRows.clear());if(req.method!=='GET'&&req.method!=='HEAD')res.on('finish',()=>actorCache.clear());if(req.method!=='GET'&&req.method!=='HEAD')res.on('finish',()=>pageFreshness.clear());next();});
+ app.use('/api/vlb-batches',(req,res,next)=>{if(req.method!=='GET'&&req.method!=='HEAD')res.on('finish',()=>sharedBatchRows.clear());if(req.method!=='GET'&&req.method!=='HEAD')res.on('finish',()=>pageReuse.clear());if(req.method!=='GET'&&req.method!=='HEAD')res.on('finish',()=>actorCache.clear());next();});
  // Every open batch board asks every 10 to 15 s, and each ask looked the actor up in the
  // Users master. The lookup is reused for ACTOR_CACHE_MS per login (a copy each time,
  // because handle() adds fields to it) and dropped on any batch write.
  const actorCache=new Map(),ACTOR_CACHE_MS=10000;
- // "Changed since" for the batch board's 10-second refresh (server/services/vlb-page-freshness.mjs).
- const pageFreshness=createVlbPageFreshness({maxAgeMs:pageRecheckMs,readWaitingScans});
  const readActor=async session=>{
   const key=String(session?.login||session?.name||'').trim().toLowerCase(),hit=actorCache.get(key);
   if(hit&&hit.until>Date.now())return structuredClone(hit.value);
@@ -213,6 +213,20 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   try{const page=await build(db,await visible(db,req.params.id,req),req,{kept:true,fork:pageFork(pool),timer});timer.done();return page;}
   finally{db.release();}
  };
+ // The board's read: when the batch's change mark is the one a page of the same view was built with (and that page is
+ // young enough), that page answers without being built again. A mark that cannot be read builds the page as before.
+ const readBoardPage=req=>readBatchPage(req,async(db,batch,req,options)=>{
+  let mark=null,key=null;
+  if(pageReuse.enabled){
+   key=JSON.stringify([batch.id,req.batchActor,req.logBookScope?.sites??null,twoStageEnabled(),batchLocksPaused(),multiDayBatches(),batchStagesFreeInfo()]);
+   try{mark=await readPageMark(db,batch);}catch(error){pageReuse.markFailed();console.warn('[vlb-batches] change mark unavailable, page built in full:',error?.message||error);}
+   const kept=mark&&pageReuse.get(key,mark);
+   if(kept)return kept;
+  }
+  const body=JSON.stringify(await details(db,batch,req,options)),answer={body,etag:jsonEntityTag('vlb-batch',body)};
+  if(key)pageReuse.set(key,mark,answer);
+  return answer;
+ });
  // What a batch action answers with: the batch page, read after the action's commit. Until
  // 23 Nov 2026 the answer was built inside the action's transaction, so Lock VLB, Lock LMV, Close,
  // reopen and a machine entry kept the site, date and shift lock (Unlock VLB: the lock of every
@@ -296,18 +310,9 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   // The details are several dozen small queries. On one connection they wait in the pool queue
   // once; sent one by one through the pool, each waited its own turn (about 44 turns a request
   // on 12 Nov 2026).
-  // "Changed since": a board that holds the page gets 304 from one fingerprint statement while nothing on the
-  // batch changed and the page is under a minute old (server/services/vlb-page-freshness.mjs).
-  const asked=req.get('If-None-Match');
-  res.vary('Authorization');
-  const at=Date.now(),print=uuid(req.params.id)?await withoutRowSecurityRequest(()=>pageFreshness.fingerprint(pool,req.params.id)):null;
-  const unchanged=pageFreshness.unchanged(req,print,asked);
-  if(unchanged){res.set('ETag',unchanged);return res.status(304).end();}
-  const body=JSON.stringify(await readBatchPage(req));
-  const etag=jsonEntityTag('vlb-batch',body);
-  pageFreshness.remember(req,{fingerprint:print,etag,at});
-  res.set('ETag',etag);
-  if(requestEtagMatches(asked,etag))return res.status(304).end();
+  const {body,etag}=await readBoardPage(req);
+  res.set('ETag',etag);res.vary('Authorization');
+  if(requestEtagMatches(req.get('If-None-Match'),etag))return res.status(304).end();
   res.type('application/json').send(body);
  }));
  app.post('/api/vlb-batches/:id/archive',...protect,handle(async()=>fail('Removing only the batch is discontinued. Use Delete batch with a 10-day restore window.',410)));
