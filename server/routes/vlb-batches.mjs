@@ -451,9 +451,11 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   if(!logBookOps)fail('Machine entry is unavailable on this server.',503);
   // Pulse is read before the batch lock; inside it, the saved rows answer without a remote call.
   const prefetched=await prefetchFleetBreakdownRows(req.batchActor.login);
+  // The transfer history too: inside the lock the BD hours read uses it, without Pulse or a second connection.
+  const entryTransfers=logBookOps.readTransfers?await logBookOps.readTransfers():undefined;
   const record=await batchTransaction(req,async(client,batch)=>{
    if(!mayEnterFleet(batch,req.batchActor))fail('Only an MIS user or MIS administrator can enter machines for this batch.',403);
-   const readHours=lockedReadHours(logBookOps.readHours&& (input=>logBookOps.readHours({...input,client})),prefetched);
+   const readHours=lockedReadHours(logBookOps.readHours&& (input=>logBookOps.readHours({...input,client,...(entryTransfers?{entryTransfers}:{})})),prefetched);
    return saveFleetEntry(client,batch,req.params.assetId,req.body||{},req.batchActor.login,{allowEditSaved:Boolean(req.batchActor.mis||req.batchActor.admin||req.batchActor.siteEditor&&!batch.closed_at),resolve:logBookOps.resolve,insert:logBookOps.insert,applyHours:data=>logBookOps.applyHours(data,req.batchActor.login,readHours),readHours});
   });
   // The machine list for the page is read after the commit (see actionAnswer).
