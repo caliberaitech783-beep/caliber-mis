@@ -3,15 +3,13 @@
 //   note     the AI's own update line for the user's progress pop-up ("node scripts/speed-fix-agent.mjs note ...")
 //   relay    in the background: sends the AI's update lines to Pulse-II every 20 seconds
 //   publish  after the AI: check what it changed, commit it to its own branch, open the pull request, start the checks
-//   finish   wait for the checks; autopilot (owner, 12 Dec 2026: speed fixes need no approval). Inside the night window
-//            (02:00 to 04:15 India time) merge and release at once; otherwise the fix waits as "ready"
-//   release  in the night window, a run with no new request takes the oldest ready fix: merge, release, and wait
-//            until it is live on Pulse-II to say it is resolved
+//   finish   wait for the checks; autopilot (owner, 12 Dec 2026: speed fixes need no approval). Once every check passes,
+//            merge and release at once, at any time of day (owner, 12 Dec 2026: no more waiting for 2 AM)
+//   release  a fix left "ready" from the old night window: merge, release, and wait until it is live on Pulse-II
 // Every way out reports back to Pulse-II, which tells the MIS members on Telegram.
 import {execFileSync} from 'node:child_process';
 import {appendFileSync,existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {identity,api} from './batch-change-approval.mjs';
-import {inReleaseWindow} from '../shared/speed-fix-steps.mjs';
 
 const DIR='.speed-fix',LOG=`${DIR}/progress.log`,SENT=`${DIR}/progress.sent`,STOP=`${DIR}/relay.stop`;
 const WAIT_CHECKS_MS=Number(process.env.SPEED_FIX_CHECKS_MS||50*60000),WAIT_MERGE_MS=Number(process.env.SPEED_FIX_MERGE_MS||20*60000),
@@ -51,7 +49,7 @@ export function agentBrief(request,context={}){
   '2. Make it faster WITHOUT changing what it does: the same answers, the same checks, the same rules, the same saved data. A speed fix only: fewer database round trips, a narrower read, a missing plain-column index, work done side by side, a cache of master lists. Never remove a check, a rule or a refusal to save time.',
   '3. Keep the change small and in server.mjs, server/, shared/, src/ or test/ only. Never touch .github/, scripts/, package files, the speed gate or the approval gate.',
   '4. Add or update a test under test/ that shows the change, then run it with `node --test <file>` and run `node --test test/speed-gate.test.mjs` plus the tests of every file you changed. All must pass.',
-  '5. Do not commit, push or open a pull request: the workflow does that after you. There is no human approval: it goes live on its own (in the night window) once every check passes, so be careful.',
+  '5. Do not commit, push or open a pull request: the workflow does that after you. There is no human approval: it goes live on its own, at once, as soon as every check passes, so be careful.',
   `6. Write ${DIR}/summary.md: 3 to 6 short lines in plain English for a non-technical owner: what was slow, what you changed, what the tests and speed gate showed. If you found no safe fix, change no code and say why in ${DIR}/summary.md.`,
   '',
   '## Updates for the user',
@@ -63,14 +61,12 @@ export function agentBrief(request,context={}){
 }
 
 async function claim(){
- // In the night window a fix that is ready goes live first; then new requests.
- if(inReleaseWindow(Date.now())){
-  const ready=await api(await identity(),'/api/speed-fix/claim-release',{});
-  if(ready.request){
-   mkdirSync(DIR,{recursive:true});writeFileSync(`${DIR}/request.json`,JSON.stringify(ready.request));
-   say(`Speed fix ${ready.request.id}: PR #${ready.request.prNumber} goes live in the night window.`);
-   output('found','true');output('mode','release');output('id',ready.request.id);output('pr',String(ready.request.prNumber||''));return;
-  }
+ // A fix left "ready" by the old night window goes live first; then new requests.
+ const ready=await api(await identity(),'/api/speed-fix/claim-release',{});
+ if(ready.request){
+  mkdirSync(DIR,{recursive:true});writeFileSync(`${DIR}/request.json`,JSON.stringify(ready.request));
+  say(`Speed fix ${ready.request.id}: PR #${ready.request.prNumber} goes live now.`);
+  output('found','true');output('mode','release');output('id',ready.request.id);output('pr',String(ready.request.prNumber||''));return;
  }
  const token=await identity();
  const answer=await api(token,'/api/speed-fix/claim',{});
@@ -167,16 +163,11 @@ async function finish(){
   if(state!=='waiting')break;
  }
  if(state!=='passed')return end(r.id,'failed',state==='waiting'?'The tests did not finish within 50 minutes.':`The tests did not pass (${state.slice(8)}), so nothing went live. PR #${pr} stays open for a person to look at.`,{prNumber:pr});
- if(!inReleaseWindow(Date.now())){
-  writeFileSync(`${DIR}/reported`,'ready');
-  say(`PR #${pr}: every check passed; it waits for the night window.`);
-  await progress(r.id,'Every test and the speed gate passed. It goes live in the night window, 2 to 5 AM, so no shift is slowed by the release.',{status:'ready',prNumber:pr});
-  return;
- }
+ // Immediate (owner, 12 Dec 2026): no waiting for the night window.
  await goLive(r,pr,info);
 }
 
-// The night window: the fix that waited as "ready". Its pull request must still be open with every check passed.
+// A fix left "ready" by the old night window. Its pull request must still be open with every check passed.
 async function release(){
  const r=request(),pr=Number(r.prNumber);
  if(!pr)return end(r.id,'failed','The fix has no pull request.');
