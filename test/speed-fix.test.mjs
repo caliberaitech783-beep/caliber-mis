@@ -6,34 +6,34 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {registerSpeedFix,SPEED_FIX_DAILY,speedFixStartMessage,speedFixEndMessage} from '../server/routes/speed-fix.mjs';
+import {registerSpeedFix,SPEED_FIX_DAILY,SPEED_FIX_AUTO_DAILY,speedFixStartMessage,speedFixEndMessage} from '../server/routes/speed-fix.mjs';
 import {registerBatchChangeApproval,AUTOPILOT} from '../server/routes/batch-change-approval.mjs';
-import {fixEstimate,SPEED_FIX_STEPS} from '../shared/speed-fix-steps.mjs';
+import {fixEstimate,inReleaseWindow,nextReleaseStart} from '../shared/speed-fix-steps.mjs';
 import {addCall,emptyFigures} from '../shared/speed-report.mjs';
 import {changedFilesProblem,checksState,agentBrief} from '../scripts/speed-fix-agent.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
 
 const calls=(limit,list)=>list.reduce((f,ms)=>addCall(f,ms,limit),emptyFigures());
-async function setup({recipients=async()=>[]}={}){
+async function setup({recipients=async()=>[],autoOn=async()=>true,startedAt=Date.parse('2026-12-11T20:00:00Z'),at='2026-12-12T07:00:00Z'}={}){
  const db=new PGlite();
  await db.exec(`CREATE TABLE app_settings(setting_key TEXT PRIMARY KEY,setting_value JSONB,updated_at TIMESTAMPTZ);CREATE TABLE mis_telegram_links(login_name TEXT,chat_id TEXT);INSERT INTO mis_telegram_links VALUES('mohitchadda','111'),('dhruv','222'),('amitrao','333'),('anoop','444');CREATE TABLE mis_telegram_outbox(id SERIAL PRIMARY KEY,event_key TEXT UNIQUE,chat_id TEXT,message TEXT);`);
  let tail=Promise.resolve();
  const pool={query:(q,a)=>db.query(q,a),connect:async()=>{const before=tail;let done;tail=new Promise(r=>done=r);await before;return {query:(q,a)=>db.query(q,a),release(){done();}};}};
- const clock={at:Date.parse('2026-12-12T07:00:00Z')};
+ const clock={at:Date.parse(at)};
  // 10:00–12:00 IST: auto-save red, open VLB batch green, scan list orange.
  const hours={10:{'auto-save':calls(3000,[...Array(8).fill(1000),9000,9000]),'vlb-open':calls(3000,Array(10).fill(900)),'scan-list':calls(2000,Array(10).fill(1900))}};
  const app=express();app.use(express.json());
  const requireSession=(req,res,next)=>{const login=req.headers['x-login'];if(!login)return res.status(401).json({error:'Sign in.'});req.session={login,name:login.toUpperCase()};next();};
  const agentIdentity=async t=>t==='agent'?{run_id:'55'}:Promise.reject(Object.assign(new Error('no'),{status:401}));
  const audits=[],drains={n:0};
- registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity:agentIdentity,history:{day:async()=>hours},context:async()=>({speedRule:{figures:[]}}),recipients,drain:()=>{drains.n++;},now:()=>clock.at,audit:(req,e)=>audits.push(e)});
+ const fix=registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity:agentIdentity,history:{day:async()=>hours},context:async()=>({speedRule:{figures:[]}}),recipients,drain:()=>{drains.n++;},now:()=>clock.at,audit:(req,e)=>audits.push(e),autoOn,startedAt});
  const sent=[];
  registerBatchChangeApproval(app,{pool,verifyAgentIdentity:agentIdentity,verifyReleaseIdentity:async()=>{throw new Error('no')},verifyPrIdentity:async()=>{throw Object.assign(new Error('no'),{status:401})},
   sendButtons:async(chat,text,buttons)=>{sent.push({chat,text,buttons});return true;},now:()=>clock.at});
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.on('listening',r));
  const call=async(path,{login,token,body,method='POST'}={})=>{const r=await fetch(`http://127.0.0.1:${server.address().port}${path}`,{method,headers:{'Content-Type':'application/json',...(login?{'x-login':login}:{}),...(token?{Authorization:'Bearer '+token}:{})},body:method==='POST'?JSON.stringify(body||{}):undefined});return {code:r.status,...await r.json()};};
  const outbox=async()=>(await db.query('SELECT event_key,chat_id,message FROM mis_telegram_outbox ORDER BY id')).rows;
- return {call,clock,sent,audits,drains,outbox,close:async()=>{server.close();await db.close();}};
+ return {call,clock,sent,audits,drains,outbox,fix,hours,calls,close:async()=>{server.close();await db.close();}};
 }
 
 test('a user asks once per slow action; only a red or orange action; five a day; the agent takes one at a time',async t=>{
@@ -87,14 +87,15 @@ test('the MIS members are told on Telegram when a fix starts and when it is reso
  const s=await setup({recipients:async()=>['AMITRAO','mohitchadda','nobody']});t.after(s.close);
  const asked=await s.call('/api/speed-fix/request',{login:'anoop',body:{date:'2026-12-12',start:10,action:'auto-save'}});
  const r=asked.request;
- assert.equal(r.userId,'ANOOP');assert.equal(r.estimate.minutes,95);
- assert.equal(r.estimate.readyAt,new Date(s.clock.at+95*60000).toISOString());
+ assert.equal(r.userId,'ANOOP');
+ // 12:30 IST: Claude and the tests by about 13:20, then the night window: live by about 02:45 tomorrow.
+ assert.equal(r.estimate.minutes,14*60+15);assert.equal(r.estimate.readyAt,'2026-12-12T21:15:00.000Z');
  // The list, the owner and the person who pressed it; one message each; nobody without Telegram.
  let sent=await s.outbox();
  assert.deepEqual(sent.map(m=>m.chat_id).sort(),['111','333','444']);
  assert.match(sent[0].message,/SPEED ISSUE OPENED/);assert.match(sent[0].message,/Fix started by: ANOOP|user ID ANOOP/);
  assert.match(sent[0].message,/Card auto-save was over its limit \(red\) on 2026-12-12, 10:00–12:00 India time/);
- assert.match(sent[0].message,/Expected to be resolved by: about 14:05 IST \(in about 1 h 35 min\)/);
+ assert.match(sent[0].message,/Expected to be resolved by: about 02:45 IST tomorrow \(13 Dec\) \(in about 14 h 15 min\)/);assert.match(sent[0].message,/night window, 2 to 5 AM/);
  assert.match(r.updates.at(-1).text,/Telegram sent to 3 chats \(4 people on the list\): issue opened/);
  assert.equal(s.drains.n,1);
  // A second press of the same slow action sends nothing new.
@@ -106,7 +107,7 @@ test('the MIS members are told on Telegram when a fix starts and when it is reso
  await s.call('/api/speed-fix/progress',{token:'agent',body:{id:r.id,text:'Claude: Found the cause: the save reads the site list every time.'}});
  assert.equal((await s.call('/api/speed-fix/progress',{token:'nope',body:{id:r.id,text:'x'}})).code,401);
  let seen=(await s.call('/api/speed-fix/requests',{login:'anoop',method:'GET'})).requests[0];
- assert.equal(seen.status,'working');assert.equal(seen.estimate.minutes,15+20+45);
+ assert.equal(seen.status,'working');assert.equal(seen.estimate.minutes,14*60+10);
  assert.deepEqual(seen.updates.slice(-2).map(u=>u.text),['Claude has started: reading the speed figures and the code of this action.','Claude: Found the cause: the save reads the site list every time.']);
  await s.call('/api/speed-fix/progress',{token:'agent',body:{id:r.id,text:'Tests running.',status:'checks',prNumber:820}});
  await s.call('/api/speed-fix/progress',{token:'agent',body:{id:r.id,text:'Going live.',status:'releasing'}});
@@ -133,13 +134,81 @@ test('not resolved: the members are told it could not be fixed, and why',()=>{
  assert.match(speedFixStartMessage({...r,status:'waiting'},null),/close to its limit \(orange\)/);
 });
 
-test('the expected time: each step\'s usual minutes, less the time spent, and whole runs for requests ahead',()=>{
- const at=Date.parse('2026-12-12T08:00:00Z'),total=SPEED_FIX_STEPS.reduce((n,s)=>n+s.minutes,0);
- assert.equal(total,95);
- assert.equal(fixEstimate({status:'waiting',requestedAt:new Date(at).toISOString()},{now:at,ahead:1}).minutes,190);
- assert.equal(fixEstimate({status:'checks',stageAt:new Date(at-30*60000).toISOString()},{now:at}).minutes,2+45);
- assert.equal(fixEstimate({status:'pr',stageAt:new Date(at).toISOString()},{now:at}).minutes,65);
+test('the expected time: each step\'s usual minutes, then the night window (2 to 5 AM), then the release',()=>{
+ const ist=t=>Date.parse(`2026-12-12T${t}:00+05:30`);
+ assert.equal(inReleaseWindow(ist('02:00')),true);assert.equal(inReleaseWindow(ist('04:14')),true);
+ assert.equal(inReleaseWindow(ist('04:15')),false);assert.equal(inReleaseWindow(ist('01:59')),false);assert.equal(inReleaseWindow(ist('13:30')),false);
+ assert.equal(nextReleaseStart(ist('13:30')),Date.parse('2026-12-13T02:00:00+05:30'));
+ assert.equal(nextReleaseStart(ist('01:10')),ist('02:00'));assert.equal(nextReleaseStart(ist('03:00')),ist('03:00'));
+ const at=ist('13:30'),iso=ms=>new Date(ms).toISOString();
+ // Day time: whatever the step, live by 02:45 the next night.
+ assert.equal(fixEstimate({status:'waiting',requestedAt:iso(at)},{now:at,ahead:1}).minutes,13*60+15);
+ assert.equal(fixEstimate({status:'ready',stageAt:iso(at)},{now:at}).minutes,13*60+15);
+ // In the night: straight on. A request one place behind waits 50 minutes for the one ahead.
+ const night=ist('02:30');
+ assert.equal(fixEstimate({status:'waiting',requestedAt:iso(night)},{now:night,ahead:1}).minutes,50+50+45);
+ assert.equal(fixEstimate({status:'ready',stageAt:iso(night)},{now:night}).minutes,45);
+ assert.equal(fixEstimate({status:'pr',stageAt:iso(night-30*60000)},{now:night}).minutes,2+45);
  assert.equal(fixEstimate({status:'live'},{now:at}),null);
+});
+
+test('automatic Fix it: a red block starts a fix by itself; orange does not; each block is judged once',async t=>{
+ const s=await setup({recipients:async()=>['amitrao']});t.after(s.close);
+ // 12:30 IST: the block 10:00–12:00 has ended. Auto-save red, scan list orange.
+ const first=await s.fix.autoCheck();
+ assert.deepEqual(first,{block:'2026-12-12:10',started:['auto-save'],skipped:''});
+ assert.deepEqual((await s.fix.autoCheck()).skipped,'already judged');
+ const list=(await s.call('/api/speed-fix/requests',{login:'anoop',method:'GET'})).requests;
+ assert.equal(list.length,1);assert.equal(list[0].auto,true);assert.equal(list[0].requestedBy,'Autopilot');assert.equal(list[0].userId,'');
+ assert.match(list[0].updates[0].text,/Autopilot: Card auto-save was red in 10:00–12:00/);
+ const sent=await s.outbox();
+ assert.deepEqual(sent.map(m=>m.chat_id),['333']);assert.match(sent[0].message,/Fix started by: Autopilot \(the Speed report found it red; nobody pressed Fix it\)/);
+ // A press for the same action is told the fix is already in hand; the button cap does not count automatic fixes.
+ assert.equal((await s.call('/api/speed-fix/request',{login:'anoop',body:{date:'2026-12-12',start:10,action:'auto-save'}})).already,true);
+ // The next block: the same action again within 24 hours is not started again, even after "no safe fix found".
+ await s.call('/api/speed-fix/finish',{token:'agent',body:{id:list[0].id,status:'no-fix'}});
+ s.hours[12]={'auto-save':s.calls(3000,[...Array(8).fill(1000),9000,9000])};
+ s.clock.at+=2*3600000;
+ assert.deepEqual(await s.fix.autoCheck(),{block:'2026-12-12:12',started:[],skipped:'auto-save: asked in the last 24 hours'});
+ // 24 hours later it may start again.
+ s.hours[10]=s.hours[12];s.clock.at+=22*3600000;
+ assert.deepEqual((await s.fix.autoCheck()).started,['auto-save']);
+});
+
+test('automatic Fix it: not after a release, not when A35 is OFF, at most 3 a day',async t=>{
+ const red=calls=>calls(3000,[...Array(8).fill(1000),9000,9000]);
+ // The server started at 11:00 IST, inside the block: the release itself made it slow.
+ const a=await setup({startedAt:Date.parse('2026-12-12T11:00:00+05:30')});t.after(a.close);
+ assert.deepEqual(await a.fix.autoCheck(),{block:'2026-12-12:10',started:[],skipped:'a release in the block'});
+ // Started 09:50 IST: the first 20 minutes after it fall in the block too.
+ const b=await setup({startedAt:Date.parse('2026-12-12T09:50:00+05:30')});t.after(b.close);
+ assert.equal((await b.fix.autoCheck()).skipped,'a release in the block');
+ const c=await setup({autoOn:async()=>false});t.after(c.close);
+ assert.deepEqual(await c.fix.autoCheck(),{block:'2026-12-12:10',started:[],skipped:'A35 is OFF'});
+ const d=await setup();t.after(d.close);
+ d.hours[10]={'auto-save':red(d.calls),'vlb-open':d.calls(3000,[...Array(8).fill(1000),9000,9000]),'scan-open':d.calls(3000,[...Array(8).fill(1000),9000,9000]),'scan-list':d.calls(2000,[...Array(8).fill(500),9000,9000])};
+ const r=await d.fix.autoCheck();
+ assert.equal(r.started.length,SPEED_FIX_AUTO_DAILY);assert.match(r.skipped,/3 automatic fixes today/);
+});
+
+test('the night window: a fix that passed waits as ready, new fixes are still taken, and it goes live from 2 AM one at a time',async t=>{
+ const s=await setup();t.after(s.close);
+ const one=(await s.call('/api/speed-fix/request',{login:'anoop',body:{date:'2026-12-12',start:10,action:'auto-save'}})).request;
+ await s.call('/api/speed-fix/claim',{token:'agent'});
+ await s.call('/api/speed-fix/progress',{token:'agent',body:{id:one.id,status:'ready',prNumber:830,text:'Every test passed.'}});
+ // In the day: nothing to release; a second fix may start meanwhile.
+ assert.equal((await s.call('/api/speed-fix/claim-release',{token:'agent'})).request,null);
+ const two=(await s.call('/api/speed-fix/request',{login:'anoop',body:{date:'2026-12-12',start:10,action:'scan-list'}})).request;
+ assert.equal((await s.call('/api/speed-fix/claim',{token:'agent'})).request.id,two.id);
+ await s.call('/api/speed-fix/progress',{token:'agent',body:{id:two.id,status:'ready',prNumber:831,text:'Every test passed.'}});
+ // A ready fix is not marked failed for waiting all day.
+ s.clock.at=Date.parse('2026-12-13T02:05:00+05:30');
+ const night=await s.call('/api/speed-fix/claim-release',{token:'agent'});
+ assert.equal(night.request.id,one.id);assert.equal(night.request.status,'releasing');assert.equal(night.request.prNumber,830);
+ assert.equal((await s.call('/api/speed-fix/claim-release',{token:'agent'})).request,null);
+ await s.call('/api/speed-fix/finish',{token:'agent',body:{id:one.id,status:'live'}});
+ assert.equal((await s.call('/api/speed-fix/claim-release',{token:'agent'})).request.id,two.id);
+ assert.equal((await s.call('/api/speed-fix/claim-release',{token:'nope'})).code,401);
 });
 
 test('autopilot: an AI speed fix is kept as approved with no Telegram tap; only the speed fix agent may do so',async t=>{
@@ -173,12 +242,13 @@ test('the agent workflow runs from main with the Claude secret, and Fix it is wi
  const wf=readFileSync(new URL('../.github/workflows/speed-fix-agent.yml',import.meta.url),'utf8');
  assert.match(wf,/cron: '\*\/10 \* \* \* \*'/);assert.match(wf,/if: github\.ref == 'refs\/heads\/main'/);assert.match(wf,/id-token: write/);
  assert.match(wf,/uses: anthropics\/claude-code-action@v1/);assert.match(wf,/secrets\.CLAUDE_CODE_OAUTH_TOKEN/);assert.match(wf,/secrets\.ANTHROPIC_API_KEY/);
- for(const step of ['claim','relay','publish','finish'])assert.match(wf,new RegExp(`node scripts/speed-fix-agent\\.mjs ${step}`));
+ for(const step of ['claim','relay','publish','finish','release'])assert.match(wf,new RegExp(`node scripts/speed-fix-agent\\.mjs ${step}`));
  assert.match(wf,/cancel-in-progress: false/);assert.match(wf,/timeout-minutes: 300/);
  const script=readFileSync(new URL('../scripts/speed-fix-agent.mjs',import.meta.url),'utf8');
- assert.match(script,/autopilot:true/);assert.doesNotMatch(script,/WAIT_TAP/);assert.match(script,/merge-base','--is-ancestor',commit,live/);
+ assert.match(script,/autopilot:true/);assert.match(script,/if\(!inReleaseWindow\(Date\.now\(\)\)\)\{/);assert.match(wf,/steps\.claim\.outputs\.mode == 'release'/);assert.doesNotMatch(script,/WAIT_TAP/);assert.match(script,/merge-base','--is-ancestor',commit,live/);
  const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
  assert.match(server,/workflowFile:'speed-fix-agent\.yml'\}\);/);
+ assert.match(server,/if\(isLiveSlot\(\)\)speedFix\.start\(\);/);assert.match(server,/autoOn:\(\)=>automationOn\('speed-fix'\)/);
  assert.match(server,/recipients:\(\)=>speedFixPeopleLogins\(pool\),drain:\(\)=>misTelegram\.drain\(\)/);
  assert.match(server,/registerBatchChangeApproval\(app,\{pool,verifyAgentIdentity:speedFixAgentIdentity,/);
  assert.match(server,/registerSpeedFix\(app,\{pool,requireSession,verifyAgentIdentity:speedFixAgentIdentity,history:speedHistory,/);

@@ -7,6 +7,15 @@ Owner, 12 December 2026, with Trip card OT vs Final Roster OT of Majri OC (CMLL6
 - Not changed: a duty whose every card failed still shows no work (asked of the owner, not ruled). A roster already locked for salary keeps its snapshot until the month is run again.
 - Which check failed on those three dates was not confirmed from the live cards.
 - `test/multi-card-shift-ot.test.mjs` checks it.
+# Read lane: batch screens can never fill the database connections (12 December 2026)
+
+Owner, after the Speed report of 12 Dec 2026 (16:00 block: open VLB batch 33.4 s, card auto-save 31.0 s, worst cut off by the browser at 60 s): "How to make 4000 calls capacity for every 2 hrs", then "Make sure existing work is not hurt". Cause: the batch screens ask for their page again every 10 to 15 s, each VLB page read took up to 3 of the 10 connections (PR #803, side reads), and the saves waited behind them. The earlier speed fixes each made one action lighter when run alone, which the speed gate measures; none limited how many connections busy screens take together.
+
+- **Read lane** (`server/services/read-lane.mjs`, registered in `server.mjs` right after the request timer): at most `MIS_READ_LANE_MAX` of the four repeated page reads (GET `/api/scan-batches`, `/api/scan-batches/:id`, `/api/vlb-batches`, `/api/vlb-batches/:id`) run at once; the rest wait before taking any connection and run in arrival order. Default: the pool less 4, at least 2 (6 with 10 connections). Saves, closes, sub-pages and every other route never enter it. A read whose browser left while it waited is never run. A waiting read resumes in its own request context (login, site scope). Off: `MIS_READ_LANE_MAX=off`.
+- **VLB side reads, server-wide** (`pageFork` in `server/services/vlb-page-steps.mjs`): at most `MIS_VLB_SIDE_READ_PAGES` page reads (default 1) use side connections at the same moment; another page read keeps its reads on its own connection, without waiting. One page still takes at most 2. `MIS_VLB_PAGE_SIDE_READS=false` still turns side reads off.
+- Nothing a page answers, checks or saves changed. Admin › Diagnostics › Speed test shows `readLane` (running, waiting, the longest wait) and `vlbSideReads`.
+- **Busy-hour load test** (`test/busy-hour-load.test.mjs`): a real Postgres with a pool of 10 and 20 ms a statement, 10 VLB and 6 scan screens refreshing non-stop and an auto-save every 250 ms, the 12 Dec way and with the lane. Pass: 95 of 100 saves inside 3 s and faster than the 12 Dec way. It uses `DELETION_TEST_DATABASE_URL` (CI and release) and fails on CI without one. Local run, 12 Dec 2026: saves 1.0 s to 0.2 s (95 of 100), scan page 0.9 s to 0.6 s average, VLB page 0.49 s to 0.75 s average (it now waits its turn; inside its 3 s limit). Never loosen its limits to make a change pass.
+- `test/read-lane.test.mjs` and `test/vlb-side-read-pages.test.mjs` check the rules; `test/vlb-batch-page-side-reads.test.mjs` still checks the page answer is the same.
 
 # HR Pulse reads each card's batch (12 December 2026)
 
@@ -49,9 +58,11 @@ Source entries remain allowed from the start of the transfer month through the t
 
 A machine the Equipment master holds at a site its latest completed transfer left (VPC82, TPC80 and V642-V644 at Jayant OC; the owner confirmed on 11 Dec 2026 they work there) takes cards at both sites from that transfer's date (`unrecordedReturn`), so it is never hidden everywhere. Fleet reconciliation is not changed by this.
 
+Two completed transfers of one date are read as a chain, each starting where the one before it ended (`transfersInOrder` in `shared/equipment-transfer-history.mjs`), never in the order they are listed. 12 Dec 2026: E57 and E58 (Lalpeth to Majri and Majri to Gauri Pauni, both dated 12 Nov) were refused at Gauri Pauni for every date because the two were read the wrong way round.
+
 The manual vehicle selector also follows these dates. Options read Pulse transfer history through the existing transfer workflow visibility checks, translate Pulse equipment IDs with pulse_master_links, and combine it with local history without importing or updating production records. Ineligible dated assets must be marked Unassigned rather than falling back to their current site. Manual save validation reads the same history before opening its transaction. E51 regression: test/door-combobox.test.mjs and test/log-book-transfer-history-read.test.mjs.
 
-Scan fleet review uses the same readEntryTransfers history as manual entry, projected against the book date for both source and destination. Fleet signature version 5 invalidates previous current-site holds. Diagnostics > Check scanned equipment by entry date runs the identical scan gate read-only: no card/draft/review update and no automatic save. Regression: test/scan-fleet-transfer-dates.test.mjs.
+Scan fleet review uses the same readEntryTransfers history as manual entry, projected against the book date for both source and destination. Fleet signature version 5 invalidates previous current-site holds. Version 6 (12 Dec 2026) invalidates the holds stored while two transfers of one date were read the wrong way round (E57, E58 at Gauri Pauni). Diagnostics > Check scanned equipment by entry date runs the identical scan gate read-only: no card/draft/review update and no automatic save. Regression: test/scan-fleet-transfer-dates.test.mjs.
 
 # Trip Card OT vs Final Roster (9 December 2026)
 

@@ -156,7 +156,7 @@ export default function AutomationCentre({session,onOpenPage}){
    </form>}
    {tab==='Fix it people'&&<form className="automation-form" onSubmit={saveFixPeople}>
     <h2>Fix it on the Speed report</h2>
-    <p>When someone presses Fix it, everyone below (and the owner, and the person who pressed it) gets a Telegram message that the speed issue is opened, and another when it is resolved or could not be fixed.</p>
+    <p>When a fix starts (someone presses Fix it, or A35 starts one by itself for a red block), everyone below, the owner and the person who pressed it get a Telegram message that the speed issue is opened, and another when it is resolved or could not be fixed.</p>
     {!fixPeople&&<p role="status">Loading people…</p>}
     {fixPeople&&<>
      <label>People (Pulse-II login or mobile number, one per line)<textarea rows={12} value={fixPeopleText} onChange={event=>setFixPeopleText(event.target.value)} placeholder="One login or mobile number per line"/></label>
