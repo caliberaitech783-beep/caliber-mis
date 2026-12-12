@@ -87,6 +87,7 @@ import {createSalaryApproval,registerSalaryApproval} from './server/routes/salar
 import {createSalaryRerun,registerSalaryRerun} from './server/routes/salary-rerun.mjs';
 import {registerSalaryHoldHr} from './server/routes/salary-hold-hr.mjs';
 import {registerFinalRosterHr,misSessionOfLogin} from './server/routes/final-roster-hr.mjs';
+import {registerSalaryProcessingHr} from './server/routes/salary-processing-hr.mjs';
 import {createWorkingNowHr,registerWorkingNowHr} from './server/routes/working-now-hr.mjs';
 import {createSalaryTracker,registerSalaryTracker} from './server/routes/salary-tracker.mjs';
 import {createSalaryBank,registerSalaryBank} from './server/routes/salary-bank.mjs';
@@ -8335,7 +8336,16 @@ registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:at
 // HR Pulse › Payroll Management › Salary Hold (owner, 1 Dec 2026): the same holds, from HR Pulse, with the shared key.
 registerSalaryHoldHr(app,{approval:salaryApproval});
 // HR Pulse › Payroll Management › Final Attendance Roster, view only: the rights and sites of the person's own Pulse-II sign-in.
-registerFinalRosterHr(app,{roster:finalRoster,sessionOf:misSessionOfLogin({pool,sessionStore,validateSession:(token,session)=>misCredentialClient.validateSession(token,session)}),getSiteScope:logBookScope});
+const misSessionOfHrLogin=misSessionOfLogin({pool,sessionStore,validateSession:(token,session)=>misCredentialClient.validateSession(token,session)});
+registerFinalRosterHr(app,{roster:finalRoster,sessionOf:misSessionOfHrLogin,getSiteScope:logBookScope});
+// HR Pulse › Payroll Management › Salary Processing and Other Income & Deductions as HR Pulse's own pages (owner, 12 Dec 2026):
+// every salary route again under one address, for HR Pulse's server, run as the person's own live Pulse-II sign-in.
+registerSalaryProcessingHr(app,{router:express.Router(),sessionOf:misSessionOfHrLogin,register:(router,requireSession)=>{
+ registerSalary(router,{salary,requireSession});
+ registerSalaryBank(router,{bank:salaryBank,requireSession});
+ registerSalaryApproval(router,{approval:salaryApproval,requireSession});
+ registerSalaryRerun(router,{rerun:salaryRerun,requireSession});
+}});
 // HR Pulse › Dashboard › Working now (owner, 3 Dec 2026): the logins seen in the last 3 minutes, for HR Pulse's server, with the shared key.
 registerWorkingNowHr(app,{working:createWorkingNowHr({pool})});
 // Salary Tracker (owner, 2 Dec 2026): one read-only line per site across payroll Sr 1 to 13, its people and their problems.
