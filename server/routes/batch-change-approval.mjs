@@ -27,29 +27,34 @@ export function batchApprovalMessage({kind,pr,title,head,askedBy,files=[],fileCo
   '',
   kind==='release'
    ?'⚠️ <b>Main holds a batch change that nobody approved</b> (pushed straight to main, or merged before its approval).'
-   :`📋 <b>PR #${pr}</b>${title?' — '+html(title):''}`,
+   :`${kind==='fix'?'🤖 <b>AI speed fix</b> · ':''}📋 <b>PR #${pr}</b>${title?' — '+html(title):''}`,
   `Version <code>${html(head.slice(0,7))}</code>`,
   '',
   '👤 <b>Asked by</b>',
   html(askedBy||'(not written in the pull request)'),
   `<b>GitHub:</b> ${html(actor||'unknown')} ✓${/^https:\/\/github\.com\//.test(runUrl||'')?` · <a href="${html(runUrl)}">run</a>`:''}`,
   '',
-  `📂 <b>Batch files changed (${fileCount})</b>`,
+  `📂 <b>${kind==='fix'?'Files changed':'Batch files changed'} (${fileCount})</b>`,
   ...shown.map(f=>`• <code>${html(f)}</code>`),
   ...(fileCount>shown.length?[`… and ${fileCount-shown.length} more`]:[]),
   ...(commits.length?['','🔖 <b>Commits not approved</b>',...commits.slice(0,6).map(c=>`• <code>${html(String(c.sha||'').slice(0,7))}</code> ${html(clean(c.subject,90))}`),...(commits.length>6?[`… and ${commits.length-6} more`]:[])]:[]),
   '━━━━━━━━━━━━━━━━',
-  kind==='release'?'Approve = release main with these changes now.':`Approve = PR #${pr} may be merged and go live.`,
+  kind==='release'?'Approve = release main with these changes now.':kind==='fix'?`Approve = PR #${pr} is merged and goes live at once.`:`Approve = PR #${pr} may be merged and go live.`,
   '<b>Mr Mohit Chadda</b> or <b>Mr Dhruv</b> — the first tap decides.',
  ].join('\n').replace(/\n{3,}/g,'\n\n');
 }
 
-export function registerBatchChangeApproval(app,{pool,verifyPrIdentity,verifyReleaseIdentity,sendButtons,approverLogins=BATCH_APPROVER_LOGINS,now=()=>Date.now(),audit=()=>{}}){
+export function registerBatchChangeApproval(app,{pool,verifyPrIdentity,verifyReleaseIdentity,verifyAgentIdentity=null,sendButtons,approverLogins=BATCH_APPROVER_LOGINS,now=()=>Date.now(),audit=()=>{}}){
  const approvers=approverLogins.map(l=>String(l).trim().toLowerCase()).filter(Boolean);
  const token=req=>String(req.headers.authorization||'').replace(/^Bearer\s+/i,'').trim();
  // Which workflow is asking: a pull request run (its number from GitHub's own claim) or the production release.
  const caller=async req=>{
   try{const claims=await verifyReleaseIdentity(token(req));return {kind:'release',claims,pr:null};}catch{}
+  // The speed fix agent (speed-fix-agent.yml on main) asks for the pull request it opened: every AI fix needs the tap.
+  if(verifyAgentIdentity){
+   let claims=null;try{claims=await verifyAgentIdentity(token(req));}catch{}
+   if(claims){const pr=Number(req.body?.prNumber);if(!Number.isSafeInteger(pr)||pr<1)fail('The pull request number is required.',400);return {kind:'fix',claims,pr};}
+  }
   const claims=await verifyPrIdentity(token(req));
   const pr=Number(/^refs\/pull\/(\d+)\/merge$/.exec(String(claims.ref||''))?.[1]);
   if(!Number.isSafeInteger(pr)||pr<1)fail('A pull request run is required.',401);

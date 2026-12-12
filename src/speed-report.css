@@ -35,3 +35,13 @@
 .speed-report-hours tbody th{text-align:left;white-space:nowrap}
 .speed-report-hours thead th.chosen{background:#1d3f73;color:#fff}
 @media print{.speed-report-tools{display:none}}
+.sr-fix{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:6px;border:1px solid #1d3f73;background:#1d3f73;color:#fff;font-weight:600;cursor:pointer}
+.sr-fix:disabled{opacity:.6;cursor:wait}
+.sr-fix svg{width:14px;height:14px}
+.sr-fix-state{font-size:.82rem;color:#1d3f73;font-weight:600}
+.sr-fix-note{background:#eef4ff;border:1px solid #c9d8f2;border-radius:6px;padding:8px 10px}
+.sr-fixes{margin:0 0 14px}
+.sr-fixes summary{cursor:pointer;font-weight:700}
+.sr-fixes li{margin:6px 0}
+.sr-fix-status.failed,.sr-fix-status.rejected{color:#a40000;font-weight:600}
+.sr-fix-status.live{color:#1f7a32;font-weight:600}

@@ -28,6 +28,7 @@ import {registerPulsePending,remindPendingPulse} from './server/routes/pulse-pen
 import {sendDeletionOtp as sendScopedDeletionOtp,sendReleaseOtp} from './server/services/deletion-whatsapp.mjs';
 import {registerReleaseOtp} from './server/routes/release-otp.mjs';
 import {registerBatchChangeApproval} from './server/routes/batch-change-approval.mjs';
+import {registerSpeedFix} from './server/routes/speed-fix.mjs';
 import {createReleaseOtpDelivery,createReleaseApprovalDelivery,createReleaseApprovalSample,releaseApproverLogins,ownerTelegramLogins} from './server/services/release-otp-delivery.mjs';
 import {registerReleaseReport} from './server/routes/release-report.mjs';
 import {createScanBatchReporter,scanBatchReportEnabled} from './server/services/scan-batch-report.mjs';
@@ -8188,7 +8189,9 @@ const attendanceApproval=createAttendanceApproval({pool,sendButtons:(chatId,text
  salaryLocked:day=>finalRoster.salaryLocked(day)});
 // Owner, 12 Dec 2026: a change to MIS batch work goes live only after Mohit Chadda or Dhruv taps Approve.
 // Asked by the pull request check (batch-change-approval.yml, on the pull request's own ref) and by the release.
-const batchChangeApproval=registerBatchChangeApproval(app,{pool,
+// The Fix it agent (owner, 12 Dec 2026): speed-fix-agent.yml on main, known by its GitHub identity.
+const speedFixAgentIdentity=createGithubOidcVerifier({audience:'pulse-ii-release',repository:'caliberaitech783-beep/caliber-mis',workflowFile:'speed-fix-agent.yml'});
+const batchChangeApproval=registerBatchChangeApproval(app,{pool,verifyAgentIdentity:speedFixAgentIdentity,
  verifyPrIdentity:createGithubOidcVerifier({audience:'pulse-ii-release',repository:'caliberaitech783-beep/caliber-mis',workflowFile:'batch-change-approval.yml',refPattern:/^refs\/pull\/\d+\/merge$/}),
  verifyReleaseIdentity:releaseIdentity,
  sendButtons:(chatId,text,buttons,options)=>misTelegram.sendButtons(chatId,text,buttons,options),
@@ -8425,6 +8428,10 @@ if(scanBatchReportEnabled())scheduleBackgroundStart(()=>scanBatchReporter.start(
 if(healthReportEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>healthReporter.start(),100000);
 if(speedAlarmEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>speedAlarm.start(),110000);
 if(isLiveSlot())speedHistory.start();
+// Fix it on the Speed report: requests kept here, the AI agent runs on GitHub (server/routes/speed-fix.mjs).
+registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity:speedFixAgentIdentity,history:speedHistory,
+ context:async()=>({speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats(),slowestRoutes:performanceMonitor.snapshot().slowestRoutes}),
+ audit:(req,{action,reference,details})=>{req.audit={eventType:'Release',module:'Speed fix',action,targetType:'Speed fix request',targetReference:reference,details};}});
 // The Speed report: one India day's hourly figures of the five site actions (shared/speed-report.mjs colours them).
 app.get('/api/speed-report',requireSession,requireMisAdministrator,async(req,res)=>{
   try{res.set('Cache-Control','no-store').json({date:String(req.query.date),hours:await speedHistory.day(String(req.query.date||''))});}
