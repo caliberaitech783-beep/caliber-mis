@@ -50,6 +50,27 @@ test('earlier meter readings for many vehicles in one query equal the per-vehicl
  assert.equal((await preloadVlbOpeningMeterRows(db,['1'],'',null)).size,0);
 });
 
+test('bounded opening history skips deleted ownership before choosing the previous date',async t=>{
+ const db=new PGlite();t.after(()=>db.close());
+ await db.exec(`CREATE TABLE mis_log_books(id serial PRIMARY KEY,book_type text,book_date date,asset_id bigint,site text,data jsonb,deleted_at timestamptz,created_at timestamptz DEFAULT now());
+  CREATE TABLE mis_vlb_batches(id text PRIMARY KEY,site text,book_date date,shift text,created_at timestamptz,deleted_at timestamptz);
+  INSERT INTO mis_vlb_batches VALUES('retained','Sasti OC','2026-12-08','S1','2026-12-08',now());
+  INSERT INTO mis_log_books(book_type,book_date,asset_id,site,data) VALUES
+   ('vehicle','2026-12-07',1,'Sasti OC','{"bookShiftCode":"S1","closingKmr":100}'),
+   ('vehicle','2026-12-08',1,'Sasti OC','{"batchId":"retained","bookShiftCode":"S1","closingKmr":200}'),
+   ('vehicle','2026-12-09',1,'Other','{"bookShiftCode":"S1","closingKmr":300}'),
+   ('vehicle','2026-12-10',1,'Sasti OC','{"bookShiftCode":"S1","closingKmr":400}');`);
+ const read=async sites=>{
+  const many=await preloadVlbOpeningMeterRows(db,['1','2'],'2026-12-10',sites);
+  for(const id of ['1','2'])assert.deepEqual(many.get(id),await readVlbOpeningMeterRows(db,id,'2026-12-10',sites));
+  return many.get('1');
+ };
+ assert.deepEqual((await read(['Sasti OC'])).map(r=>r.openingKmr),[400,100]);
+ assert.deepEqual((await read(null)).map(r=>r.openingKmr),[400,300]);
+ await db.query("UPDATE mis_vlb_batches SET deleted_at=NULL WHERE id='retained'");
+ assert.deepEqual((await read(['Sasti OC'])).map(r=>r.openingKmr),[400,200],'restoring a batch is visible on the next read');
+});
+
 const masters=[{id:3,master_name:'Shift Master',record_data:{site:'Sasti OC',shiftName:'Shift A'}},{id:5,master_name:'Equipment master',record_data:{category:'Equipment',door:'LPC01',currentLocation:'Sasti OC'}}];
 for(let i=0;i<8;i++){masters.push({id:100+i,master_name:'Equipment master',record_data:{category:'Vehicle',door:'V'+(400+i),currentLocation:'Sasti OC'}});masters.push({id:200+i,master_name:'C-Dir Employee master',record_data:{name:'Driver '+i,empId:'EMP'+(500+i),site:'Sasti OC'}});}
 const cardText=i=>`Book date: 19-12-2026\nLocation: Sasti OC\nDoor No: V${400+i}\nEmployee ID: EMP${500+i}\nShift: Shift A\nSHIFT [x] I\nShift hours: 8\nOpening KMR: 1000\nClosing KMR: 1040\nOpening HMR: 200\nClosing HMR: 206\nTrip Card No: CARD-${i}\nL01 08:20 08:40 2\nMACHINE-WISE SUMMARY\n1 LPC01 2`;

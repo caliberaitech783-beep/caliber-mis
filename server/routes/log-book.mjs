@@ -217,7 +217,7 @@ const woNumber=r=>text(r.workOrderNo||r.workOrderNumber||r.woNo||r.contractNo||r
 // savedManualShift: the Day / Night choice of the saved card this save belongs to, when the caller has read it (the ELB
 // Manual machine entry: the machine's saved card, also for its relief card). Otherwise it is read from the edited card.
 // savedShift: the shift labels and Shift Hrs of that saved card, for the strict shift rule (shared/duty-shift.mjs).
-export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null,transfers:knownTransfers=null,recordId:editedId=null,requestKey=null,savedManualShift,savedShift=null,gapRecordId=null}={}){
+export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null,datedAssets=null,transfers:knownTransfers=null,recordId:editedId=null,requestKey=null,savedManualShift,savedShift=null,gapRecordId=null}={}){
  requireOperationalDate(input.bookDate||systemBookDate());
  // A retried save (the same save reference) is judged as the card it already saved, never against itself (owner, 1 Dec
  // 2026: the cross-card checks below read the vehicle's and the driver's other cards).
@@ -229,7 +229,7 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  const historicalAssets=knownAssets||attachTransferHistory((await client.query("SELECT id,record_data FROM master_records WHERE master_name='Equipment master'")).rows.map(r=>({...r.record_data,id:String(r.id)})),knownTransfers||(await client.query("SELECT record_data FROM master_records WHERE master_name='Vehicle transfers'")).rows.map(row=>row.record_data));
  let resolved={...input};if(!resolved.workOrderId){const rows=(await client.query('SELECT id,record_data FROM master_records WHERE master_name=ANY($1::text[])',[woNames])).rows.map(r=>({...r.record_data,id:String(r.id)}));const latest=latestWorkOrder(rows,resolved.location,resolved.bookDate||systemBookDate());if(latest)resolved.workOrderId=latest.id;}input=resolved;
  if(kind==='vehicle'||kind==='lmv'){
- const assets=(knownAssets||await withEquipmentAliases(client,historicalAssets)).map(asset=>assetForSiteOnDate(asset,input.location,input.bookDate));
+ const assets=datedAssets||(knownAssets||await withEquipmentAliases(client,historicalAssets)).map(asset=>assetForSiteOnDate(asset,input.location,input.bookDate));
  const validation=validateTripEquipment(input,assets,{anySite:kind==='vehicle'&&twoStageEnabled()});
  const equipmentErrors=[...new Set(Object.values(validation.issues))];
  if(equipmentErrors.length)fail(equipmentErrors.join(' '));

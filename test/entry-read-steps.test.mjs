@@ -24,7 +24,7 @@ test('saves in the first 10 minutes after start are left out of afterWarmup only
  save(60000,13000);save(120000,6000);
  let stats=steps.stats();
  assert.equal(stats.reads,2,'/api/health still shows every save');
- assert.deepEqual(stats.afterWarmup,{reads:0,total:null,steps:{},slowest:[],warmupMinutes:10,warmupSkipped:2});
+ assert.equal(stats.afterWarmup.reads,0);assert.equal(stats.afterWarmup.total,null);assert.equal(stats.afterWarmup.warmupSkipped,2);assert.equal(stats.afterWarmup.slo.met,null);
  save(11*60000,200);save(12*60000,400);
  stats=steps.stats();
  assert.deepEqual(stats.afterWarmup.total,{avgMs:300,maxMs:400});
@@ -48,4 +48,20 @@ test('nested card fill measurements accumulate without changing main lap totals'
  assert.equal(read.totalMs,30);
  assert.equal(read.steps['card-fill'],28);
  assert.deepEqual(read.fillSteps,{'master-matching':3,'previous-shift-lookup':12,'opening-meter-lookup':11});
+});
+
+
+test('the 95 percent limit counts full openings separately from partial refreshes',()=>{
+ let now=0;const timing=createEntryReadSteps({keep:100,clock:()=>now,warmupMs:0});
+ const read=(ms,partial=false)=>{const lap=timing.start();now+=ms;lap.done({cards:40,partial});};
+ for(let i=0;i<19;i++)read(3000);read(7000);
+ assert.deepEqual(timing.stats().fullReads.slo,{targetMs:3000,p95Ms:3000,withinTarget:19,overTarget:1,percentWithinTarget:95,met:true});
+ read(4000);
+ for(let i=0;i<60;i++)read(10,true);
+ const stats=timing.stats();
+ assert.equal(stats.fullReads.reads,21);
+ assert.equal(stats.fullReads.slo.met,false);
+ assert.equal(stats.fullReads.slo.p95Ms,4000);
+ assert.equal(stats.slo.met,true,'fast partial refreshes would mask the failing full-opening target');
+ assert.deepEqual(stats.afterWarmup.fullReads.slo,stats.fullReads.slo);
 });

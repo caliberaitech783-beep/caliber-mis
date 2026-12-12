@@ -126,9 +126,9 @@ test('an entry is re-checked in a fixed number of questions and every card keeps
  // Every card is worked out on each of these reads (the kept results of scan-check-memo.mjs are switched off), so
  // the two reads differ in one thing only: shared reads, or one set of questions per card.
  const read=async(id,{shared})=>{
-  process.env.MIS_SCAN_CHECK_MEMO='false';if(!shared)process.env.MIS_SCAN_GROUPED_READS='false';
+  process.env.MIS_SCAN_CHECK_MEMO='false';if(!shared){process.env.MIS_SCAN_GROUPED_READS='false';process.env.MIS_SCAN_EQUIPMENT_SNAPSHOT='false';}
   try{queries=0;const data=(await call('/api/scan-batches/'+id)).data;return {data,queries};}
-  finally{delete process.env.MIS_SCAN_CHECK_MEMO;delete process.env.MIS_SCAN_GROUPED_READS;}
+  finally{delete process.env.MIS_SCAN_CHECK_MEMO;delete process.env.MIS_SCAN_GROUPED_READS;delete process.env.MIS_SCAN_EQUIPMENT_SNAPSHOT;}
  };
  const errors=card=>card.checks.errors.join(' | ');
  const small=await entry(0,6),large=await entry(6,30);
