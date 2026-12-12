@@ -8,6 +8,7 @@
 //   bio-punch   the punches Pulse-II holds (machine direct + imported)
 // Drivers and operators only, as in the rest of this report: helpers, mechanics and staff keep no trip card.
 // Nothing is saved. Screens: src/trip-card-biopunch.jsx; the run: src/trip-card-biopunch-run.mjs.
+import {idLabel} from './trial-id.mjs';
 import {AWAY_SOURCES,markKind,dmy} from './attendance-sheet-check.mjs';
 import {isDriverOrOperator} from './trip-biometric-check.mjs';
 
@@ -79,7 +80,7 @@ export function personDays({cards,sheet=null,punches,people=[],dates,locked,all=
    const info=master.get(number)||{},mine=sheet?.info.get(number)||{};
    diffs.splice(0,diffs.length,...new Set(diffs));
    const sources=uniq(own.map(c=>c.source));
-   lines.push({id:key,number,date,dateLabel:dmy(date),employeeId:mine.id||own[0]?.employeeId||'CMLL'+number,name:mine.name||info.name||own[0]?.name||'',
+   lines.push({id:key,number,date,dateLabel:dmy(date),employeeId:mine.id||own[0]?.employeeId||idLabel('CMLL',number),name:mine.name||info.name||own[0]?.name||'',
     designation:mine.designation||info.designation||'',locked:isLocked,
     sheetSays:!sheet?'':!inSheet?'Not in sheet':!sheetHasDate?'No column':m?.mark||'(blank)',sheetP,
     cardSays:!isLocked?'Date not locked':card?uniq(own.map(c=>c.shiftLabel)).join(' + ')+' · '+uniq(own.flatMap(c=>c.logBooks)).join(' + ')+' · '+sources.map(s=>SOURCE_SHORT[s]||s).join(' + '):'No trip card',
@@ -140,7 +141,7 @@ export function pulseSheet({lines,sheet=null,dates,locked,title}){
    if(!fills[4+i])delete fills[4+i];
    return value;
   });
-  rows.push([p.employeeId||'CMLL'+p.number,p.name||'',p.designation||'',sheet?.people.has(p.number)?'Yes':'No',...cells,
+  rows.push([p.employeeId||idLabel('CMLL',p.number),p.name||'',p.designation||'',sheet?.people.has(p.number)?'Yes':'No',...cells,
    String(dates.filter(d=>p.days.get(d)?.card).length),String(dates.filter(d=>p.days.get(d)?.bioAny).length)]);
   cellFills.push(fills);
  }

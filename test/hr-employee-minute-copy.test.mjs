@@ -298,7 +298,7 @@ test('Pulse-II asks HR Pulse for the changes after the number it holds, with its
  const sync=createHrEmployeeSync({pool:{query:async()=>({rows:[]})},key:'s'.repeat(40),base:'https://hr.test',request:async(url,options)=>{calls.push([String(url),options.headers['X-MIS-Sync-Key'].length]);return new Response(JSON.stringify({ready:true,latest:'12',numbers:[],employees:[]}),{status:200,headers:{'Content-Type':'application/json'}});}});
  assert.equal((await sync.changes('12')).latest,'12');
  await sync.changes('not a number');await sync.employees();
- assert.deepEqual(calls,[['https://hr.test/api/integrations/mis/employee-changes?after=12&trials=1',40],['https://hr.test/api/integrations/mis/employee-changes?after=0&trials=1',40],['https://hr.test/api/integrations/mis/employees?trials=1',40]]);
+ assert.deepEqual(calls,[['https://hr.test/api/integrations/mis/employee-changes?after=12&trials=tf',40],['https://hr.test/api/integrations/mis/employee-changes?after=0&trials=tf',40],['https://hr.test/api/integrations/mis/employees?trials=tf',40]]);
 });
 
 test('every minute: a newly approved HR transfer is copied at once, a waiting one is left to the hour, then Employee Master',async()=>{

@@ -4,6 +4,7 @@
 // "No EMP. ID · Give the ID": "give with mohit chadda otp"). Rules: shared/site-sheet-fix.mjs.
 // The lists are titled "Summary · Sr. N · …", not "Step N · …": the page already has its Step 1 to Step 4 below, and a
 // second Step 2 would send their Back buttons to the wrong heading.
+import {idLabel} from '../shared/trial-id.mjs';
 import React from 'react';
 import {dmy} from '../shared/attendance-sheet-check.mjs';
 import {personDays,shiftName} from '../shared/site-sheet-days.mjs';
@@ -118,7 +119,7 @@ export function GiveIdDialog({session,checkId,line,candidates=[],dutiesOf=null,o
    {!sent?<>
     {candidates.length>0&&<div className="ssc-id-people" role="radiogroup" aria-label="People of this site with a name like this, not in the sheet">
      <span className="ssc-ask-hint">People of this site with a name like this who are not in the sheet:</span>
-     {candidates.map(person=><label key={person.number}><input type="radio" name="ssc-give-id" checked={given==='CMLL'+person.number} disabled={busy} onChange={()=>{setId('CMLL'+person.number);fetchId('CMLL'+person.number);}}/> {person.name} · {person.number}{person.designation?' · '+person.designation:''}</label>)}
+     {candidates.map(person=><label key={person.number}><input type="radio" name="ssc-give-id" checked={given===idLabel('CMLL',person.number)} disabled={busy} onChange={()=>{setId(idLabel('CMLL',person.number));fetchId(idLabel('CMLL',person.number));}}/> {person.name} · {person.number}{person.designation?' · '+person.designation:''}</label>)}
     </div>}
     <div className="ssc-id-fetch">
      <label className="ssc-ask-field">EMP. ID<input className="ssc-id-input" autoFocus={!candidates.length} maxLength={40} value={id} disabled={busy} placeholder="CMPL12345" onChange={event=>setId(event.target.value.toUpperCase())} onKeyDown={event=>{if(event.key==='Enter'&&given&&!busy){event.preventDefault();fetchId();}}}/></label>

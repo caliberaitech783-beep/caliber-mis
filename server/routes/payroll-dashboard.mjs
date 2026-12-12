@@ -1,3 +1,4 @@
+import {idLabel} from '../../shared/trial-id.mjs';
 import {activeBookReader} from '../../shared/active-log-books.mjs';
 // Payroll Dashboard (owner, 2 Dec 2026): a page of its own, Sr No wise. Sr 1 · Salary status, site-wise is the table
 // of his photo read live: one line per site with the days locked and waiting, the roster, the salary sheets and the
@@ -141,7 +142,7 @@ export function createPayrollDashboard({pool,approval,roster,salary,tracker=null
   month_(month);
   const number=String(employee||'').trim();
   if(!/^[1-9]\d{0,8}$/.test(number))throw fail(400,'Choose a person.');
-  const name=await siteOf(asked,user),siteKey=canonicalSiteName(name),head={site:name,siteKey,month,monthLabel:monthLabel(month),number,employeeId:'CMPL'+number};
+  const name=await siteOf(asked,user),siteKey=canonicalSiteName(name),head={site:name,siteKey,month,monthLabel:monthLabel(month),number,employeeId:idLabel('CMPL',number)};
   const state=(await rowsOf('SELECT locked_at FROM mis_final_roster_months WHERE site_key=$1 AND month=$2',[siteKey,month])||[])[0];
   if(!state?.locked_at)return {...head,locked:false,found:false,days:[]};
   const row=(await rowsOf('SELECT p AS person FROM mis_final_roster_months m CROSS JOIN LATERAL jsonb_array_elements(m.snapshot->\'people\') AS p WHERE m.site_key=$1 AND m.month=$2 AND m.locked_at IS NOT NULL AND p->>\'number\'=$3 LIMIT 1',[siteKey,month,number])||[])[0];

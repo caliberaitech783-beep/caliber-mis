@@ -3,6 +3,7 @@
 // behind each, Step 4 the salary roster (what goes to payroll). On the same page: the Public Holiday calendar, the
 // user-wise report of single-punch decisions, "Final from HR" for Roster 1 and Roster 2, Lock for salary, and the
 // unlock with a Director's OTP. Rule: shared/final-roster.mjs; routes: server/routes/final-roster.mjs.
+import {idLabel} from '../shared/trial-id.mjs';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {MARKS,showMark,CATEGORY_LABEL,STAFF,REASON_MIN,STAFF_OT_MAX_DAYS,OT_PAID,STAFF_OT_PAID,STAFF_RULES,monthLabel,markInfo,openMissPunches} from '../shared/final-roster.mjs';
 import {OT_EDIT_REASON_MIN,cardOtOf} from '../shared/roster-ot-edit.mjs';
@@ -115,7 +116,7 @@ export default function FinalRoster({session,ReportSection}){
  const openColumns=[{key:'sr',label:'Sr. No.',value:r=>r.sr},{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Employee',value:r=>r.name},
   {key:'designation',label:'Designation',value:r=>r.designation},{key:'date',label:'Date',value:r=>shortDate(r.date)},{key:'weekday',label:'Day',value:r=>weekday(r.date)},
   {key:'punch',label:'Single punch',value:r=>r.inTime?'In '+r.inTime:r.outTime?'Out '+r.outTime:''},{key:'note',label:'Where it comes from',value:r=>r.note}];
- const waitingColumns=[{key:'kind',label:'Kind',value:r=>WAITING_KIND[r.kind]||r.kind},{key:'employeeId',label:'Emp. ID',value:r=>r.number?'CMPL'+r.number:''},{key:'name',label:'Employee / holiday',value:r=>r.name||''},
+ const waitingColumns=[{key:'kind',label:'Kind',value:r=>WAITING_KIND[r.kind]||r.kind},{key:'employeeId',label:'Emp. ID',value:r=>r.number?idLabel('CMPL',r.number):''},{key:'name',label:'Employee / holiday',value:r=>r.name||''},
   {key:'date',label:'Date',value:r=>shortDate(r.date)},{key:'what',label:'What',value:r=>r.what||''},{key:'by',label:'By',value:r=>r.by||''},{key:'at',label:'When',value:r=>stamp(r.at)},
   {key:'sanctionedBy',label:'Sanctioned by',value:r=>r.sanctionedBy||''},{key:'takenBack',label:'Taken back',value:r=>r.takenBack?'Taken back: drops out':''}];
 
@@ -339,7 +340,7 @@ function CorrectionOtpBox({ask,waiting,site,oneLine=false,onDone,onWaiting,onCan
  return <form className="am-form fr-otp-box" onSubmit={e=>{e.preventDefault();void verify();}}>
   <h2>Enter the OTP of {CORRECTION_OTP_NAME} · {n} day{n===1?'':'s'} Absent to Present</h2>
   <p className="am-note">One OTP was sent to {CORRECTION_OTP_NAME} only, either may give it ({(waiting.channels||[]).join(', ')||'Telegram'}){waiting.by?`, asked by ${waiting.by}`:''}. It is valid {CORRECTION_OTP_MINUTES} minutes{waiting.expiresAt?`, until ${otpTime(waiting.expiresAt)} IST`:''}. Nothing changes until it is entered.</p>
-  {oneLine?<p className="am-note">{items[0]?`CMPL${items[0].number} ${items[0].name}${schemeOf(items[0])}: `:''}{items.map(item=>shortDate(item.date)).join(', ')}</p>
+  {oneLine?<p className="am-note">{items[0]?`${idLabel('CMPL',items[0].number)} ${items[0].name}${schemeOf(items[0])}: `:''}{items.map(item=>shortDate(item.date)).join(', ')}</p>
    :<ul className="fr-many-list">{items.slice(0,40).map(item=><li key={item.id||item.number+item.date}>{shortDate(item.date)} · CMPL{item.number} {item.name}{schemeOf(item)}{pay?.allowed&&byNumber[String(item.number)]?.rate?` · ${correctionRupees(byNumber[String(item.number)].rate)}`:''}</li>)}{n>40&&<li>… and {n-40} more</li>}</ul>}
   {money&&(pay.allowed
    ?<p className="fr-otp-loss" role="status"><strong>{correctionLossWords(money)}.</strong> {CORRECTION_LOSS_NOTE}</p>
@@ -536,7 +537,7 @@ function CorrectionAudit({ask,month,site,ReportSection}){
  const state=r=>r.status==='sent'&&r.expiresAt&&new Date(r.expiresAt)<new Date()?'OTP not entered in time':CHANGE_STATE[r.status]||r.status;
  const rows=(data?.corrections||[]).map((r,i)=>({...r,sr:i+1}));
  const columns=[{key:'sr',label:'Sr',value:r=>r.sr},{key:'at',label:'Asked on',value:r=>stamp(r.at)},{key:'site',label:'Site',value:r=>r.site},{key:'date',label:'Attendance date',value:r=>shortDate(r.date)},
-  {key:'employeeId',label:'Emp. ID',value:r=>'CMPL'+r.number},{key:'name',label:'Employee',value:r=>r.name},
+  {key:'employeeId',label:'Emp. ID',value:r=>idLabel('CMPL',r.number)},{key:'name',label:'Employee',value:r=>r.name},
   {key:'change',label:'Change',value:r=>`${showMark(r.from)} to ${r.to}`,render:r=><span><Mark day={{mark:r.from}}/> → <Mark day={{mark:r.to}}/></span>},
   {key:'reason',label:'Reason',value:r=>r.reason},{key:'remark',label:'Remark',value:r=>r.remark},{key:'by',label:'Asked by',value:r=>r.by},
   {key:'otp',label:'OTP',value:r=>r.to==='P'?(r.approvedAt?`OTP entered by ${r.approvedBy||''} · ${stamp(r.approvedAt)}`:'Not entered'):'Not needed'},

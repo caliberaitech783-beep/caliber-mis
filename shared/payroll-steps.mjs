@@ -2,6 +2,7 @@
 // end and give me all the details step wise"): the roster, the salary sheets and the people of a site, each to its end.
 // Pure: the saved rows in, the lines out. Nothing is decided here and no amount is ever in a line: a sheet line is
 // built from named columns only (never the sheet's lines, totals or a trail entry's details).
+import {idLabel} from './trial-id.mjs';
 import {MARKS,markInfo,DRIVER,monthDays} from './final-roster.mjs';
 import {trailWords} from './salary-tracker.mjs';
 import {STAGE} from './salary-approval.mjs';
@@ -75,7 +76,7 @@ export function sheetLines({site,month,liveLock=null,runs=[],saved=[],trail=[],h
 // said first when the trail has no "saved" step of its own.
 export function sheetHistory({run=null,trail=[]}){
  const rows=[...trail].sort((a,b)=>String(a.at).localeCompare(String(b.at)));
- const lines=rows.map(row=>({what:trailWords(row.action),by:who(row),role:text(row.role),at:row.at||null,employee:[text(row.employeeNumber)&&'CMPL'+text(row.employeeNumber),text(row.employeeName)].filter(Boolean).join(' '),remark:text(row.remark)}));
+ const lines=rows.map(row=>({what:trailWords(row.action),by:who(row),role:text(row.role),at:row.at||null,employee:[text(row.employeeNumber)&&idLabel('CMPL',text(row.employeeNumber)),text(row.employeeName)].filter(Boolean).join(' '),remark:text(row.remark)}));
  if(run&&!rows.some(row=>row.action==='saved'))lines.unshift({what:trailWords('saved'),by:text(run.savedBy),role:'Office HR',at:run.savedAt||null,employee:'',remark:''});
  return lines.map((line,index)=>({n:index+1,...line}));
 }

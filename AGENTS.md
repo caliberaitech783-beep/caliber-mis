@@ -1,6 +1,15 @@
 # HR Pulse reads each card's batch (12 December 2026)
 
 Owner, on HR Pulse's Trip card and logbook page: "i want to dee batch name also in which batch his attendence is there". The HR attendance feed names one batch per site, date and shift only, and a shift can have several, so HR Pulse reads each person's batch from `GET /api/integrations/hr/attendance/batches?from=&to=` (`server/routes/hr-card-batches.mjs`): card number to batch name, at most 31 days, cut to the sites of the login. It only reads; the attendance feed, its day signatures and kept answers are untouched. `test/hr-card-batches.test.mjs` checks it.
+## Trial drivers are known by the TF form number until they join (12 December 2026)
+
+Owner, 12 December 2026: a candidate passed by the Driver Trainer is on cards under the trial form number (TF/2026-27/014). After the Directors approve and Site HR fills the joining form in HR Pulse, that record takes the new Employee ID and keeps its trips.
+
+- `shared/trial-id.mjs`: rows are counted as 926000014; wherever an ID is built from a number use `idLabel`, never `'CMPL'+number`.
+- The HR copy asks `trials=tf`. A joined line with `trialId` renames the same Employee Master record (never a second one), keeps `trialId` on it so old cards still match, and moves the rows kept by number (`RENAMED_TABLES`).
+- Locked roster months and approved salary sheets are not changed. Cards are not rewritten.
+- Test: `test/hr-trial-form-id.test.mjs`.
+
 # Batch change approval shows the question, the fix and who asked (12 December 2026)
 
 Owner, with Dhruv's Telegram message in hand: Dhruv could not tell what was asked, by whom, and what the fix was. The Telegram Approve / Reject (`server/routes/batch-change-approval.mjs`) now shows:

@@ -18,6 +18,7 @@
 //  - A mark the sheet does not know (X, ?) is not compared.
 //  - Trip cards are only shown beside a day (driver or operator), never counted.
 // Nothing is saved in Pulse-II: the sheet and the device file are read in the browser, only ID numbers are asked about.
+import {idLabel} from './trial-id.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {CORRECTION_KINDS,dmy,lineNumber,markKind,nameDifference} from './attendance-sheet-check.mjs';
 import {MAX_DAYS,correctionText,sourceLabelOf} from './trip-biometric-check.mjs';
@@ -125,7 +126,7 @@ export function hrSheetBiometricCheck({sheet,site,days=[],people=[],lines=[],fro
  const onSheet=new Set(sheet.people.map(p=>p.number).filter(Boolean)),dateSet=new Set(compared),notInSheet=new Map();
  for(const d of here.values()){
   if(onSheet.has(d.caliberCode)||!dateSet.has(d.date))continue;
-  const m=master.get(d.caliberCode),held=notInSheet.get(d.caliberCode)||notInSheet.set(d.caliberCode,{number:d.caliberCode,id:'CMLL'+d.caliberCode,name:m?.name||'',designation:m?.designation||'',dates:[]}).get(d.caliberCode);
+  const m=master.get(d.caliberCode),held=notInSheet.get(d.caliberCode)||notInSheet.set(d.caliberCode,{number:d.caliberCode,id:idLabel('CMLL',d.caliberCode),name:m?.name||'',designation:m?.designation||'',dates:[]}).get(d.caliberCode);
   held.dates.push(d.date);
  }
  const missing=[...notInSheet.values()].map(p=>({...p,dates:p.dates.sort(),days:p.dates.length,datesLabel:p.dates.sort().map(dmy).join(', ')}))

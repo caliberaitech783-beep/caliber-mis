@@ -12,6 +12,7 @@
 // release). A person has one live line per site and month, so a salary is in exactly one bank file. An export gives
 // the waiting lines of one kind a file number (BF-0001 …, RF-0001 …); "totals must match … or it is blocked".
 // Whole account numbers leave the server only in an export or a download, and only for a Finance login.
+import {idLabel} from '../../shared/trial-id.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {REGION_DATA} from '../../shared/region-scope.mjs';
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
@@ -43,7 +44,7 @@ const lower=value=>String(value||'').trim().toLowerCase();
 const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
 const knownSite=value=>SITES.find(name=>canonicalSiteName(name)===canonicalSiteName(value))||'';
 const RUN='id,calc_no,site_key,site,month,scheme,status,lines';
-const paymentOut=row=>({id:Number(row.id),number:row.employee_number,employeeId:'CMPL'+row.employee_number,name:row.employee_name,amount:Number(row.amount),accountNo:row.account_no,ifsc:row.ifsc,bankName:row.bank_name,holdId:row.hold_id?Number(row.hold_id):null});
+const paymentOut=row=>({id:Number(row.id),number:row.employee_number,employeeId:idLabel('CMPL',row.employee_number),name:row.employee_name,amount:Number(row.amount),accountNo:row.account_no,ifsc:row.ifsc,bankName:row.bank_name,holdId:row.hold_id?Number(row.hold_id):null});
 const fileOut=row=>row&&{fileNo:row.file_no,kind:row.kind,label:BANK_KINDS[row.kind].label,site:row.site,month:row.month,scheme:row.scheme||'ALL',schemeLabel:RUN_SCHEME_LABEL[row.scheme||'ALL'],monthLabel:monthLabel(row.month),calcNo:row.calc_no,employees:Number(row.employees),total:Number(row.total),
  expectedTotal:Number(row.expected_total),exportedBy:row.exported_name||row.exported_by,exportedAt:row.exported_at,downloads:Number(row.downloads)};
 
@@ -117,7 +118,7 @@ export function createSalaryBank({pool,salary,approvers=async()=>[],loginNames=a
  // The salaries released from the ledger since the approval, with the file each went into (for the ledger's own page).
  const releasedOf=async(db,at,calcNo)=>(await db.query(`SELECT p.employee_number,p.employee_name,p.amount,p.ready_at,f.file_no FROM mis_salary_payments p LEFT JOIN mis_salary_bank_files f ON f.id=p.file_id
   WHERE p.site_key=$1 AND p.month=$2 AND p.calc_no=$3 AND p.kind='release' AND p.cancelled_at IS NULL ORDER BY p.ready_at,p.id`,[at.siteKey,at.month,calcNo])).rows
-  .map(row=>({number:row.employee_number,employeeId:'CMPL'+row.employee_number,name:row.employee_name,amount:Number(row.amount),releasedAt:row.ready_at,fileNo:row.file_no||''}));
+  .map(row=>({number:row.employee_number,employeeId:idLabel('CMPL',row.employee_number),name:row.employee_name,amount:Number(row.amount),releasedAt:row.ready_at,fileNo:row.file_no||''}));
 
  // What the waiting lines must add up to, counted on its own: the approval's trail for the first file; the holds
  // released with an OTP, at the approved sheet's amounts, for the second.

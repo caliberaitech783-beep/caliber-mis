@@ -5,6 +5,7 @@
 //   byNumber  CMLL number -> the people with that number, in every employee list
 //   links     site + A Form no. -> CMLL numbers, and site + CMLL number -> A Form numbers (aFormLinks)
 // A line counts only at the site Employee Master holds for the person, and only for someone on HR's list.
+import {idLabel} from './trial-id.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {displaySiteSelection} from './region-scope.mjs';
 import {employeeOnHrList} from './log-book-access.mjs';
@@ -46,7 +47,7 @@ export function aFormPerson(people,number){
 export function aFormPersonFacts(people,number,siteKey=''){
  const {working,known}=aFormPerson(people,number);
  const status=!known?'Not in Employee Master':known.left?'HR marks LEFT':!working?"Not on HR's list":!siteKey?'Working':working.siteKeys.includes(siteKey)?'Working at this site':'Employee Master holds '+(working.siteLabel||'no site');
- return {number,employeeId:'CMLL'+number,found:Boolean(known),name:known?.name||'',designation:known?.designation||'',siteLabel:known?.siteLabel||'',working:Boolean(working),left:Boolean(known?.left),
+ return {number,employeeId:idLabel('CMLL',number),found:Boolean(known),name:known?.name||'',designation:known?.designation||'',siteLabel:known?.siteLabel||'',working:Boolean(working),left:Boolean(known?.left),
   atSite:Boolean(siteKey&&working?.siteKeys.includes(siteKey)),status};
 }
 // The state of one A Form Master line (siteKey of the line, keys of its A Form no.).

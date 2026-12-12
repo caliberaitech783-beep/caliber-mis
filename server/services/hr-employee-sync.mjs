@@ -153,9 +153,9 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
   if(!response.ok||!body)throw fail(502,`HR Pulse refused the batch (${response.status}${body?.error?': '+body.error:''}).`);
   return body;
  }
- // trials=1: also the candidates passed by a Driver Trainer and not yet approved (status TRIAL). An HR Pulse that
+ // trials=tf: also the candidates passed by a Driver Trainer and not yet approved (status TRIAL). An HR Pulse that
  // does not know it answers as before.
- const sheetOf=async()=>{const data=await read('employees?trials=1');return readHrMasterSheet(hrEmployeeSheet(data.employees),{leaveOut:true});};
+ const sheetOf=async()=>{const data=await read('employees?trials=tf');return readHrMasterSheet(hrEmployeeSheet(data.employees),{leaveOut:true});};
  const leftOut=sheet=>({lines:sheet.problems.length,problems:sheet.problems.slice(0,LIST_LIMIT)});
 
  async function previewEmployees(){
@@ -209,8 +209,8 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
  return {
   configured,
   // What changed in HR Pulse's Employee Master after change number `after`, and the whole list (read only).
-  changes:after=>read('employee-changes?after='+encodeURIComponent(/^\d{1,18}$/.test(String(after??''))?String(after):'0')+'&trials=1'),
-  employees:()=>read('employees?trials=1'),
+  changes:after=>read('employee-changes?after='+encodeURIComponent(/^\d{1,18}$/.test(String(after??''))?String(after):'0')+'&trials=tf'),
+  employees:()=>read('employees?trials=tf'),
   // The approved transfers HR holds, for a cheap look before the whole transfer copy.
   transfers:()=>read('transfers'),
   // The site machines' punches of up to 31 days (caliber-hr server/mis-biometric-punches.mjs), for Attendance Sheet Mismatch.

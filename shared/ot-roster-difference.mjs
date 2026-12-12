@@ -6,6 +6,7 @@
 // locked for salary, else the live roster). Only the dates where the two differ are lines of the report, each with the
 // reasons the roster gave less (or more), and the OT days of the difference shared out among them, so the reasons of a
 // date always add up to its difference. It only reads: nothing here changes a card, the roster or pay.
+import {idLabel} from './trial-id.mjs';
 import {dutyShowsWork,separateDuties,lineNumber,DRIVER,STAFF} from './final-roster.mjs';
 
 const text=value=>String(value??'').trim();
@@ -83,7 +84,7 @@ export function otRosterDifference({roster,duties=[],locked=false}){
   cardTotal+=judged.cardOt;givenTotal+=judged.given;
   if(!judged.difference)continue;
   const first=list[0]||{};
-  lines.push({id:key,number,employeeId:text(first.caliberCode)||text(first.employeeId)||text(person?.employeeId)||'CMPL'+number,name:text(person?.name)||text(first.employeeName),
+  lines.push({id:key,number,employeeId:text(first.caliberCode)||text(first.employeeId)||text(person?.employeeId)||idLabel('CMPL',number),name:text(person?.name)||text(first.employeeName),
    designation:text(person?.designation)||text(first.category),category:person?.category||DRIVER,date,code:dutyCode(list),mark:text(day?.mark),
    cardOt:judged.cardOt,givenOt:judged.given,difference:judged.difference,reasons:judged.reasons,
    reason:judged.reasons.map(r=>r.label+(judged.reasons.length>1?' ('+r.days+')':'')).join('; '),

@@ -15,6 +15,7 @@
 // the Final Attendance Roster from the attendance (shared/final-roster.mjs), so the balance, the pay and the roster always
 // agree. Nothing here writes attendance. A leave is entered or removed in a month whose roster is locked
 // for salary too (owner, 5 Dec 2026): it waits for the re-run of the month. A month whose bank file went to the bank is closed (monthPaid).
+import {idLabel} from '../../shared/trial-id.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {REGION_DATA} from '../../shared/region-scope.mjs';
 import {siteAllowed,requireLogBookSite,logBookSiteScope} from '../../shared/log-book-access.mjs';
@@ -52,7 +53,7 @@ const lower=value=>String(value||'').trim().toLowerCase();
 const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
 const knownSite=value=>SITES.find(name=>canonicalSiteName(name)===canonicalSiteName(value))||'';
 const RECORD_COLUMNS='id,site_key,site,employee_number,employee_name,designation,from_date::text AS "from",to_date::text AS "to",reason,created_by,created_name,created_at';
-const recordOut=row=>({id:String(row.id),site:row.site,siteKey:row.site_key,number:row.employee_number,employeeId:'CMPL'+row.employee_number,name:row.employee_name,designation:row.designation,
+const recordOut=row=>({id:String(row.id),site:row.site,siteKey:row.site_key,number:row.employee_number,employeeId:idLabel('CMPL',row.employee_number),name:row.employee_name,designation:row.designation,
  from:row.from,to:row.to,reason:row.reason,by:row.created_name||row.created_by,at:row.created_at});
 
 // monthPaid({site,month}) → why nothing of that site and month can change (a bank file of it went to the bank), or ''.
@@ -87,7 +88,7 @@ export function createLeaveMaster({pool,readIndex=readAFormPeople,monthPaid=asyn
   const at=place(site),index=await readIndex(pool),list=[];
   for(const [number,everyone] of index.byNumber){
    const one=preferredPeople(everyone.filter(p=>p.listed&&p.siteKeys.includes(at.siteKey)))[0];
-   if(one&&!isDriverOrOperator(one.designation))list.push({number:String(number),employeeId:'CMPL'+number,name:one.name,designation:one.designation});
+   if(one&&!isDriverOrOperator(one.designation))list.push({number:String(number),employeeId:idLabel('CMPL',number),name:one.name,designation:one.designation});
   }
   return {site:at.site,people:list.sort((a,b)=>a.name.localeCompare(b.name))};
  }

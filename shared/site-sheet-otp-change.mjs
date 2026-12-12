@@ -18,6 +18,7 @@
 // Every change is a line of mis_hr_attendance_changes (with batch_id), so the register, the Final Attendance Roster, the
 // HR feed and Payroll Dashboard › Sr 3 Exceptions read it with no rule of their own.
 // Server: createHrAttendanceChange().sheet* in server/routes/hr-attendance-change.mjs. Screen: src/site-sheet-otp-change.jsx.
+import {idLabel} from './trial-id.mjs';
 import {UNKNOWN_SHIFT,kindLabel} from './site-sheet-days.mjs';
 import {TRAINING_SHIFT} from './vtc-training.mjs';
 import {CORRECTION_OTP_MINUTES} from './roster-correction.mjs';
@@ -79,7 +80,7 @@ export function sheetAnswerAfterChange(attendance,{site,lines=[],to}){
    if(op.mark==='absent'){
     const gone=row=>lineNumber(row)===number&&row.date===line.date&&row.shift===op.shift&&(op.where==='here'?at(row)===here:at(row)!==here);
     duties=duties.filter(row=>!gone(row));presence=presence.filter(row=>!gone(row));
-   }else presence.push({date:line.date,shift:op.shift,site,siteKey:here,employeeKey:'CMLL'+number,employeeId:text(line.id),caliberCode:'CMLL'+number,employeeName:text(line.pulseName||line.name),
+   }else presence.push({date:line.date,shift:op.shift,site,siteKey:here,employeeKey:idLabel('CMLL',number),employeeId:text(line.id),caliberCode:idLabel('CMLL',number),employeeName:text(line.pulseName||line.name),
     equipment:'No equipment assigned',doors:'',makeModel:'',flag:'zero',flagLabel:'BLUE — Present with 0 trips',trips:0,actual:true,logBooks:[],source:'zero-trip',batches:'',machineBook:''});
   }
  }

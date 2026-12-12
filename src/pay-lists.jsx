@@ -6,6 +6,7 @@
 // Every change sanctioned with the OTP has its PDF: sent on Telegram to Mohit and Manish Chadda, Rohit Karade and the site's
 // Site HR, Office HR and RHR (shared/sanction-results.mjs), and here under "Sanctioned changes" with a "Send result" button
 // for Mohit / Manish Chadda (owner, 5 Dec 2026).
+import {idLabel} from '../shared/trial-id.mjs';
 import React,{useEffect,useState} from 'react';
 import {downloadBlob} from './download-history.mjs';
 import {payListMoneyWords,PAY_LIST_MONEY_NOTE} from '../shared/decision-money.mjs';
@@ -86,8 +87,8 @@ export default function PayLists({ask,askFile,sites=[],site:openSite=''}){
   {!site?<p className="am-note">Choose a site.</p>:!data?(!error&&<p className="am-note">Reading…</p>):<>
    {waiting.map(w=><form key={w.id} className="fr-ph-waiting fr-ph-otp" onSubmit={e=>{e.preventDefault();void verify(w);}}>
     <p><strong>Waiting for the OTP: {w.label} of {w.site}</strong> · {people(w.total)} after the change · {w.added.length} added, {w.removed.length} removed · asked by {w.by} on {stamp(w.at)} · sent to {(w.sentTo||[]).join(', ')} · valid till {stamp(w.expiresAt)}</p>
-    {w.added.length>0&&<p>Added: {w.added.map(p=>`CMPL${p.number} ${p.name}`).join(', ')}</p>}
-    {w.removed.length>0&&<p>Removed: {w.removed.map(p=>`CMPL${p.number} ${p.name}`).join(', ')}</p>}
+    {w.added.length>0&&<p>Added: {w.added.map(p=>`${idLabel('CMPL',p.number)} ${p.name}`).join(', ')}</p>}
+    {w.removed.length>0&&<p>Removed: {w.removed.map(p=>`${idLabel('CMPL',p.number)} ${p.name}`).join(', ')}</p>}
     {payListMoneyWords(w.kind,w.money)&&<p className="fr-otp-loss" role="status"><strong>{payListMoneyWords(w.kind,w.money)}.</strong> {PAY_LIST_MONEY_NOTE[w.kind]}</p>}
     <label>OTP (6 digits)<input inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required value={otps[w.id]||''} onChange={e=>setOtps(o=>({...o,[w.id]:e.target.value.replace(/\D/g,'')}))}/></label>
     <button type="submit" disabled={Boolean(busy)||(otps[w.id]||'').length!==6}>{busy==='verify'?'Checking…':'Enter OTP and change the list'}</button>
