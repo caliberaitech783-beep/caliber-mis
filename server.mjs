@@ -37,6 +37,7 @@ import {createHealthReporter,healthReportEnabled,isLiveSlot} from './server/serv
 import {createSpeedAlarm,speedAlarmEnabled} from './server/services/speed-alarm.mjs';
 import {createSpeedHistory} from './server/services/speed-history.mjs';
 import {pageStepStats,sideReadStatus} from './server/services/vlb-page-steps.mjs';
+import {vlbPageFreshnessStats} from './server/services/vlb-page-freshness.mjs';
 import {healthReportLogins} from './server/services/health-report-people.mjs';
 import {createGithubOidcVerifier} from './server/services/github-oidc.mjs';
 import {scanBlobConfig,createScanBlobStorage} from './server/services/scan-blob-storage.mjs';
@@ -49,7 +50,7 @@ import {registerScannerConnectorAuth} from './server/routes/scanner-connector-au
 import {installMisCredentialClient} from './server/routes/mis-credential-client.mjs';
 import {installMisLoginHandoff} from './server/routes/mis-login-handoff.mjs';
 import {authorizeMisRequest} from './shared/mis-application-access.mjs';
-import {misDatabaseConfig,databasePoolMax} from './server/rules/mis-database-config.mjs';
+import {misDatabaseConfig,databasePoolMax,databasePoolSettings} from './server/rules/mis-database-config.mjs';
 import {registerMisDomainRedirect} from './server/routes/mis-domain.mjs';
 import {registerHrModule} from './server/routes/hr-module.mjs';
 import {registerMisSharedSignIn} from './server/routes/mis-shared-signin.mjs';
@@ -395,12 +396,11 @@ const HIERARCHY_REPORT_SCHEDULE_SETTING_KEY='hierarchy_report_schedules';
 const AUDIT_REASON_HEADER='x-audit-reason';
 const AUDIT_DEVICE_ID_HEADER='x-bdms-device-id';
 
+// Connections stay open 5 minutes unused (was 30 s) with TCP keep-alive: server/rules/mis-database-config.mjs.
 const databasePool=new Pool({
   connectionString:connectionString||undefined,
   ssl:databaseSsl,
-  max:databasePoolMax(),
-  idleTimeoutMillis:30000,
-  connectionTimeoutMillis:10000
+  ...databasePoolSettings()
 });
 // Before the row-security wrapper takes hold of connect, so every checkout is counted.
 const poolClients=trackPoolClients(databasePool,{requestLabel:()=>{const req=currentRequest();return req?`${req.method} ${normalizeRoutePath(req.originalUrl||req.path)}`:'';}});
@@ -8438,7 +8438,7 @@ const healthReporter=createHealthReporter({pool,telegram:telegramOutboxSender(po
 const speedAlarm=createSpeedAlarm({monitor:performanceMonitor,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),recipients:()=>healthReportLogins(pool)});
 app.get('/api/diagnostics/speed-test',requireSession,requireMisAdministrator,async(req,res,next)=>{
  try{
-  res.set('Cache-Control','no-store').json({...await healthReporter.preview(),speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats(),readLane:readLane.status(),vlbSideReads:sideReadStatus()});
+  res.set('Cache-Control','no-store').json({...await healthReporter.preview(),speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats(),readLane:readLane.status(),vlbSideReads:sideReadStatus(),vlbPageFreshness:vlbPageFreshnessStats()});
  }catch(error){next(error);}
 });
 registerAutomationCentre(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram,exchangeFilingWatch});

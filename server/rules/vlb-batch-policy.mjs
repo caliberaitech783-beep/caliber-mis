@@ -67,6 +67,8 @@ export const VLB_BATCH_SCHEMA=`
  occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),detail JSONB NOT NULL DEFAULT '{}');
  -- Batch Status, Working now: reads the last day of history every minute per viewer.
  CREATE INDEX IF NOT EXISTS mis_vlb_batch_audit_occurred_idx ON mis_vlb_batch_audit(occurred_at DESC);
+ -- The batch page reads its history by batch (newest 200), and its 10-second "changed since" check counts it.
+ CREATE INDEX IF NOT EXISTS mis_vlb_batch_audit_batch_idx ON mis_vlb_batch_audit(batch_id,id DESC);
  ALTER TABLE mis_vlb_batches ADD COLUMN IF NOT EXISTS continuous_entry BOOLEAN NOT NULL DEFAULT FALSE;
  ALTER TABLE mis_vlb_batches ADD COLUMN IF NOT EXISTS saved_lock_policy BOOLEAN NOT NULL DEFAULT FALSE;
  WITH migrated AS (
