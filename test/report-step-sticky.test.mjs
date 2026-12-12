@@ -16,8 +16,10 @@ test('every report step heading stays under the top bar on a computer screen, no
 
 test('a step heading is bold and easy to pick out, by day and at night',()=>{
  assert.match(css,/\[data-step-look\] > \.reports-section-heading \{[^}]*border-left: 5px solid var\(--report-accent, #56309a\);/);
- assert.match(css,/\[data-step-look\] > \.reports-section-heading p \{ color: #2d3b52; font-size: 11px; font-weight: 700; \}/);
- assert.match(css,/\[data-step-look\] > \.reports-section-heading h2 \{ color: #14223b; font-weight: 800; \}/);
+ assert.match(css,/\[data-step-look\] > \.reports-section-heading \{[^}]*background: var\(--brand-gradient,/);
+ assert.match(css,/\[data-step-look\] > \.reports-section-heading p \{ color: #fff; font-size: 11px; font-weight: 700; \}/);
+ assert.match(css,/\[data-step-look\] > \.reports-section-heading h2 \{ color: #fff; font-weight: 800; \}/);
+ assert.match(css,/\[data-step-look\] > \.reports-section-heading \.generated-report-icon \{[^}]*color: #fff;/);
  assert.match(css,/:root\[data-theme="dark"\] \.generated-report-section\[data-step-look\] > \.reports-section-heading p \{ color: #d5deeb; \}/);
 });
 

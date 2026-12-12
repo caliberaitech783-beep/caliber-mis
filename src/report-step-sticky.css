@@ -1,14 +1,15 @@
 /* Owner, 19 Nov 2026: every report step heading (Step 1, Step 2 …, on the Reports page and in the dashboard Sr No tabs)
    stays in view under the app's top bar while its own lines scroll, and is bold and easy to pick out: a coloured edge on
-   the left, the title in dark ink and the line under it dark and bold. Each heading stays only inside its own step; the
+   the left, with a white title and description on the shared brand gradient. Each heading stays only inside its own step; the
    next step's heading takes its place when that step reaches the top. The bar's height is measured (--mis-top-stick,
    top-bar-stick.js). */
 .generated-report-section[data-step-look] > .reports-section-heading {
   border-left: 5px solid var(--report-accent, #56309a);
-  background: #fbf9fe;
+  background: var(--brand-gradient, linear-gradient(125deg, #522e90 0%, #b72d6e 52%, #f04e53 100%));
 }
-.generated-report-section[data-step-look] > .reports-section-heading h2 { color: #14223b; font-weight: 800; }
-.generated-report-section[data-step-look] > .reports-section-heading p { color: #2d3b52; font-size: 11px; font-weight: 700; }
+.generated-report-section[data-step-look] > .reports-section-heading h2 { color: #fff; font-weight: 800; }
+.generated-report-section[data-step-look] > .reports-section-heading p { color: #fff; font-size: 11px; font-weight: 700; }
+.generated-report-section[data-step-look] > .reports-section-heading .generated-report-icon { border-color: #ffffff66; background: #ffffff18; color: #fff; }
 :root[data-theme="dark"] .generated-report-section[data-step-look] > .reports-section-heading { background: #18263d; border-left-color: #b28cf0; }
 :root[data-theme="dark"] .generated-report-section[data-step-look] > .reports-section-heading h2 { color: #f2f6fc; }
 :root[data-theme="dark"] .generated-report-section[data-step-look] > .reports-section-heading p { color: #d5deeb; }
