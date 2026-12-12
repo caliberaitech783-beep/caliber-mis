@@ -30,6 +30,8 @@ Source entries remain allowed from the start of the transfer month through the t
 
 A machine the Equipment master holds at a site its latest completed transfer left (VPC82, TPC80 and V642-V644 at Jayant OC; the owner confirmed on 11 Dec 2026 they work there) takes cards at both sites from that transfer's date (`unrecordedReturn`), so it is never hidden everywhere. Fleet reconciliation is not changed by this.
 
+Two completed transfers of one date are read as a chain, each starting where the one before it ended (`transfersInOrder` in `shared/equipment-transfer-history.mjs`), never in the order they are listed. 12 Dec 2026: E57 and E58 (Lalpeth to Majri and Majri to Gauri Pauni, both dated 12 Nov) were refused at Gauri Pauni for every date because the two were read the wrong way round.
+
 The manual vehicle selector also follows these dates. Options read Pulse transfer history through the existing transfer workflow visibility checks, translate Pulse equipment IDs with pulse_master_links, and combine it with local history without importing or updating production records. Ineligible dated assets must be marked Unassigned rather than falling back to their current site. Manual save validation reads the same history before opening its transaction. E51 regression: test/door-combobox.test.mjs and test/log-book-transfer-history-read.test.mjs.
 
 Scan fleet review uses the same readEntryTransfers history as manual entry, projected against the book date for both source and destination. Fleet signature version 5 invalidates previous current-site holds. Diagnostics > Check scanned equipment by entry date runs the identical scan gate read-only: no card/draft/review update and no automatic save. Regression: test/scan-fleet-transfer-dates.test.mjs.
