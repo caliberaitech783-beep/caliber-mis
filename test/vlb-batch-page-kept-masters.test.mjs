@@ -51,8 +51,8 @@ test('the batch page keeps the Equipment master until a master changes',async t=
 test('only the batch page read uses the kept Equipment master',()=>{
  const route=readFileSync(new URL('../server/routes/vlb-batches.mjs',import.meta.url),'utf8');
  const stages=readFileSync(new URL('../server/rules/vlb-batch-stages.mjs',import.meta.url),'utf8');
- assert.match(route,/async function details\(client,batch,req,\{kept=false\}=\{\}\)\{[\s\S]*?equipmentAssets\(client,\{kept\}\)/,'the page builder takes the kept list only when told to');
- assert.equal(route.split('{kept:true}').length-1,1,'and only one caller tells it to');
- assert.match(route,/const readBatchPage=async\(req,build=details\)=>\{const db=await pool\.connect\(\);try\{return await build\(db,await visible\(db,req\.params\.id,req\),req,\{kept:true\}\);\}/,'the page read outside a transaction');
+ assert.match(route,/async function details\(client,batch,req,\{kept=false,fork=null,timer=null\}=\{\}\)\{[\s\S]*?equipmentAssets\(db,\{kept\}\)/,'the page builder takes the kept list only when told to');
+ assert.equal(route.split('{kept:true').length-1,1,'and only one caller tells it to');
+ assert.match(route,/const readBatchPage=async\(req,build=details\)=>\{\s*const timer=createPageTimer\(\),db=await pool\.connect\(\);\s*try\{const page=await build\(db,await visible\(db,req\.params\.id,req\),req,\{kept:true,fork:pageFork\(pool\),timer\}\);/,'the page read outside a transaction');
  assert.equal(stages.split('kept:true').length-1,0,'no lock, save or close step uses the kept list');
 });

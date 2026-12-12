@@ -28,7 +28,7 @@ test('the reader reads vehicle entries of the batch date and skips a database wi
 });
 
 test('the VLB batch page returns the entries and VLB Reports shows them',()=>{
- assert.match(readFileSync(new URL('../server/routes/vlb-batches.mjs',import.meta.url),'utf8'),/zeroTripEntries=await readVlbZeroTripEntries\(client,batch\)[\s\S]*records,lmvRecords,zeroTripEntries,/);
+ assert.match(readFileSync(new URL('../server/routes/vlb-batches.mjs',import.meta.url),'utf8'),/zeroTripEntries=await readVlbZeroTripEntries\((?:client|db),batch\)[\s\S]*records,lmvRecords,zeroTripEntries,/);
  const ui=readFileSync(new URL('../src/vlb-batch-reports.jsx',import.meta.url),'utf8');
  assert.match(ui,/batch\?\.zeroTripEntries/);assert.match(ui,/'Present — 0 trips · '\+batch\.name/);
 });

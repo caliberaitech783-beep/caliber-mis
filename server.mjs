@@ -32,6 +32,7 @@ import {registerReleaseReport} from './server/routes/release-report.mjs';
 import {createScanBatchReporter,scanBatchReportEnabled} from './server/services/scan-batch-report.mjs';
 import {createHealthReporter,healthReportEnabled,isLiveSlot} from './server/services/health-report.mjs';
 import {createSpeedAlarm,speedAlarmEnabled} from './server/services/speed-alarm.mjs';
+import {pageStepStats} from './server/services/vlb-page-steps.mjs';
 import {healthReportLogins} from './server/services/health-report-people.mjs';
 import {createGithubOidcVerifier} from './server/services/github-oidc.mjs';
 import {scanBlobConfig,createScanBlobStorage} from './server/services/scan-blob-storage.mjs';
@@ -8400,7 +8401,7 @@ const healthReporter=createHealthReporter({pool,telegram:telegramOutboxSender(po
 const speedAlarm=createSpeedAlarm({monitor:performanceMonitor,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),recipients:()=>healthReportLogins(pool)});
 app.get('/api/diagnostics/speed-test',requireSession,requireMisAdministrator,async(req,res,next)=>{
  try{
-  res.set('Cache-Control','no-store').json({...await healthReporter.preview(),speedRule:speedAlarm.status()});
+  res.set('Cache-Control','no-store').json({...await healthReporter.preview(),speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats()});
  }catch(error){next(error);}
 });
 registerAutomationCentre(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram,exchangeFilingWatch});

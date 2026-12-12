@@ -15,6 +15,7 @@ import {VLB_BATCH_SCHEMA,batchLogin,batchFail,lockVlbBatchWrites,lockVlbBatchSco
 import {createBreakdownRowsPrefetchCache,lockedReadHours} from '../../shared/breakdown-hours-source.mjs';
 import {jsonEntityTag,requestEtagMatches} from '../services/response-etag.mjs';
 import {withoutRowSecurityRequest} from '../services/row-security.mjs';
+import {pageFork,sideRead,createPageTimer} from '../services/vlb-page-steps.mjs';
 import {vlbBatchActor,batchPmAtSite} from '../rules/vlb-batch-access.mjs';
 import {readFleetBreakdowns,batchLmvRecords,stageDetails,lockVlb,lockLmv,lockDlb,unlockVlb,assertCloseAllowed,markShiftCardOrder,saveFleetDraft,saveFleetEntry,equipmentAssets} from '../rules/vlb-batch-stages.mjs';
 import {twoStageEnabled,batchStage,FLEET_STATUSES} from '../rules/vlb-two-stage.mjs';
@@ -75,12 +76,25 @@ async function visible(client,id,req){
 }
 // kept: the page is being read outside a transaction (readBatchPage), so the Equipment master may come from the
 // copy kept per master-data revision. A page built inside an action's transaction reads the master there.
-async function details(client,batch,req,{kept=false}={}){
+// fork (page read only): runs a read that does not depend on the others on a connection of its own
+// (server/services/vlb-page-steps.mjs). timer: notes how long each step took.
+async function details(client,batch,req,{kept=false,fork=null,timer=null}={}){
+ const step=(name,work)=>timer?timer.step(name,work):work;
+ // Started first, read side by side with the cards below.
+ const others=sideRead(fork,client,async db=>{
+  const requests=(await db.query('SELECT * FROM mis_vlb_reopen_requests WHERE batch_id=$1 AND withdrawn_at IS NULL ORDER BY requested_at DESC',[batch.id])).rows.filter(r=>r.requested_by===req.batchActor.login||batchPmAtSite(req.batchActor,batch.site));
+  const audit=(await db.query('SELECT * FROM mis_vlb_batch_audit WHERE batch_id=$1 ORDER BY id DESC LIMIT 200',[batch.id])).rows;
+  const approvalOtps=(await liveApprovalOtps(db,batch.id,req.batchActor.login)).map(publicApprovalOtp);
+  const zeroTripEntries=await readVlbZeroTripEntries(db,batch);
+  return {requests,audit,approvalOtps,zeroTripEntries};
+ });
+ const masters=sideRead(fork,client,async db=>({assets:twoStageEnabled()?await equipmentAssets(db,{kept}):undefined,lmvRecords:await batchLmvRecords(db,batch)}));
+ const pulse=Promise.resolve(req.readCoveragePulse?.());pulse.catch(()=>{});
  // The card's revision is read from the card itself, not from the stored snapshot. A change that
  // does not pass through the card form (Pulse BD hours repair, 18 Nov 2026) raised the card's
  // revision and left the snapshot's behind, so every later save from the batch was refused with
  // "This log book changed or is unavailable" however often the user reloaded.
- let records=(await activeBookReader(client).query(`SELECT e.snapshot,l.revision FROM ${ACTIVE_VLB_ENTRY_FROM} WHERE e.batch_id=$1 AND ${ACTIVE_VLB_ENTRY_FILTER} ORDER BY e.logbook_id`,[batch.id])).rows.map(r=>({...r.snapshot,revision:r.revision})).filter(r=>operationalDate(r.data?.bookDate));
+ let records=(await step('cards',activeBookReader(client).query(`SELECT e.snapshot,l.revision FROM ${ACTIVE_VLB_ENTRY_FROM} WHERE e.batch_id=$1 AND ${ACTIVE_VLB_ENTRY_FILTER} ORDER BY e.logbook_id`,[batch.id]))).rows.map(r=>({...r.snapshot,revision:r.revision})).filter(r=>operationalDate(r.data?.bookDate));
  const scanIds=records.map(record=>record.data?.scanCardId).filter(id=>uuid(id));
  const scanTable=scanIds.length&&(await client.query("SELECT to_regclass('mis_scan_cards') AS name")).rows[0]?.name;
  if(scanTable){
@@ -88,20 +102,16 @@ async function details(client,batch,req,{kept=false}={}){
   const sources=new Map(scans.map(scan=>[String(scan.id),scan.entry_source||(/scanner|page-\d+\.png/i.test(scan.filename||'')?'scan':'upload')]));
   records=records.map(record=>record.data?.scanCardId?{...record,data:{...record.data,scanEntrySource:record.data.scanEntrySource||sources.get(String(record.data.scanCardId))||'upload'}}:record);
  }
- records=await withVlbTripHandovers(client,records);
- const requests=(await client.query('SELECT * FROM mis_vlb_reopen_requests WHERE batch_id=$1 AND withdrawn_at IS NULL ORDER BY requested_at DESC',[batch.id])).rows.filter(r=>r.requested_by===req.batchActor.login||batchPmAtSite(req.batchActor,batch.site));
- const audit=(await client.query('SELECT * FROM mis_vlb_batch_audit WHERE batch_id=$1 ORDER BY id DESC LIMIT 200',[batch.id])).rows;
- const approvalOtps=(await liveApprovalOtps(client,batch.id,req.batchActor.login)).map(publicApprovalOtp);
+ records=await step('handovers',withVlbTripHandovers(client,records));
+ const {requests,audit,approvalOtps,zeroTripEntries}=await step('history',others);
  // An open batch never freezes by itself (owner, 19 Nov 2026): a batch reopened under the
  // retired PM-approval pause stays open until it is closed.
  const trialExpired=false;
- const assets=twoStageEnabled()?await equipmentAssets(client,{kept}):undefined;
- const lmvRecords=await batchLmvRecords(client,batch);
- const pulseRows=await req.readCoveragePulse?.();
- const stageInfo=await stageDetails(client,batch,{assets,vlbCards:records,lmvRecords,pulseRows,tripCardRecords:records.filter(record=>siteAllowed(req.logBookScope,record.site||record.data?.location))});
+ const {assets,lmvRecords}=await step('masters',masters);
+ const pulseRows=await step('pulse',pulse);
+ const stageInfo=await step('stage',stageDetails(client,batch,{assets,vlbCards:records,lmvRecords,pulseRows,fork,step,tripCardRecords:records.filter(record=>siteAllowed(req.logBookScope,record.site||record.data?.location))}));
  const owner=isOwner(batch,req.batchActor);
- // "Present — 0 trips" entries of this site, date and shift (shared/vlb-zero-trip-entries.mjs).
- const zeroTripEntries=await readVlbZeroTripEntries(client,batch);
+ // zeroTripEntries: "Present — 0 trips" entries of this site, date and shift (shared/vlb-zero-trip-entries.mjs), read above.
  return {...batch,canEditSavedFleet:Boolean(req.batchActor.mis||req.batchActor.admin||req.batchActor.siteEditor&&!batch.closed_at),created_by:creator(batch),trialExpired,records,lmvRecords,zeroTripEntries,canLockLmv:!stageInfo.stageWait&&stageInfo.stage==='lmv_open'&&(owner||req.batchActor.admin)&&!trialExpired&&!stageInfo.lmvLockBlockers?.length,canLockDlb:!stageInfo.stageWait&&stageInfo.stage==='dlb_open'&&(owner||req.batchActor.admin)&&!trialExpired,entry_count:records.length,requests,audit,approvalOtps,...stageInfo,canLockVlb:stageInfo.twoStage&&stageInfo.stage==='vlb_open'&&(owner||req.batchActor.admin)&&!trialExpired&&!stageInfo.lockBlockers.length,canUnlockVlb:stageInfo.twoStage&&['lmv_open','dlb_open','elb_open'].includes(stageInfo.stage)&&mayUnlockVlb(batch,req.batchActor),canEnterFleet:!stageInfo.stageWait&&stageInfo.twoStage&&stageInfo.stage==='elb_open'&&!trialExpired&&mayEnterFleet(batch,req.batchActor),canContinue:!trialExpired&&!batch.closed_at&&(!stageInfo.twoStage||stageInfo.stage==='vlb_open'||batchLocksPaused()),lockPaused:Boolean(stageInfo.twoStage)&&batchLocksPaused(),lockPause:batchStagesFreeInfo(),canClose:!stageInfo.stageWait&&canClose(batch,req.batchActor,stageInfo.twoStage),canRequestReopen:Boolean(batch.closed_at),canReopen:Boolean(batch.closed_at&&(req.batchActor.admin||req.batchActor.pm||req.batchActor.mis)),approvalExpired:false};
 }
 // One read shared by callers that arrive together and reused for ttlMs. clear() drops the
@@ -193,7 +203,12 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   return transaction(async client=>fn(client,await visible(client,req.params.id,req)),scope);
  };
  // The batch as its page reads it, on one pooled connection outside any transaction.
- const readBatchPage=async(req,build=details)=>{const db=await pool.connect();try{return await build(db,await visible(db,req.params.id,req),req,{kept:true});}finally{db.release();}};
+ // Reads that do not depend on each other run on up to two more connections (server/services/vlb-page-steps.mjs).
+ const readBatchPage=async(req,build=details)=>{
+  const timer=createPageTimer(),db=await pool.connect();
+  try{const page=await build(db,await visible(db,req.params.id,req),req,{kept:true,fork:pageFork(pool),timer});timer.done();return page;}
+  finally{db.release();}
+ };
  // What a batch action answers with: the batch page, read after the action's commit. Until
  // 23 Nov 2026 the answer was built inside the action's transaction, so Lock VLB, Lock LMV, Close,
  // reopen and a machine entry kept the site, date and shift lock (Unlock VLB: the lock of every
