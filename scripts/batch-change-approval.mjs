@@ -21,6 +21,89 @@ const gitOk=(...args)=>{try{execFileSync('git',args,{stdio:'ignore'});return tru
 
 export const askedBy=body=>(ASKED_BY.exec(String(body||''))?.[1]||'').replace(/\*+/g,'').trim().slice(0,80);
 
+// What was asked and what was done, read from a pull request description or a commit message (owner, 12 Dec 2026:
+// the approver must see the question, the fix, and who asked). Recognised sections, as a heading ("## Why"),
+// a bold line ("**What changes**") or a label ("Question: …"):
+//   question: Why, Question, What was asked, Request, Problem, Issue, Reason, Background
+//   fix:      Fix, Fix done, Change(s), What changes, What changed, What it does, What was done, Solution, Answer,
+//             Suggestion, How it works, Summary
+// Text before the first section is returned as intro. Other sections (Checks, Tests, …) are left out.
+const QUESTION_LABEL=/^(?:why|question|the question|what was asked|asked|ask|request|requested|problem|the problem|issue|reason|background)$/i;
+const FIX_LABEL=/^(?:fix|fix done|the fix|change|changes|the change|what changes|what changed|what it does|what was done|solution|answer|suggestion|how it works|summary)$/i;
+// Sections the approver does not need in the message (they stay on GitHub).
+const OTHER_LABEL=/^(?:tests?|testing|checks?|companion pr|after it goes live|not done|not built|notes?)$/i;
+const plainMarkdown=line=>line.replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/\*\*|__|`/g,'').replace(/^\s*[-*+]\s+/,'• ').replace(/^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-*:?\s*$/,'')
+ .replace(/^\s*\|(.*)\|\s*$/,(m,row)=>row.split('|').map(c=>c.trim()).join(' · ')).trimEnd();
+const tidy=lines=>lines.map(plainMarkdown).join('\n').replace(/\n{3,}/g,'\n\n').trim();
+export function describe(text){
+ const parts={intro:[],question:[],fix:[]};let current='intro';
+ for(const raw of String(text||'').replace(/\r\n?/g,'\n').split('\n')){
+  const line=raw.trimEnd();
+  if(/^\s*\**\s*asked by\s*\**\s*:/i.test(line))continue;
+  if(/generated with \[?claude code|^\s*(?:co-authored-by|claude-session|signed-off-by)\s*:|^https:\/\/claude\.ai\/code\//i.test(line))continue;
+  const heading=/^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(line)||/^\s*\*\*([^*]{1,40}?):?\*\*\s*:?\s*$/.exec(line)||/^\s*([A-Za-z][A-Za-z ]{0,30}):\s*$/.exec(line);
+  if(heading){const label=heading[1].replace(/[*_`:]/g,'').trim();current=QUESTION_LABEL.test(label)?'question':FIX_LABEL.test(label)?'fix':'skip';continue;}
+  const inline=/^\s*\**\s*([A-Za-z][A-Za-z ]{0,30}?)\s*:?\s*\**\s*:\s*\**\s*(\S.*)$/.exec(line);
+  if(inline){
+   const label=inline[1].trim();
+   if(QUESTION_LABEL.test(label)){current='question';parts.question.push(inline[2]);continue;}
+   if(FIX_LABEL.test(label)){current='fix';parts.fix.push(inline[2]);continue;}
+   if(OTHER_LABEL.test(label)){current='skip';continue;}
+  }
+  if(current!=='skip')parts[current].push(line);
+ }
+ return {intro:tidy(parts.intro),question:tidy(parts.question),fix:tidy(parts.fix)};
+}
+// The GitHub ID in a commit e-mail such as 140054488+Umakant35@users.noreply.github.com.
+export const loginFromEmail=email=>/^(?:\d+\+)?([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))@users\.noreply\.github\.com$/i.exec(String(email||'').trim())?.[1]||'';
+const personLabel=(name,login)=>name&&login&&name.toLowerCase()!==login.toLowerCase()?`${name} (GitHub ID: ${login})`:login?`GitHub ID: ${login}`:name||'';
+const unique=values=>[...new Set(values.map(v=>String(v||'').trim()).filter(Boolean))];
+
+// Best effort: GitHub's own record of a commit (its author's GitHub ID and the pull request it came in by).
+async function github(path){
+ const repo=process.env.GITHUB_REPOSITORY,token=process.env.GH_TOKEN||process.env.GITHUB_TOKEN;
+ if(!repo||process.env.BATCH_APPROVAL_NO_GITHUB==='1')return null;
+ try{
+  const response=await fetch(`${process.env.GITHUB_API_URL||'https://api.github.com'}/repos/${repo}${path}`,{headers:{Accept:'application/vnd.github+json',...(token?{Authorization:'Bearer '+token}:{})},signal:AbortSignal.timeout(10000)});
+  return response.ok?await response.json():null;
+ }catch{return null;}
+}
+
+// One commit with who made it, when, the files and lines it changed, the pull request it came by, and what was
+// asked and done (from its message, else from that pull request's description).
+export async function commitDetail(sha,{lookup=github}={}){
+ const [author='',email='',date='',message='']=git('show','-s','--format=%an%x1f%ae%x1f%aI%x1f%B',sha).split('\x1f');
+ const [subject='',...rest]=message.trim().split('\n');
+ const files=git('show','--numstat','--no-renames','--format=',sha).split('\n').filter(Boolean).map(line=>{
+  const [add,del,...path]=line.split('\t'),file=path.join('\t');
+  return {path:file,additions:/^\d+$/.test(add)?Number(add):null,deletions:/^\d+$/.test(del)?Number(del):null,batch:batchChangeFiles([file]).length>0};
+ }).sort((a,b)=>Number(b.batch)-Number(a.batch));
+ let login=loginFromEmail(email),pr=null,prBody='',prLogin='';
+ const pulls=await lookup(`/commits/${sha}/pulls`);
+ const pull=Array.isArray(pulls)?pulls.find(p=>p.merged_at)||pulls[0]:null;
+ if(pull){pr=pull.number;prBody=pull.body||'';prLogin=pull.user?.login||'';}
+ if(!login){const record=await lookup(`/commits/${sha}`);login=record?.author?.login||'';}
+ const own=describe(rest.join('\n')),fromPr=describe(prBody);
+ return {sha,subject:subject.trim(),author:author.trim(),login,date:date.trim(),pr,prAuthor:prLogin,
+  askedBy:askedBy(message)||askedBy(prBody),
+  question:own.question||fromPr.question||(pr?fromPr.intro:''),
+  fix:own.fix||own.intro||fromPr.fix,
+  files,fileCount:files.length};
+}
+
+// The top of the Telegram message for a set of commits: who asked, who made it, the question and the fix.
+export function summarise(commits,{askedBy:given='',question='',fix=''}={}){
+ const short=c=>c.sha.slice(0,7),many=commits.length>1;
+ const questions=unique(commits.map(c=>c.question));
+ return {
+  askedBy:given||unique(commits.map(c=>c.askedBy)).join(', '),
+  madeBy:unique(commits.map(c=>personLabel(c.author,c.login))).join(', '),
+  question:question||(questions.length<2?questions[0]||'':commits.filter(c=>c.question).map(c=>`${short(c)}: ${c.question.replace(/\s*\n\s*/g,' ')}`).join('\n')),
+  fix:fix||(many?commits.map(c=>`• ${short(c)}: ${c.subject}`).join('\n'):commits[0]?.fix||commits[0]?.subject||''),
+ };
+}
+const forRequest=({prAuthor,...c})=>c;
+
 export async function identity(){
  const url=process.env.ACTIONS_ID_TOKEN_REQUEST_URL,token=process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
  if(!url||!token)stop('GitHub gave this run no identity (the workflow needs "id-token: write"), so Telegram approval cannot be asked.');
@@ -67,7 +150,13 @@ async function pullRequest(){
  if(!files.length){say(`PR #${pr.number} changes no batch file: no approval needed.`);return;}
  say(`PR #${pr.number} changes ${files.length} batch file(s): ${files.slice(0,10).join(', ')}${files.length>10?' …':''}`);
  const runUrl=`${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
- await approve(await identity(),{headSha:pr.head.sha,title:pr.title,askedBy:who,files,runUrl},`PR #${pr.number}`);
+ // The question and the fix come from the description; the commits show who made each part.
+ const shas=git('log','--no-merges','--format=%H',`${pr.base.sha}..${pr.head.sha}`).split('\n').filter(Boolean).reverse();
+ const commits=[];for(const sha of shas.slice(-12))commits.push(await commitDetail(sha,{lookup:async()=>null}));
+ const text=describe(pr.body),top=summarise(commits,{askedBy:who,question:text.question||text.intro,fix:text.fix||pr.title});
+ const madeBy=unique([personLabel('',pr.user?.login),...commits.map(c=>personLabel(c.author,c.login))]).join(', ');
+ if(!text.question&&!text.intro)say(`PR #${pr.number}: its description does not say what was asked ("## Why" or "Question: …"). Approvers will see "Not written".`);
+ await approve(await identity(),{headSha:pr.head.sha,title:pr.title,...top,madeBy,files,commits:commits.map(forRequest),runUrl},`PR #${pr.number}`);
 }
 
 // The commits since the live version that change a batch file, oldest first.
@@ -102,7 +191,11 @@ async function release(){
  const files=[...new Set(open.flatMap(c=>c.files))];
  say(`Batch change approval: ${open.length} batch commit(s) on main were not approved: ${open.map(c=>c.sha.slice(0,7)).join(', ')}.`);
  const runUrl=`${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
- await approve(token,{headSha:head,title:'Release of main',askedBy:process.env.RELEASE_ASKED_BY||'',files,commits:open.map(({sha,subject})=>({sha,subject})),runUrl},'Release');
+ // Who made each commit, the pull request it came by (if any), what was asked and what was done.
+ const detailed=[];for(const c of open)detailed.push(await commitDetail(c.sha));
+ for(const c of detailed)say(`  ${c.sha.slice(0,7)} ${c.subject} — made by ${personLabel(c.author,c.login)||'unknown'}${c.pr?`, PR #${c.pr}`:', no pull request'}; asked by ${c.askedBy||'not written'}; question ${c.question?'written':'not written'}.`);
+ const top=summarise(detailed,{askedBy:process.env.RELEASE_ASKED_BY||''});
+ await approve(token,{headSha:head,title:'Release of main',...top,files,commits:detailed.map(forRequest),runUrl},'Release');
 }
 
 if(process.argv[1]&&import.meta.url===new URL(`file://${process.argv[1].replaceAll('\\','/').replace(/^(?=[A-Za-z]:)/,'/')}`).href){

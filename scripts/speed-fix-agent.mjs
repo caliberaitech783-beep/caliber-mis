@@ -118,7 +118,9 @@ async function finish(){
  say(`PR #${pr}: every check passed. Asking Mohit Chadda and Dhruv on Telegram.`);
  const files=(info.files||[]).map(f=>f.path);
  const runUrl=`${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
- const asked=await api(await identity(),'/api/batch-approval/request',{headSha:info.headRefOid,prNumber:pr,title:info.title,askedBy:who,files,runUrl});
+ // The approver sees what was asked and by whom (owner, 12 Dec 2026).
+ const question=`${who||'A user'} pressed Fix it on the Speed report: "${r.actionName}" on ${r.date}, ${blockLabel(r.start)} India time, was ${r.colour==='red'?'over its limit (red)':'close to its limit (orange)'}.`;
+ const asked=await api(await identity(),'/api/batch-approval/request',{headSha:info.headRefOid,prNumber:pr,title:info.title,askedBy:who,madeBy:'AI speed fix agent',question,fix:info.title,files,runUrl});
  if(asked.error)return end(token,r.id,'failed','Approval could not be asked: '+asked.error,{prNumber:pr});
  let decided=asked.status==='approved'?asked.by:'';
  const tapUntil=Date.now()+WAIT_TAP_MS;
