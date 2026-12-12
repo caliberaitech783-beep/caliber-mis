@@ -175,8 +175,8 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
  }
  // The biometric days of a range, kept a minute: HR Pulse is asked once however many people open a roster.
  const punchRuns=new Map();
- function punchDays({site,from,to,numbers}){
-  const id=canonicalSiteName(site)+'|'+from+'|'+to,held=punchRuns.get(id);
+ function punchDays({site,from,to,numbers,tag=''}){
+  const id=canonicalSiteName(site)+'|'+from+'|'+to+tag,held=punchRuns.get(id);
   if(held&&held.until>now())return held.run;
   const run=Promise.resolve().then(()=>readPunches({pool,hrPunches,site,from,to,source:'both',numbers}));
   punchRuns.set(id,{run,until:now()+PUNCH_KEEP_MS});
@@ -288,7 +288,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const here=entries.length?rule.here:line=>canonicalSiteName(line.siteKey||line.site)===siteKey;
   return {day,to,entries,scope,started:range.from<=day,here};
  }
- async function liveRoster({site,siteKey,month,range},{keep=[]}={}){
+ async function liveRoster({site,siteKey,month,range},{keep=[],asLocked=[]}={}){
   const {day,to,entries,scope,started,here}=await dutyScope({siteKey,range});
   const listed=await sitePeople(siteKey),settled=await settledElsewhere(siteKey,month,listed.map(p=>p.number));
   const kept=new Map(keep.map(p=>[String(p.number),{number:String(p.number),name:p.name,designation:p.designation}]));
@@ -300,6 +300,8 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const [answer,locked,holidayList,sanctions,staffOt,odStaff]=await Promise.all([
    started?attendanceRead({from:range.from,to,scope}):{otDuties:[],attendanceEquipment:[]},
    lockedDates(siteKey,site,range),holidays(pool,range),liveSanctions(pool,siteKey,range),liveStaffOt(pool,siteKey,month),staffOd(siteKey,range)]);
+  // Daily mapping (dayRoster below) reads one date as the roster will show it once that date is locked.
+  for(const date of asLocked)locked.add(date);
   const duties=(answer.otDuties||[]).filter(here),presence=(answer.attendanceEquipment||[]).filter(here);
   // Punches are read for everyone but drivers and operators; a standalone "Present — 0 trips" makes nobody a driver.
   const onCard=new Set([...duties,...presence.filter(presenceMakesDriver)].map(lineNumber).filter(Boolean));
@@ -321,6 +323,20 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   // Machine punches that could not be read would show staff absent: said on the screen, and Roster 2 cannot be final.
   const biometric={machineAsked:Boolean(read.machine?.asked),machineRead:Boolean(read.machine?.connected),machineError:read.machine?.error||'',imported:read.imported?.lines||0};
   return {...roster,biometric,hrLeave:hr.status,today:day,closesOn:range.closesOn||'',leaveRule:{workType:leave.workType,rule:leave.rule}};
+ }
+ // Daily mapping (owner, 12 Dec 2026; server/routes/daily-mapping.mjs): the live roster of the date's month with that date
+ // read as locked, so Roster 1 shows the mark its trip cards give, and the biometric day of everyone on the roster for
+ // that date (drivers and operators too: the roster itself reads punches only for other staff). It only reads.
+ async function dayRoster({site,date}){
+  const at=place(site,String(date||'').slice(0,7));
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date||''))||date<at.range.from||date>at.range.to)throw fail(400,'Choose a date.');
+  if(date>today())throw fail(400,'This date has not come yet.');
+  await ensure();
+  const roster=await liveRoster(at,{asLocked:[date]});
+  const read=await punchDays({site:at.site,from:date,to:date,numbers:roster.people.map(p=>p.number),tag:'|day'});
+  return {site:at.site,siteKey:at.siteKey,date,today:today(),
+   people:roster.people.map(p=>({number:p.number,employeeId:p.employeeId,name:p.name,designation:p.designation,category:p.category,day:p.days?.[date]||{mark:''}})),
+   punches:(read.days||[]).filter(d=>d.date===date),biometric:roster.biometric,hrLeave:roster.hrLeave||null};
  }
  const punchRefusal=roster=>roster.biometric.machineAsked&&!roster.biometric.machineRead?'The machine punches could not be read from HR Pulse just now, so Roster 2 cannot be judged. '+roster.biometric.machineError
   :roster.hrLeave&&!roster.hrLeave.read?'The leave and OD approved in HR Pulse could not be read just now, so Roster 2 cannot be judged. '+roster.hrLeave.error:'';
@@ -1126,7 +1142,7 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   return {site:at.site,month,monthLabel:monthLabel(month),locked,lockedAt:locked?row.locked_at:null,lockedBy:locked?row.locked_name||row.locked_by||'':'',
    readAt:iso(),...otRosterDifference({roster,duties,locked})};
  }
- return {ensure,overview,siteRoster,otDifference,sanction,sanctions,editOt,correct,correctMany,verifyCorrection,resendCorrection,cancelCorrection,correctionPay,corrections,staffOt,holidays,markedHolidays,requestHolidays,requestHolidayRemoval,verifyHoliday,resendHoliday,holidayRequests,markFinal,lock,rerunRoster,relockForRerun,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked,monthPaid:(place,db)=>monthPaid(place,db),waitingForRerun,waitingCount};
+ return {ensure,overview,siteRoster,dayRoster,otDifference,sanction,sanctions,editOt,correct,correctMany,verifyCorrection,resendCorrection,cancelCorrection,correctionPay,corrections,staffOt,holidays,markedHolidays,requestHolidays,requestHolidayRemoval,verifyHoliday,resendHoliday,holidayRequests,markFinal,lock,rerunRoster,relockForRerun,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked,monthPaid:(place,db)=>monthPaid(place,db),waitingForRerun,waitingCount};
 }
 
 // For the people of Caliber ID Re-check (HR, who keeps Employee Master, and the card makers), each for the sites of the login.

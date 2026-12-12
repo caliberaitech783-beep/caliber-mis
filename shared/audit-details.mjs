@@ -99,6 +99,8 @@ export const AUDIT_DETAIL_RULES = Object.freeze({
   {never: ['history', 'otps'], labels: {add: 'Added', edit: 'Edited', delete: 'Deleted', total: 'Changes', equipmentId: 'Equipment ID', pulseWrite: 'Written to Pulse',
    mode: 'Mode', at: 'At', ids: 'IDs', login: 'Login', caliberId: 'Caliber ID', writtenText: 'Written as', writtenKey: 'Written key', allSites: 'All sites',
    nitishOtpCount: 'OTPs to Nitish'}}),
+ 'Daily mapping': rule(['roster', 'people', 'matched', 'reason', 'sentTo', 'channels', 'directors', 'status'],
+  {labels: {roster: 'Roster', people: 'People', matched: 'Matched', status: 'Request'}}),
  'Final Attendance Roster': rule(['employee', 'from', 'to', 'reason', 'remark', 'sentTo', 'madeAbsent', 'waitingForOtp', 'askedBy', 'days', 'name', 'sites',
   'people', 'payableDays', 'otDays', 'cardOt', 'channels', 'directors', 'total', 'added', 'removed', 'pdfSentTo', 'reference'],
   {labels: {madeAbsent: 'Made Absent', waitingForOtp: 'Waiting for the OTP', name: 'Holiday', payableDays: 'Payable days', otDays: 'OT days',

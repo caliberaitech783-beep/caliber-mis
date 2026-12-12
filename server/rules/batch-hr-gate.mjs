@@ -1,8 +1,8 @@
 // MIS at most 10 days ahead of HR (shared/batch-hr-gate.mjs): what a new batch waits for, and the OTP of
 // Mohit Chadda / Manish Chadda that lets the waiting days pass.
 import {randomUUID} from 'node:crypto';
-import {hrGateFrom,hrGateLastDate,hrGateWaiting,hrGateMessage,hrGateOtpText,HR_GATE_REASON_MIN} from '../../shared/batch-hr-gate.mjs';
-import {siteKey,siteLabel,approvalUntil,isFrozenLevel} from '../../shared/attendance-approval.mjs';
+import {hrGateFrom,hrGateLastDate,hrGateWaiting,lockGateFrom,lockGateLastDate,lockGateWaiting,hrGateMessage,hrGateOtpText,HR_GATE_REASON_MIN} from '../../shared/batch-hr-gate.mjs';
+import {siteKey,siteLabel,approvalUntil,isFrozenLevel,LOCKED_LEVEL} from '../../shared/attendance-approval.mjs';
 import {generateOtp,hashOtp,checkOtpAttempt,resendTooSoon} from '../../shared/otp-approval.mjs';
 import {CORRECTION_OTP_LOGINS,CORRECTION_OTP_NAME,CORRECTION_OTP_MINUTES,correctionExpiresAt,otpPeopleNames} from '../../shared/roster-correction.mjs';
 
@@ -18,23 +18,28 @@ const fail=(status,message)=>Object.assign(new Error(message),{status});
 const lower=value=>String(value||'').trim().toLowerCase();
 const table=async(db,name)=>Boolean((await db.query('SELECT to_regclass($1) AS name',[name])).rows[0]?.name);
 
-// {waiting:[dates], message, lastDate} for a new batch of site and date. Reads only.
+// {waiting:[dates], notLocked:[dates], message, lastDate, lockLastDate} for a new batch of site and date. Reads only.
+// waiting = the days of the 10-day rule Site HR has not approved (dates before the locked rule) and, from 18 Dec 2026,
+// the days up to 3 days before the batch that the Directors have not locked (notLocked: with or without a batch).
 export async function hrGateState(db,{site,date},env=process.env){
- const from=hrGateFrom(env),last=hrGateLastDate(date),key=siteKey(site);
- if(!from||!last||last<from||!key)return {waiting:[],message:'',lastDate:last};
- const batchDates=[...new Set((await db.query('SELECT site,book_date::text AS date FROM mis_vlb_batches WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date BETWEEN $1::date AND $2::date',[from,last])).rows.filter(row=>siteKey(row.site)===key).map(row=>row.date))];
- if(!batchDates.length)return {waiting:[],message:'',lastDate:last};
- const closedDates=await table(db,'mis_attendance_days')?(await db.query('SELECT book_date::text AS date,level FROM mis_attendance_days WHERE site_key=$1 AND book_date BETWEEN $2::date AND $3::date',[key,from,last])).rows.filter(row=>isFrozenLevel(row.level)).map(row=>row.date):[];
- const passedDates=await table(db,'mis_batch_hr_gate_passes')?(await db.query('SELECT book_date::text AS date FROM mis_batch_hr_gate_passes WHERE site_key=$1 AND book_date BETWEEN $2::date AND $3::date',[key,from,last])).rows.map(row=>row.date):[];
- const waiting=hrGateWaiting({date,batchDates,closedDates,passedDates,until:approvalUntil(env),env});
- return {waiting,message:hrGateMessage({site:siteLabel(site),date,waiting}),lastDate:last};
+ const from=hrGateFrom(env),key=siteKey(site),lockFrom=lockGateFrom(env),last=hrGateLastDate(date);
+ const lockLast=lockFrom?lockGateLastDate(date):null,end=lockLast&&lockLast>=lockFrom?lockLast:last;
+ if(!from||!end||end<from||!key)return {waiting:[],notLocked:[],message:'',lastDate:last,lockLastDate:lockLast};
+ const until=approvalUntil(env);
+ const batchDates=[...new Set((await db.query('SELECT site,book_date::text AS date FROM mis_vlb_batches WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date BETWEEN $1::date AND $2::date',[from,end])).rows.filter(row=>siteKey(row.site)===key).map(row=>row.date))];
+ const days=await table(db,'mis_attendance_days')?(await db.query('SELECT book_date::text AS date,level FROM mis_attendance_days WHERE site_key=$1 AND book_date BETWEEN $2::date AND $3::date',[key,from,end])).rows:[];
+ const passedDates=await table(db,'mis_batch_hr_gate_passes')?(await db.query('SELECT book_date::text AS date FROM mis_batch_hr_gate_passes WHERE site_key=$1 AND book_date BETWEEN $2::date AND $3::date',[key,from,end])).rows.map(row=>row.date):[];
+ const early=hrGateWaiting({date,batchDates,closedDates:days.filter(row=>isFrozenLevel(row.level)).map(row=>row.date),passedDates,until,env});
+ const notLocked=lockGateWaiting({date,lockedDates:days.filter(row=>Number(row.level)>=LOCKED_LEVEL).map(row=>row.date),passedDates,until,env});
+ const waiting=[...early,...notLocked].sort();
+ return {waiting,notLocked,message:hrGateMessage({site:siteLabel(site),date,waiting,notLocked}),lastDate:last,lockLastDate:lockLast};
 }
 
 // Asks Mohit Chadda / Manish Chadda for the OTP. deliver: ({logins,message,otp,eventKey}) => {sentTo,failures}.
 export async function requestHrGateOtp(pool,{site,date,reason,login,name,deliver,now=Date.now(),env=process.env}){
  const why=String(reason||'').trim().slice(0,500),by=lower(login);
  if(!by)throw fail(401,'Sign in again.');
- if(why.replace(/[^\p{L}]/gu,'').length<HR_GATE_REASON_MIN)throw fail(400,`Write why the batch must open before HR has verified these days (at least ${HR_GATE_REASON_MIN} letters).`);
+ if(why.replace(/[^\p{L}]/gu,'').length<HR_GATE_REASON_MIN)throw fail(400,`Write why the batch must open before these days are verified and locked (at least ${HR_GATE_REASON_MIN} letters).`);
  const state=await hrGateState(pool,{site,date},env);
  if(!state.waiting.length)throw fail(409,'No day waits for HR for this batch any more. Refresh and create the batch.');
  if(!deliver)throw fail(503,'OTP delivery is not set up on this server.');
@@ -42,7 +47,7 @@ export async function requestHrGateOtp(pool,{site,date,reason,login,name,deliver
  const earlier=(await pool.query("SELECT id,requested_at FROM mis_batch_hr_gate_otps WHERE site_key=$1 AND status='sent' ORDER BY requested_at DESC LIMIT 1",[key])).rows[0];
  if(earlier&&resendTooSoon(earlier.requested_at,{now}))throw fail(429,`An OTP was sent to ${CORRECTION_OTP_NAME} less than a minute ago. Wait before asking again.`);
  const id=randomUUID(),otp=generateOtp(),requestedName=String(name||'').trim().slice(0,80)||by;
- const delivery=await deliver({logins:[...CORRECTION_OTP_LOGINS],message:hrGateOtpText({site:label,date,waiting:state.waiting,requestedBy:requestedName,reason:why,otp}),otp,eventKey:'batch-hr-gate-otp:'+id});
+ const delivery=await deliver({logins:[...CORRECTION_OTP_LOGINS],message:hrGateOtpText({site:label,date,waiting:state.waiting,notLocked:state.notLocked,requestedBy:requestedName,reason:why,otp}),otp,eventKey:'batch-hr-gate-otp:'+id});
  if(!delivery?.sentTo?.length)throw fail(409,(CORRECTION_OTP_NAME+' have no Telegram or mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
  if(earlier)await pool.query("UPDATE mis_batch_hr_gate_otps SET status='cancelled' WHERE id=$1 AND status='sent'",[earlier.id]);
  const expires=correctionExpiresAt(now);

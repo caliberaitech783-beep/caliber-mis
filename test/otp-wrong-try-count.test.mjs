@@ -1,3 +1,5 @@
+// The 2-day Directors lock rule (12 Dec 2026, shared/batch-hr-gate.mjs) is off here: these tests make batches on late dates with no approvals.
+process.env.BATCH_LOCK_GATE_FROM='off';
 // A wrong OTP must be counted, and the count must stay.
 //
 // Found 23 Nov 2026: four OTP checks wrote the wrong-try count inside a database transaction and then threw the

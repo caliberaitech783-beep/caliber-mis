@@ -34,6 +34,8 @@ export function misPageAllowed(session,page,view){
  if(page==='VTC Master'||page==='OD Master')return misPageAllowed(session,'Caliber ID Re-check',view);
  // Final Attendance Roster (owner, 28 Nov 2026): the same people, each for the sites of their login (server/routes/final-roster.mjs).
  if(page==='Final Attendance Roster'||page==='Leave Master')return misPageAllowed(session,'Caliber ID Re-check',view);
+ // Daily Mapping (owner, 12 Dec 2026): the people of the Final Attendance Roster, each for the sites of their login.
+ if(page==='Daily Mapping')return misPageAllowed(session,'Caliber ID Re-check',view);
  // Attendance approval (owner, 27 Nov 2026): every MIS login; the page lists only the sites and levels given to it.
  if(page==='Attendance approval')return true;
  // Salary Processing (owner, 28 Nov 2026): every MIS login may open it; the page lists only the sites whose Office HR, RHR or
@@ -223,6 +225,9 @@ export function misRequestAllowed(session,req){
  }
  // Final Attendance Roster: the roster, single-punch decisions, staff OT days, holidays, final marks, the lock and the Director's
  // unlock OTP, for the people of the pages above (the route checks the site; a wide holiday needs an MIS administrator there).
+ // Daily Mapping (server/routes/daily-mapping.mjs): the two reads, and the lock, reject, undo, OTP and cancel requests.
+ if(route==='/api/daily-mapping'||route==='/api/daily-mapping/day')return read&&allowed('Daily Mapping');
+ if(['/api/daily-mapping/lock','/api/daily-mapping/reject','/api/daily-mapping/undo','/api/daily-mapping/verify','/api/daily-mapping/cancel'].includes(route))return req.method==='POST'&&allowed('Daily Mapping');
  if(route==='/api/final-roster'||route.startsWith('/api/final-roster/')){
   if(!allowed('Final Attendance Roster'))return false;
   if(['/api/final-roster','/api/final-roster/site','/api/final-roster/sanctions','/api/final-roster/corrections','/api/final-roster/salary'].includes(route))return read;

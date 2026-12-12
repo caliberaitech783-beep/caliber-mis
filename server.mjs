@@ -81,6 +81,7 @@ import {registerCaliberRecheck} from './server/routes/caliber-recheck.mjs';
 import {registerCategoryTransfer} from './server/routes/category-transfer.mjs';
 import {registerAttendanceMasters} from './server/routes/attendance-masters.mjs';
 import {createFinalRoster,registerFinalRoster} from './server/routes/final-roster.mjs';
+import {createDailyMapping,registerDailyMapping} from './server/routes/daily-mapping.mjs';
 import {createPayLists,registerPayLists} from './server/routes/pay-lists.mjs';
 import {createTelegramSendPdf,registerTelegramSendPdf} from './server/routes/telegram-send-pdf.mjs';
 import {createLeaveMaster,registerLeaveMaster} from './server/routes/leave-master.mjs';
@@ -8308,6 +8309,8 @@ const finalRoster=createFinalRoster({pool,noPhFor:site=>payLists.forSite(site),s
  // A fix for a locked month waits for the re-run; only a month whose bank file went to the bank is closed to it (salaryBank is made below).
  monthPaid:(place,db)=>salaryBank.paidFor(place,db)});
 registerFinalRoster(app,{roster:finalRoster,requireSession,requireAdministrator,getSiteScope:logBookScope});
+// Daily mapping of a site's day, Roster 1 and Roster 2 (owner, 12 Dec 2026): locked at once with no issue, a Director's OTP otherwise.
+registerDailyMapping(app,{mapping:createDailyMapping({pool,roster:finalRoster,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request)}),requireSession,requireAdministrator,getSiteScope:logBookScope});
 // The No-PH list (RHR's OTP) and the Mess exemption list (Mohit Chadda's OTP), site-wise (owner, 4 Dec 2026): shared/pay-lists.mjs.
 // The PDF of every list change sanctioned with its OTP goes to Mohit Chadda through the MIS bot (owner, 5 Dec 2026).
 const payLists=createPayLists({pool,approvers:()=>attendanceApproval.approvers(),deliverOtp:request=>approvalOtpDelivery.send(request),
