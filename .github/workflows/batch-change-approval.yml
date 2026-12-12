@@ -1,0 +1,34 @@
+name: Batch change approval
+
+# Owner, 12 Dec 2026: a pull request must say who asked for it ("Asked by: <name>" in its description), and one
+# that changes MIS batch work (shared/batch-change-files.mjs) needs Approve on Telegram from Mohit Chadda or Dhruv
+# before it is merged. This check asks and waits up to 20 minutes (scripts/batch-change-approval.mjs).
+# A new push needs a new Approve: the approval is for the head commit. Re-run the check to ask again.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+# One check per pull request; a newer push replaces a waiting one.
+concurrency:
+  group: batch-change-approval-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  batch-approval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      # Pulse-II knows this run by its GitHub identity.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+      - name: Asked by, and Approve on Telegram for batch changes
+        run: node scripts/batch-change-approval.mjs pr

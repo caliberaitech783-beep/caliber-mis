@@ -8,7 +8,9 @@ const JWKS_URL=`${GITHUB_OIDC_ISSUER}/.well-known/jwks`;
 const fail=message=>{throw Object.assign(new Error(message),{status:401})};
 const b64json=part=>{try{return JSON.parse(Buffer.from(part,'base64url').toString('utf8'))}catch{return fail('Invalid release identity.')}};
 
-export function createGithubOidcVerifier({audience,repository,workflowFile,ref='refs/heads/main',fetchImpl=fetch,now=()=>Date.now(),cacheMs=60*60*1000}){
+// refPattern (instead of ref): a run on any ref it matches, e.g. a pull request's merge ref; the run's own ref is
+// then the one its workflow_ref must name.
+export function createGithubOidcVerifier({audience,repository,workflowFile,ref='refs/heads/main',refPattern=null,fetchImpl=fetch,now=()=>Date.now(),cacheMs=60*60*1000}){
  let cache={at:0,keys:new Map()};
  const keyFor=async kid=>{
   if(!cache.keys.has(kid)||now()-cache.at>cacheMs){
@@ -29,8 +31,9 @@ export function createGithubOidcVerifier({audience,repository,workflowFile,ref='
   const seconds=now()/1000,audiences=[].concat(claims.aud);
   if(claims.iss!==GITHUB_OIDC_ISSUER||!audiences.includes(audience))fail('Invalid release identity.');
   if(!(claims.exp>seconds)||(claims.nbf&&claims.nbf>seconds+60))fail('The release identity has expired.');
-  if(claims.repository!==repository||claims.ref!==ref)fail('Releases are accepted only from main of this repository.');
-  if(!String(claims.workflow_ref||'').startsWith(`${repository}/.github/workflows/${workflowFile}@${ref}`))fail('Releases are accepted only from the production release workflow.');
+  const runRef=refPattern?String(claims.ref||''):ref;
+  if(claims.repository!==repository||(refPattern?!refPattern.test(runRef):claims.ref!==ref))fail('Releases are accepted only from main of this repository.');
+  if(!String(claims.workflow_ref||'').startsWith(`${repository}/.github/workflows/${workflowFile}@${runRef}`))fail('Releases are accepted only from the production release workflow.');
   return claims;
  };
 }

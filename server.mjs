@@ -27,6 +27,7 @@ import {acceptancePeople,completeAcceptance,createTransferPulseQueue,findTransfe
 import {registerPulsePending,remindPendingPulse} from './server/routes/pulse-pending.mjs';
 import {sendDeletionOtp as sendScopedDeletionOtp,sendReleaseOtp} from './server/services/deletion-whatsapp.mjs';
 import {registerReleaseOtp} from './server/routes/release-otp.mjs';
+import {registerBatchChangeApproval} from './server/routes/batch-change-approval.mjs';
 import {createReleaseOtpDelivery,createReleaseApprovalDelivery,createReleaseApprovalSample,releaseApproverLogins,ownerTelegramLogins} from './server/services/release-otp-delivery.mjs';
 import {registerReleaseReport} from './server/routes/release-report.mjs';
 import {createScanBatchReporter,scanBatchReportEnabled} from './server/services/scan-batch-report.mjs';
@@ -8181,8 +8182,15 @@ const attendanceApproval=createAttendanceApproval({pool,sendButtons:(chatId,text
  deliverOtp:request=>approvalOtpDelivery.send(request),
  // A day of a month locked for salary is not unlocked by RHR; finalRoster is set below and read when a request comes.
  salaryLocked:day=>finalRoster.salaryLocked(day)});
-// A tapped button belongs to a release approval, the Employee Master door or an attendance day; each knows its own buttons.
-telegramCallbacks.handle=async input=>(await releaseOtp.handleTelegramCallback(input))??(await employeeMasterDoor.handleTelegramCallback(input))??attendanceApproval.handleTelegramCallback(input);
+// Owner, 12 Dec 2026: a change to MIS batch work goes live only after Mohit Chadda or Dhruv taps Approve.
+// Asked by the pull request check (batch-change-approval.yml, on the pull request's own ref) and by the release.
+const batchChangeApproval=registerBatchChangeApproval(app,{pool,
+ verifyPrIdentity:createGithubOidcVerifier({audience:'pulse-ii-release',repository:'caliberaitech783-beep/caliber-mis',workflowFile:'batch-change-approval.yml',refPattern:/^refs\/pull\/\d+\/merge$/}),
+ verifyReleaseIdentity:releaseIdentity,
+ sendButtons:(chatId,text,buttons,options)=>misTelegram.sendButtons(chatId,text,buttons,options),
+ audit:(req,{action,reference,details})=>{req.audit={eventType:'Release',module:'Batch change approval',action,targetType:'Workflow run',targetReference:reference,details};}});
+// A tapped button belongs to a release approval, a batch change approval, the Employee Master door or an attendance day; each knows its own buttons.
+telegramCallbacks.handle=async input=>(await releaseOtp.handleTelegramCallback(input))??(await batchChangeApproval.handleTelegramCallback(input))??(await employeeMasterDoor.handleTelegramCallback(input))??attendanceApproval.handleTelegramCallback(input);
 // A text after Send back is the reason.
 telegramCallbacks.text=input=>attendanceApproval.handleTelegramText(input);
 registerAttendanceApproval(app,{approval:attendanceApproval,requireSession,siteAllowed:async(session,site)=>siteAllowed(await logBookScope(session),site),isAdministrator:session=>isMisAdministrator(session)||session?.role==='super'&&['admin','super admin'].includes(String(session?.permissions?.adminLevel||'').trim().toLowerCase())});

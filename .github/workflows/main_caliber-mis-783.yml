@@ -33,6 +33,8 @@ jobs:
       contents: read
       # Reads whether the pull request checks already passed on this exact code (scripts/release-tested-tree.mjs).
       actions: read
+      # Pulse-II knows this run by its GitHub identity when it asks for a batch change approval.
+      id-token: write
     outputs:
       deploy: ${{ steps.window.outputs.deploy }}
       # How the release was started: merge or manual (scripts/release-window.sh).
@@ -79,6 +81,8 @@ jobs:
               BEFORE_COMMIT="$LIVE_COMMIT"
             fi
           fi
+          # The batch change approval step compares main with this live version.
+          echo "LIVE_COMMIT=$LIVE_COMMIT" >> "$GITHUB_ENV"
           node scripts/ui-delta-plan.mjs "$HEALTH_FILE" >> "$GITHUB_OUTPUT"
           if [[ ! "$LIVE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$LIVE_COMMIT" "$RELEASE_COMMIT"; then
             printf 'lane=full\ntests=\n' >> "$GITHUB_OUTPUT"
@@ -95,6 +99,14 @@ jobs:
           git diff --name-only "$BEFORE_COMMIT" "$RELEASE_COMMIT" > changed-release-files.txt
           node scripts/release-test-plan.mjs changed-release-files.txt >> "$GITHUB_OUTPUT"
           echo "Release test lane: $(tail -n 2 "$GITHUB_OUTPUT" | head -n 1 | cut -d= -f2)"
+
+      # Owner, 12 Dec 2026: a change to MIS batch work goes live only after Mohit Chadda or Dhruv taps Approve on
+      # Telegram. Changes approved on their pull request pass at once; any other batch commit since the live
+      # version (pushed straight to main, or merged before its approval) is asked for here, and the release waits
+      # up to 20 minutes for the tap (scripts/batch-change-approval.mjs).
+      - name: Batch changes approved on Telegram
+        if: steps.window.outputs.deploy == 'true'
+        run: node scripts/batch-change-approval.mjs release
 
       # The full tests are the same tests the pull request checks ran. When those checks passed on exactly
       # this code (the same Git tree), they are not run a second time. Any doubt keeps them.
