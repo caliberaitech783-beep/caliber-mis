@@ -36,6 +36,7 @@ export function employeeStatusLabel(record={}){
  const status=text(record?.status);
  if(record?.hrLeft===true)return 'HR marks LEFT';
  if(record?.hrListed===false)return "Not on HR's list"+(status?' (old master: '+status+')':'');
+ if(record?.hrTrial===true)return 'TRIAL (not approved yet)';
  return status;
 }
 const HEADINGS={
@@ -104,7 +105,18 @@ const person=(row,number)=>({id:String(row.id),employeeId:text(row.record_data.c
 
 // The fields of an Employee master line the plan reads. The server reads only these (HR_MASTER_EXISTING_FIELDS),
 // so a plan never pulls the whole master (about 44 MB) into memory.
-export const HR_MASTER_EXISTING_FIELDS=['caliberId','employeeId','caliberCode','name','employee','site','currentLocation','location','currentDepartmentName','currentDesignationName','designationName','status','resignationAcceptenceDate','hrCategory','hrRegion','hrSite','hrStatus','hrListed','hrLeft','siteLockedAt'];
+// A trial candidate of HR Pulse (owner, 12 Dec 2026): passed by the Driver Trainer, not yet approved by the
+// Directors. The mark is on the designation too, so every list that offers a driver or operator shows it, and
+// Salary Approval holds their salary. It goes when HR Pulse no longer says TRIAL.
+export const TRIAL_MARK=' (TRIAL)';
+export const onTrial=status=>String(status??'').trim().toUpperCase()==='TRIAL';
+export function markTrial(details,status,saved={}){
+ const designation=String(details.currentDesignationName||saved.currentDesignationName||'').replace(TRIAL_MARK,'');
+ if(onTrial(status)){details.hrTrial=true;details.currentDesignationName=(designation||'Driver')+TRIAL_MARK;}
+ else if(saved.hrTrial===true){details.hrTrial=false;details.currentDesignationName=designation;}
+ return details;
+}
+export const HR_MASTER_EXISTING_FIELDS=['hrTrial','caliberId','employeeId','caliberCode','name','employee','site','currentLocation','location','currentDepartmentName','currentDesignationName','designationName','status','resignationAcceptenceDate','hrCategory','hrRegion','hrSite','hrStatus','hrListed','hrLeft','siteLockedAt'];
 
 // Works out every change without writing. `existing` is every Employee master line ({id, master_name, record_data}).
 // The result holds, for each person on HR's list, only the fields that change (`patch`), the new people
@@ -130,6 +142,7 @@ export function planHrMaster(existing,records,{applySites=true,now=new Date().to
   const hr={name:record.name,hrCategory:record.category,hrRegion:record.region,hrSite:record.site,hrStatus:record.status,status:record.left?'Left':'Active',hrListed:true,hrLeft:record.left};
   if(record.department)hr.currentDepartmentName=record.department;
   if(record.designation)hr.currentDesignationName=record.designation;
+  markTrial(hr,record.status,prev?.record_data);
   if(!prev){
    const id='CMPL'+record.number;
    inserts.push({caliberId:id,employeeId:id,caliberCode:'CMLL'+record.number,currentDepartmentName:'',currentDesignationName:'',...hr,currentLocation:record.siteName,site:record.siteName,source:'HR master',hrImportedAt:now,hrImportFile:fileName,employeeMasterRevision:1});

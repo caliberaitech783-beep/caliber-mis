@@ -61,7 +61,7 @@ export default function SalaryApproval({ask,site,month,scheme,ReportSection,onCh
  const chosen=rows.find(r=>r.number===picked),held=chosen?.hold||null,wasReleased=Boolean(chosen&&released&&released.number===chosen.number);
  const releaseRequest=chosen?data.requests.find(r=>r.purpose==='release'&&r.number===chosen.number):null,reopenRequest=data.requests.find(r=>r.purpose==='reopen');
  const shown=rows.filter(row=>personMatches(row,query)),filtered=shown.length!==rows.length,total=subTotal(shown);
- const columns=[{key:'employeeId',label:'Employee ID',value:r=>r.employeeId||''},{key:'name',label:'Name',value:r=>r.name,render:r=>r.total?r.name:<span>{r.name}<span className="cr-sub">{r.designation}{r.bankProblem?' · no bank details':''}</span></span>},
+ const columns=[{key:'employeeId',label:'Employee ID',value:r=>r.employeeId||''},{key:'name',label:'Name',value:r=>r.name,render:r=>r.total?r.name:<span>{r.name}<span className="cr-sub">{r.designation}{r.trial?' · held on approval until the Directors approve the trial':''}{r.bankProblem?' · no bank details':''}</span></span>},
   money('gross','Gross salary'),money('deductions','Total deduction'),money('net','Net payment'),money('exGratia','Ex-gratia'),money('toPay','To pay'),
   {key:'remark',label:director?'Hold remark':'Hold remark *',value:r=>r.hold?.remark||'',render:r=>r.total?'':r.hold?<span>{r.hold.remark}<span className="cr-sub">{r.hold.auto?'System, at the approval by ':r.hold.role+' · '}{r.hold.by} · {stamp(r.hold.at)}</span></span>:'—'},
   {key:'action',label:'Action',value:r=>r.total?'':r.hold?'Held':'',render:r=>r.total?'':r.hold?<span className="fr-state fr-open">Held</span>:can.hold?<span className="cr-sub">Press to hold</span>:''}];

@@ -405,7 +405,8 @@ export function sitePtState(regionState,regionCode=''){return regionState==='MH'
 export const ORIGINS=Object.freeze(['manual','rule','hr']);
 export const ORIGIN_LABEL={manual:'Entered by HR',rule:'Designation rule',hr:'HR Pulse (Employee Master category or joining form)'};
 // "ASST. MECHANIC TIPPER" and "ASST MECHANIC TIPPER" are one designation.
-export const designationKey=value=>text(value).toUpperCase().replace(/[^A-Z0-9]+/g,'');
+// A trial candidate's designation carries " (TRIAL)" (shared/hr-employee-master.mjs): it is the same designation.
+export const designationKey=value=>text(value).replace(/\s*\(TRIAL\)\s*$/i,'').toUpperCase().replace(/[^A-Z0-9]+/g,'');
 // A Designation Salary Rule line: {designation, key, scheme, skill, fixedSalary} or {error}. Scheme '' removes the rule.
 export function checkRule(row={}){
  const designation=text(row.designation).replace(/\s+/g,' ').slice(0,120),key=designationKey(designation);
