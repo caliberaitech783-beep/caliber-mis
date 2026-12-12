@@ -62,7 +62,7 @@ export function auditChangedFields(before = {}, after = {}) {
 // bank. Now a request of these addresses keeps who (the line's user), the site, month, sheet no., employee no., remark and
 // reason, and what kind of step it was; every other field it sent is named with "[not recorded]". Lines written before
 // stay as they are.
-const PAYROLL_BODY_PATHS = Object.freeze(["/api/salary", "/api/integrations/hr/salary-hold"]);
+const PAYROLL_BODY_PATHS = Object.freeze(["/api/salary", "/api/integrations/hr/salary-hold", "/api/integrations/hr/salary-processing"]);
 export const PAYROLL_BODY_FIELDS = Object.freeze([
   "site", "sites", "month", "scheme", "calcNo", "fileNo", "arNo", "number", "employeeId", "id", "holdId", "deleteId", "request",
   "reason", "remark", "source", "purpose", "kind", "action", "apply", "confirmation", "from", "to", "date", "payDate", "arrearDate",
