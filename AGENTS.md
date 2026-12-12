@@ -1,3 +1,12 @@
+# One driver on several machines in one shift: one failed card no longer wipes out the shift (12 December 2026)
+
+Owner, 12 December 2026, with Trip card OT vs Final Roster OT of Majri OC (CMLL6429 on 12 and 14 Nov, CMLL1699 on 10 Nov): "find the bug for single driver operated 3 vehicles for single shift", then "Haan, kar do". Shift A on two or three trip cards, each with trips, read as a duty of 0 trips and 0 hours, so Shift B gave no OT.
+
+- Cause: a duty's trips and hours are added only when every card of it passed its checks (HMR missing or above the shift, kilometres or trips missing, two copies of one scan, HMR overlapping another card of the machine in the shift). One failed card made the whole duty unavailable, which `dutyShowsWork` reads as no work.
+- Rule (`workOf`, `dutiesOf` in `server/rules/manpower-report.mjs`): the duty line of the OT read (`otDuties`: the Final Attendance Roster, OT & Multiple Duties, the HR feed) takes its trips and hours from the cards that passed when the full total is unavailable. The failed card stays a review item. Performance totals stay unavailable, as before.
+- Not changed: a duty whose every card failed still shows no work (asked of the owner, not ruled). A roster already locked for salary keeps its snapshot until the month is run again.
+- Which check failed on those three dates was not confirmed from the live cards.
+- `test/multi-card-shift-ot.test.mjs` checks it.
 # Read lane: batch screens can never fill the database connections (12 December 2026)
 
 Owner, after the Speed report of 12 Dec 2026 (16:00 block: open VLB batch 33.4 s, card auto-save 31.0 s, worst cut off by the browser at 60 s): "How to make 4000 calls capacity for every 2 hrs", then "Make sure existing work is not hurt". Cause: the batch screens ask for their page again every 10 to 15 s, each VLB page read took up to 3 of the 10 connections (PR #803, side reads), and the saves waited behind them. The earlier speed fixes each made one action lighter when run alone, which the speed gate measures; none limited how many connections busy screens take together.

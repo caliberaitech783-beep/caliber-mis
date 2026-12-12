@@ -277,11 +277,15 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
  for(const sameAsset of group(deduped.filter(r=>r.assetKey&&r.shift),sameAssetKey)){
   for(let i=0;i<sameAsset.length;i++)for(let j=i+1;j<sameAsset.length;j++){const a=sameAsset[i],b=sameAsset[j];if(a.hours>0&&b.hours>0&&Math.max(Number(a.data.openingHmr),Number(b.data.openingHmr))<Math.min(Number(a.data.closingHmr),Number(b.data.closingHmr))){for(const r of [a,b])if(r.performanceValid){r.performanceValid=false;addIssue(r,'Overlapping HMR intervals on this asset/shift; performance totals unavailable.');}}}
  }
+ // One driver on two or three machines in one shift (owner, 12 Dec 2026, Majri OC CMLL6429 on 14 Nov: three Shift A cards
+ // with 4, 2 and 3 trips read as a duty of 0 trips and 0 hours, so the roster gave no OT). The performance totals of a duty
+ // stay unavailable when one of its cards fails a check; whether the duty shows work is taken from its cards that passed.
+ const workOf=(cards,field)=>{const values=cards.filter(c=>c.performanceValid&&c[field]!==null).map(c=>c[field]);return values.length?sum(values):null;};
  const dutiesOf=(saved,review)=>group(saved.filter(r=>r.eligible&&r.employeeKey&&r.shift),r=>JSON.stringify([r.employeeKey,canonicalSiteName(r.site),r.date,r.shift])).map(cards=>{
   const r=cards[0],hours=sum(cards.map(c=>c.performanceValid?c.hours:null)),twelve=cards.some(c=>c.twelve);
   const issue=hours!==null&&r.schedule&&hours>(twelve?12:r.schedule.hours);
   if(issue&&review&&!dummyDuty(r))for(const card of cards)addIssue(card,'Combined card HMR exceeds this duty’s scheduled hours; review assignments.');
-  return {key:JSON.stringify([r.employeeKey,canonicalSiteName(r.site),r.date,r.shift]),date:r.date,site:r.site,shift:r.shift,employeeKey:r.employeeKey,employeeId:r.employeeId,caliberCode:r.caliberCode,designation:r.designation,employeeName:r.employeeName,schedule:cards.some(c=>c.issues.some(s=>/shift start differs/.test(s)))?null:r.schedule,twelve,cards,hours:issue?null:hours,trips:sum(cards.filter(c=>c.kind==='vehicle').map(c=>c.performanceValid?c.trips:null)),km:sum(cards.filter(c=>c.kind==='vehicle').map(c=>c.performanceValid?c.km:null))};
+  return {key:JSON.stringify([r.employeeKey,canonicalSiteName(r.site),r.date,r.shift]),date:r.date,site:r.site,shift:r.shift,employeeKey:r.employeeKey,employeeId:r.employeeId,caliberCode:r.caliberCode,designation:r.designation,employeeName:r.employeeName,schedule:cards.some(c=>c.issues.some(s=>/shift start differs/.test(s)))?null:r.schedule,twelve,cards,hours:issue?null:hours,workHours:workOf(cards,'hours'),workTrips:workOf(cards.filter(c=>c.kind==='vehicle'),'trips'),trips:sum(cards.filter(c=>c.kind==='vehicle').map(c=>c.performanceValid?c.trips:null)),km:sum(cards.filter(c=>c.kind==='vehicle').map(c=>c.performanceValid?c.km:null))};
  });
  // OT reads all three log books. The manpower, performance and attendance tables stay VLB and ELB only.
  const core=deduped.filter(r=>r.kind!=='lmv'),otDuties=dutiesOf(deduped,true),duties=core.length===deduped.length?otDuties:dutiesOf(core,false);
@@ -304,7 +308,7 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
   const logBooks=(attendanceOnly?[...LOG_BOOKS,['dlb','DLB']]:LOG_BOOKS).map(([,code])=>code).filter(code=>d.cards.some(r=>logBookCode(r.kind)===code));
   return {id:d.key,date:d.date,shift:d.shift,site:siteName(d.site),siteKey:canonicalSiteName(d.site),employeeKey:d.employeeKey,employeeId:d.employeeId,caliberCode:d.caliberCode,employeeName:d.employeeName,category:isOtherStaff(d.designation)?OTHER_STAFF_CATEGORY+' ('+d.designation+')':d.designation||'Category not in Employee master',
    equipment:equipmentName(main.group),doors:unique(d.cards.map(r=>r.door)).join('; '),makeModel:unique(d.cards.map(makeModelName)).join('; '),logBooks,logBook:logBooks.join(' + '),
-   flag:mark?.severity||'normal',flagLabel:mark?unique(mark.reasons).join('; '):link?'Normal duty · first shift of '+unique(link.reasons).map(r=>r.split(' — ')[0]).join(' / ')+' case (OT is the later shift)':'Normal duty',others:others.length?'Also worked '+others.join(', '):'',hours:d.hours,trips:d.trips,km:d.km,remarks:unique(d.cards.map(r=>text(r.data.remark))).join('; '),books:d.cards.map(r=>r.book).join('; '),
+   flag:mark?.severity||'normal',flagLabel:mark?unique(mark.reasons).join('; '):link?'Normal duty · first shift of '+unique(link.reasons).map(r=>r.split(' — ')[0]).join(' / ')+' case (OT is the later shift)':'Normal duty',others:others.length?'Also worked '+others.join(', '):'',hours:d.hours??d.workHours,trips:d.trips??d.workTrips,km:d.km,remarks:unique(d.cards.map(r=>text(r.data.remark))).join('; '),books:d.cards.map(r=>r.book).join('; '),
    source:cardSource(d.cards),batches:unique(d.cards.flatMap(r=>r.batchNames||[])).join('; '),
    // MIS-HR OT Report (owner, 28 Nov 2026): the Shift Master start and end (ms) give an OT shift its hours and tell back to
    // back from a gap; hrAbsent marks a duty HR Pulse marked absent where the read keeps it (the OT read: the card stands).
