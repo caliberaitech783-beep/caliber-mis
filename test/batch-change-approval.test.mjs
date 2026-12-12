@@ -182,3 +182,11 @@ test('the release passes approved batch commits, asks for one pushed straight to
  r=await run();
  assert.equal(r.code,0,r.out);assert.equal(state.asked.length,0);
 });
+
+test('every read of the Telegram tap asks GitHub for a fresh identity, because one lasts only minutes',()=>{
+ const gate=readFileSync(new URL('../scripts/batch-change-approval.mjs',import.meta.url),'utf8');
+ assert.match(gate,/api\(await identity\(\),'\/api\/batch-approval\/status'/);
+ assert.doesNotMatch(gate,/api\(token,'\/api\/batch-approval\/status'/);
+ const agent=readFileSync(new URL('../scripts/speed-fix-agent.mjs',import.meta.url),'utf8');
+ assert.doesNotMatch(agent,/api\(token,'\/api\/(?:batch-approval|speed-fix\/finish)/);
+});

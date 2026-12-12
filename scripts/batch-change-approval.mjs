@@ -47,7 +47,8 @@ async function approve(token,request,what){
  const until=Date.now()+WAIT_MS;
  while(Date.now()<until){
   await new Promise(r=>setTimeout(r,POLL_MS));
-  const state=await api(token,'/api/batch-approval/status',{id:asked.id});
+  // A GitHub identity lasts only minutes: ask for a fresh one for every read of the tap.
+  const state=await api(await identity(),'/api/batch-approval/status',{id:asked.id});
   if(state.error){console.log('Status not read this time: '+state.error);continue;}
   if(state.status==='approved'){say(`${what}: approved by ${state.by} on Telegram.`);return state.by;}
   if(state.status==='rejected')stop(`${what}: rejected by ${state.by} on Telegram. Nothing goes live.`);

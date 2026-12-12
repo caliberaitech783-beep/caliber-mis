@@ -67,7 +67,8 @@ async function claim(){
 
 const request=()=>JSON.parse(readFileSync(`${DIR}/request.json`,'utf8'));
 const summary=()=>existsSync(`${DIR}/summary.md`)?readFileSync(`${DIR}/summary.md`,'utf8').trim().slice(0,1500):'';
-async function report(token,body){const a=await api(token,'/api/speed-fix/finish',body);if(a.error)console.log('Pulse-II not told: '+a.error);}
+// A GitHub identity lasts only minutes, and a fix run lasts over an hour: every call to Pulse-II asks for a fresh one.
+async function report(token,body){const a=await api(await identity(),'/api/speed-fix/finish',body);if(a.error)console.log('Pulse-II not told: '+a.error);}
 async function end(token,id,status,note,extra={}){writeFileSync(`${DIR}/reported`,status);say(`Speed fix ${id}: ${status}. ${note}`);await report(token,{id,status,note,summary:summary(),...extra});if(status==='failed'||status==='rejected')process.exit(1);}
 
 async function publish(){
@@ -117,13 +118,13 @@ async function finish(){
  say(`PR #${pr}: every check passed. Asking Mohit Chadda and Dhruv on Telegram.`);
  const files=(info.files||[]).map(f=>f.path);
  const runUrl=`${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
- const asked=await api(token,'/api/batch-approval/request',{headSha:info.headRefOid,prNumber:pr,title:info.title,askedBy:who,files,runUrl});
+ const asked=await api(await identity(),'/api/batch-approval/request',{headSha:info.headRefOid,prNumber:pr,title:info.title,askedBy:who,files,runUrl});
  if(asked.error)return end(token,r.id,'failed','Approval could not be asked: '+asked.error,{prNumber:pr});
  let decided=asked.status==='approved'?asked.by:'';
  const tapUntil=Date.now()+WAIT_TAP_MS;
  while(!decided&&Date.now()<tapUntil){
   await pause(15000);
-  const s=await api(token,'/api/batch-approval/status',{id:asked.id});
+  const s=await api(await identity(),'/api/batch-approval/status',{id:asked.id});
   if(s.status==='approved')decided=s.by;
   else if(s.status==='rejected')return end(token,r.id,'rejected',`Rejected by ${s.by} on Telegram. PR #${pr} is not merged.`,{prNumber:pr});
   else if(s.status==='expired'||s.status==='missing')break;
