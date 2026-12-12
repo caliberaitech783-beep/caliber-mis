@@ -96,7 +96,7 @@ test('diagnostic reports ok when quiet and fail on repeated or long freezes',()=
 
 test('server measures every API request and exposes the numbers to administrators only',async()=>{
   const server=await readFile(new URL('../server.mjs',import.meta.url),'utf8');
-  assert.ok(server.includes("const performanceMonitor=createPerformanceMonitor({pool,poolClients});"));
+  assert.ok(server.includes("const performanceMonitor=createPerformanceMonitor({pool,poolClients,onRequest:"));
   // Counted on the pg Pool itself, before the row-security wrapper binds connect.
   const tracked=server.indexOf('const poolClients=trackPoolClients(databasePool,');
   assert.ok(tracked>0&&tracked<server.indexOf('const pool=rowSecurityPool(databasePool,'));

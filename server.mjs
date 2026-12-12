@@ -33,6 +33,7 @@ import {registerReleaseReport} from './server/routes/release-report.mjs';
 import {createScanBatchReporter,scanBatchReportEnabled} from './server/services/scan-batch-report.mjs';
 import {createHealthReporter,healthReportEnabled,isLiveSlot} from './server/services/health-report.mjs';
 import {createSpeedAlarm,speedAlarmEnabled} from './server/services/speed-alarm.mjs';
+import {createSpeedHistory} from './server/services/speed-history.mjs';
 import {pageStepStats} from './server/services/vlb-page-steps.mjs';
 import {healthReportLogins} from './server/services/health-report-people.mjs';
 import {createGithubOidcVerifier} from './server/services/github-oidc.mjs';
@@ -396,7 +397,10 @@ const pool=rowSecurityPool(databasePool,{enabled:process.env.MIS_RLS_ENABLED==='
 // Owner rule (15 Nov 2026): a sign-in that refused its location cannot use Pulse-II.
 const signInLocationGuard=createSignInLocationGuard(pool);
 // Admin > Diagnostics shows these numbers: server freezes, slow pages and database waits.
-const performanceMonitor=createPerformanceMonitor({pool,poolClients});
+// Dashboard Sr 1 Speed report (owner, 12 Dec 2026): every call of the five site actions, counted per India hour and
+// kept for 40 days. Only the live slot counts: the staging slot's warm-up calls are not the sites' speed.
+const speedHistory=createSpeedHistory({pool});
+const performanceMonitor=createPerformanceMonitor({pool,poolClients,onRequest:isLiveSlot()?(route,ms,status)=>speedHistory.record(route,ms,status):null});
 performanceMonitor.start();
 
 async function currentDataRevisions(keys,client=pool){
@@ -8420,6 +8424,12 @@ if(process.env.VLB_BATCH_ALERTS!=='0')scheduleBackgroundStart(()=>{const tick=()
 if(scanBatchReportEnabled())scheduleBackgroundStart(()=>scanBatchReporter.start(),90000);
 if(healthReportEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>healthReporter.start(),100000);
 if(speedAlarmEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>speedAlarm.start(),110000);
+if(isLiveSlot())speedHistory.start();
+// The Speed report: one India day's hourly figures of the five site actions (shared/speed-report.mjs colours them).
+app.get('/api/speed-report',requireSession,requireMisAdministrator,async(req,res)=>{
+  try{res.set('Cache-Control','no-store').json({date:String(req.query.date),hours:await speedHistory.day(String(req.query.date||''))});}
+  catch(error){res.status(error.status||500).json({error:error.status?error.message:'The speed report could not be read.'});}
+});
 const pulseTripVerification=registerTripVerification(app,{pool,pulse:pulseMasterSync,requireSession,requireAdministrator,getSiteScope:logBookScope,enabled:false});
 const scannerConnectorAuth=registerScannerConnectorAuth(app,{pool,requireSession,requireAdministrator,localEnabled:process.env.LOCAL_SCAN_ENABLED==='true'});
 if(scanImageStorage)void scanImageStorage.check().then(()=>{scanBlobReady=true;console.log('Private Hot scan storage ready.')}).catch(error=>{scanBlobReady=false;console.error('Hot scan storage unavailable:',error.message)});

@@ -3,6 +3,7 @@ import test from 'node:test';import assert from 'node:assert/strict';import fs f
 import React from 'react';import {renderToStaticMarkup} from 'react-dom/server';import {transformWithOxc} from 'vite';
 import * as recentRules from '../shared/recent-activity.mjs';
 import {misPageAllowed} from '../shared/mis-application-access.mjs';
+import {isMisAdministrator} from '../shared/mis-admin-access.mjs';
 
 // The dashboard by Sr No (owner, 14 Nov 2026): the cards stay on top, each panel below them has a serial number, and only
 // the Sr No chosen in the strip is on screen, so opening the dashboard no longer starts every report's reading at once.
@@ -19,9 +20,9 @@ async function dashboard({sr=1,opened=[1],data=cards,ReportSection=()=>null,sess
  let cursor=0;
  const stub=name=>props=>{drawn[name]=props;return React.createElement('div',{'data-stub':name,'data-report':props.reportId||'','data-paused':String(props.paused??''),'data-dates':(props.initialFrom||'')+'|'+(props.initialTo||'')});};
  const icon=()=>null;
- const environment={React,Suspense:React.Suspense,lazy:loader=>stub(String(loader).includes('caliber-recheck')?'recheck':String(loader).includes('other-site-drivers')?'othersite':'operations'),useEffect:()=>{},useRef:()=>({current:null}),useState:()=>[states[cursor++],()=>{}],
+ const environment={React,Suspense:React.Suspense,lazy:loader=>stub(String(loader).includes('speed-report')?'speed':String(loader).includes('caliber-recheck')?'recheck':String(loader).includes('other-site-drivers')?'othersite':'operations'),useEffect:()=>{},useRef:()=>({current:null}),useState:()=>[states[cursor++],()=>{}],
   BookOpen:icon,Building2:icon,ShieldCheck:icon,ArrowUpRight:icon,X:icon,Download:icon,Printer:icon,
-  openSmartPrint:()=>{},TableSmartPrint,misPageAllowed,scanImageExtensionForType:()=>'.jpg',OPERATIONAL_START:'2026-11-01',sitesLowToHigh:rows=>rows||[],
+  openSmartPrint:()=>{},TableSmartPrint,misPageAllowed,isMisAdministrator,scanImageExtensionForType:()=>'.jpg',OPERATIONAL_START:'2026-11-01',sitesLowToHigh:rows=>rows||[],
   BatchStatusReport:stub('batch'),ManpowerReports:stub('manpower'),RecentActivityPanel:stub('recent'),
   useRecentActivity:options=>{calls.recent=options;return {recent:null,error:''};},windowLabel:hours=>`Last ${hours} hours`};
  const api=new Function(...Object.keys(environment),await compile('log-book-dashboard.jsx')+';return {LogBookDashboard,DASHBOARD_PANELS,ALL_PANELS,panelShown,nextPanelToOpen,PANEL_OPEN_WAIT_MS,recheckAllowed,defaultDashboardRange,initialLogbookRange,followTopDates,panelDates,datesKey,monthToDate}')(...Object.values(environment));
@@ -277,4 +278,13 @@ test('Working now of Batch Status stops while the dashboard shows another Sr No'
  assert.match(report,/if\(!reportShown\)\{setLive\(null\);setLiveError\(''\);return;\}\n\s+if\(paused\)return;\n\s+const c=new AbortController\(\);\n\s+const stop=startVisiblePoll\(/,'paused: no reading every minute, and the last figures stay');
  assert.match(report,/return\(\)=>\{c\.abort\(\);stop\(\);\};\n \},\[reportShown,session\.token,paused\]\);/,'it reads again when its tab comes back');
  assert.match(screen,/<BatchStatusReport key=\{datesKey\(datesOf\(1\)\)\} session=\{session\} ReportSection=\{ReportSection\} embedded paused=\{!shown\(1\)\} initialFrom=\{datesOf\(1\)\.from\} initialTo=\{datesOf\(1\)\.to\}\/>/);
+});
+
+// Owner, 12 Dec 2026: the Speed report every 2 hours sits first in Sr 1, above the last 6, 12 and 24 hours, for MIS administrators only.
+test('the Speed report is first in Sr 1 for an MIS administrator and absent for anyone else',async()=>{
+ const admin={token:'t',role:'super',permissions:{separateMisCredentials:true,misDesktopAccess:['Users & employees']}};
+ const shown=await dashboard({session:admin});
+ assert.ok(shown.html.indexOf('data-stub="speed"')>-1&&shown.html.indexOf('data-stub="speed"')<shown.html.indexOf('data-stub="recent"'));
+ assert.equal((await dashboard()).html.includes('data-stub="speed"'),false);
+ assert.equal((await dashboard({session:admin,sr:2,opened:[2]})).html.includes('data-stub="speed"'),false);
 });
