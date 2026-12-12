@@ -1,22 +1,31 @@
 import {randomUUID} from 'node:crypto';
-import {blockRows,SPEED_ACTIONS,istHour,blockLabel} from '../../shared/speed-report.mjs';
-import {SPEED_FIX_FINAL,fixEstimate,stepKey,isOpenFix,minutesText,indiaClock} from '../../shared/speed-fix-steps.mjs';
+import {blockRows,SPEED_ACTIONS,istHour,blockLabel,BLOCK_HOURS} from '../../shared/speed-report.mjs';
+import {SPEED_FIX_FINAL,fixEstimate,stepKey,isOpenFix,minutesText,indiaClock,indiaWhen,inReleaseWindow} from '../../shared/speed-fix-steps.mjs';
 
 // "Fix it" on the Speed report (owner, 12 Dec 2026): when a site action is slow, a user presses Fix it and an AI
 // agent (Claude on GitHub, .github/workflows/speed-fix-agent.yml, every 10 minutes) prepares the speed fix. Autopilot
 // (owner, 12 Dec 2026: "only to enhance the speed, so there is no approval required"): when every check passes it goes
-// live with no Telegram tap. The MIS members (Automation Centre > Fix it people) are told on Telegram when a fix
-// starts and again when it is resolved, or not. This server keeps the requests:
+// live with no Telegram tap, in the night window (02:00 to 05:00 India time) so no shift is slowed. Automatic Fix it
+// (owner, 12 Dec 2026: "we authorise auto fix whenever the error comes"): when a 2-hour block ends with an action red,
+// the server asks for the fix itself (autoCheck, rules below). The MIS members (Automation Centre > Fix it people) are
+// told on Telegram when a fix starts and again when it is resolved, or not. This server keeps the requests:
 //   POST /api/speed-fix/request   a signed-in user asks to fix one action of one red or orange 2-hour block;
 //   GET  /api/speed-fix/requests  the latest requests, each with Claude's updates and the expected time;
 //   POST /api/speed-fix/claim     the agent takes the oldest waiting request, with today's speed figures;
+//   POST /api/speed-fix/claim-release  in the night window, the agent takes the oldest fix that is ready to go live;
 //   POST /api/speed-fix/progress  the agent adds an update line, and may move the request to its next step;
 //   POST /api/speed-fix/finish    the agent says how it ended (live, no fix found, failed).
 export const SPEED_FIX_KEY='speed_fix_requests';
-export const SPEED_FIX_DAILY=5;              // at most 5 fixes asked a day, all users together
+export const SPEED_FIX_DAILY=5;              // at most 5 fixes asked a day with the button, all users together
+export const SPEED_FIX_AUTO_DAILY=3;         // at most 3 automatic fixes a day
+export const SPEED_FIX_AUTO_KEY='speed_fix_auto';
+export const AUTOPILOT_LOGIN='autopilot';
+const AUTO_AFTER_MS=10*60000;                // a block is judged 10 minutes after it ends, once its figures are saved
+const RESTART_SLOW_MS=20*60000;              // a release makes the first 20 minutes after it slow
+const SAME_ACTION_MS=24*3600000;             // the same action is fixed at most once in 24 hours
 export const SPEED_FIX_STALE_MS=3*3600000;   // no word from the agent for 3 hours: marked failed
 const KEEP=200,MAX_UPDATES=60;
-const MOVES=new Set(['working','checks','releasing']);
+const MOVES=new Set(['working','checks','ready','releasing']);
 const FINISH=new Set(['live','no-fix','failed','rejected','pr','checks']);
 const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,max);
 const fail=(message,status)=>{throw Object.assign(new Error(message),{status});};
@@ -24,14 +33,15 @@ const stamp=at=>new Date(at).toISOString();
 const lastWord=r=>Math.max(...[r.requestedAt,r.claimedAt,r.stageAt,...(r.updates||[]).map(u=>u.at)].map(v=>Date.parse(v)||0));
 const withUpdate=(r,at,text)=>({...r,updates:[...(r.updates||[]),{at:stamp(at),text:clean(text,300)}].slice(-MAX_UPDATES)});
 const userId=r=>String(r.requestedBy?.login||'').toUpperCase();
-const who=r=>{const name=r.requestedBy?.name||'',id=userId(r);return name&&name.toUpperCase()!==id?`${name} (user ID ${id})`:`user ID ${id||'unknown'}`;};
+const who=r=>{if(r.auto)return 'Autopilot (the Speed report found it red; nobody pressed Fix it)';const name=r.requestedBy?.name||'',id=userId(r);return name&&name.toUpperCase()!==id?`${name} (user ID ${id})`:`user ID ${id||'unknown'}`;};
 const slowText=r=>`${r.actionName} was ${r.colour==='red'?'over its limit (red)':'close to its limit (orange)'} on ${r.date}, ${blockLabel(r.start)} India time.`;
 
 // The Telegram messages to the MIS members (plain text: names may hold any character).
 export function speedFixStartMessage(r,estimate){
  return ['🛠 PULSE-II · SPEED ISSUE OPENED','',slowText(r),`Fix started by: ${who(r)}`,'',
   'Claude AI is working on it now. This issue needs to be resolved.',
-  ...(estimate?[`Expected to be resolved by: about ${indiaClock(estimate.readyAt)} IST (in about ${minutesText(estimate.minutes)})`]:[]),
+  ...(estimate?[`Expected to be resolved by: about ${indiaWhen(estimate.readyAt,Date.parse(r.requestedAt)||Date.now())} (in about ${minutesText(estimate.minutes)})`]:[]),
+  'A fix goes live only in the night window, 2 to 5 AM, so no shift is slowed.',
   '','You will get another message when it is resolved.'].join('\n');
 }
 export function speedFixEndMessage(r){
@@ -42,7 +52,8 @@ export function speedFixEndMessage(r){
   ...(!resolved?['','It stays open for the IT team to look at.']:[])].join('\n');
 }
 
-export function registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity,history,context=async()=>({}),recipients=async()=>[],drain=()=>{},now=()=>Date.now(),audit=()=>{}}){
+export function registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity,history,context=async()=>({}),recipients=async()=>[],drain=()=>{},now=()=>Date.now(),audit=()=>{},
+ autoOn=async()=>true,startedAt=Date.now()}){
  const withList=async work=>{
   const client=await pool.connect();
   let stale=[];
@@ -50,7 +61,7 @@ export function registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity,hi
    await client.query('BEGIN');
    const value=(await client.query('SELECT setting_value FROM app_settings WHERE setting_key=$1 FOR UPDATE',[SPEED_FIX_KEY])).rows[0]?.setting_value;
    const list=(Array.isArray(value?.requests)?value.requests:[]).map(r=>{
-    if(r.status==='waiting'||!isOpenFix(r.status)||now()-lastWord(r)<=SPEED_FIX_STALE_MS)return r;
+    if(r.status==='waiting'||r.status==='ready'||!isOpenFix(r.status)||now()-lastWord(r)<=SPEED_FIX_STALE_MS)return r;
     const ended={...withUpdate(r,now(),'No word from the agent for 3 hours; stopped.'),status:'failed',finishedAt:stamp(now()),note:'The agent did not report back within 3 hours.'};
     stale.push(ended);return ended;
    });
@@ -75,11 +86,16 @@ export function registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity,hi
    return {sent:rows.length,people:logins.length};
   }catch(error){console.error('Speed fix Telegram message failed:',error?.message||error);return {sent:0,people:0};}
  }
+ const newRequest=({date,start,action,row,login,name,auto=false,text})=>withUpdate({id:randomUUID().replace(/-/g,'').slice(0,12),date,start,action:action.key,actionName:action.name,colour:row.colour,
+  figures:{count:row.count,averageMs:row.averageMs,maxMs:row.maxMs,within:row.within,fast:row.fast,limitMs:action.limitMs},
+  requestedBy:{login,name},...(auto?{auto:true}:{}),requestedAt:stamp(now()),stageAt:stamp(now()),status:'waiting'},now(),text);
+ // Requests still before Claude and the tests: each makes a new one wait about 50 minutes.
+ const queued=list=>list.filter(r=>['waiting','working','checks','pr'].includes(r.status)).length;
  const agent=async req=>verifyAgentIdentity(String(req.headers.authorization||'').replace(/^Bearer\s+/i,'').trim());
  const failRes=(res,error)=>res.status(error.status||500).json({error:error.status?error.message:'The speed fix request could not be processed.'});
  const shown=(r,list=[])=>{
-  const ahead=r.status==='waiting'?list.filter(o=>o.id!==r.id&&isOpenFix(o.status)&&Date.parse(o.requestedAt)<Date.parse(r.requestedAt)).length:0;
-  return {id:r.id,date:r.date,start:r.start,action:r.action,actionName:r.actionName,colour:r.colour,requestedBy:r.requestedBy?.name||r.requestedBy?.login||'',userId:userId(r),
+  const ahead=r.status==='waiting'?list.filter(o=>o.id!==r.id&&['waiting','working','checks','pr'].includes(o.status)&&Date.parse(o.requestedAt)<Date.parse(r.requestedAt)).length:0;
+  return {id:r.id,date:r.date,start:r.start,action:r.action,actionName:r.actionName,colour:r.colour,requestedBy:r.auto?'Autopilot':r.requestedBy?.name||r.requestedBy?.login||'',userId:r.auto?'':userId(r),auto:Boolean(r.auto),
    requestedAt:r.requestedAt,status:stepKey(r.status),stageAt:r.stageAt||r.claimedAt||r.requestedAt,finishedAt:r.finishedAt||'',prNumber:r.prNumber||null,
    summary:r.summary||'',note:r.note||'',updates:r.updates||[],told:r.told||null,estimate:fixEstimate(r,{now:now(),ahead})};
  };
@@ -99,12 +115,10 @@ export function registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity,hi
     const open=list.find(r=>r.action===action.key&&isOpenFix(r.status));
     if(open)return {already:true,request:shown(open,list)};
     const today=istHour(now()).date;
-    const asked=list.filter(r=>istHour(new Date(r.requestedAt).getTime()).date===today).length;
+    const asked=list.filter(r=>!r.auto&&istHour(new Date(r.requestedAt).getTime()).date===today).length;
     if(asked>=SPEED_FIX_DAILY)fail(`${SPEED_FIX_DAILY} fixes were already asked for today. Ask again tomorrow.`,429);
-    const request=withUpdate({id:randomUUID().replace(/-/g,'').slice(0,12),date,start,action:action.key,actionName:action.name,colour:row.colour,
-     figures:{count:row.count,averageMs:row.averageMs,maxMs:row.maxMs,within:row.within,fast:row.fast,limitMs:action.limitMs},
-     requestedBy:{login,name},requestedAt:stamp(now()),stageAt:stamp(now()),status:'waiting'},now(),`Fix it pressed by ${name||login}. Waiting for Claude to start (it looks every 10 minutes).`);
-    const ahead=list.filter(r=>isOpenFix(r.status)).length;
+    const request=newRequest({date,start,action,row,login,name,text:`Fix it pressed by ${name||login}. Waiting for Claude to start (it looks every 10 minutes).`});
+    const ahead=queued(list);
     await save([...list,request]);
     return {request,ahead};
    });
@@ -131,7 +145,7 @@ export function registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity,hi
   try{
    const claims=await agent(req);
    const taken=await withList(async(list,save)=>{
-    if(list.some(r=>isOpenFix(r.status)&&r.status!=='waiting'))return null; // one fix at a time
+    if(list.some(r=>['working','checks','pr'].includes(r.status)))return null; // one fix at a time; ready ones wait for the night
     const next=list.find(r=>r.status==='waiting');
     if(!next)return null;
     const claimed=withUpdate({...next,status:'working',claimedAt:stamp(now()),stageAt:stamp(now()),runId:String(claims.run_id||'')},now(),'Claude has started: reading the speed figures and the code of this action.');
@@ -140,6 +154,23 @@ export function registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity,hi
    });
    if(!taken)return res.json({request:null});
    res.json({request:taken,context:await context().catch(()=>({}))});
+  }catch(error){failRes(res,error)}
+ });
+
+ // The night window: the oldest fix that passed every test goes live, one at a time.
+ app.post('/api/speed-fix/claim-release',async(req,res)=>{
+  try{
+   await agent(req);
+   if(!inReleaseWindow(now()))return res.json({request:null,reason:'outside the night window'});
+   const taken=await withList(async(list,save)=>{
+    if(list.some(r=>r.status==='releasing'))return null;
+    const next=list.find(r=>r.status==='ready');
+    if(!next)return null;
+    const moved=withUpdate({...next,status:'releasing',stageAt:stamp(now())},now(),'Night window: going live now (about 45 minutes).');
+    await save(list.map(r=>r.id===next.id?moved:r));
+    return moved;
+   });
+   res.json({request:taken});
   }catch(error){failRes(res,error)}
  });
 
@@ -185,4 +216,54 @@ export function registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity,hi
    res.json({request:shown(answer.request,answer.list)});
   }catch(error){failRes(res,error)}
  });
+
+ // Automatic Fix it (owner, 12 Dec 2026). Every 10 minutes on the live server: when the last 2-hour block has ended
+ // (and its figures are saved), each action that was red in it is fixed without a press, unless
+ //  - the block had a release in it, or one ended within 20 minutes before it (a release makes the site slow by itself);
+ //  - the same action was asked for, by anyone, in the last 24 hours (a "no safe fix found" included);
+ //  - 3 automatic fixes were already asked for today;
+ //  - the Automation Centre switch A35 is OFF.
+ // Orange stays with the Fix it button.
+ async function autoCheck(){
+  const at=now(),clock=istHour(at-AUTO_AFTER_MS);
+  const start=clock.hour-clock.hour%BLOCK_HOURS-BLOCK_HOURS,day=start<0?istHour(at-AUTO_AFTER_MS-BLOCK_HOURS*3600000).date:clock.date,block=(start+24)%24;
+  const key=`${day}:${block}`;
+  const seen=(await pool.query('SELECT setting_value FROM app_settings WHERE setting_key=$1',[SPEED_FIX_AUTO_KEY])).rows[0]?.setting_value||{};
+  if(seen.block===key)return {block:key,started:[],skipped:'already judged'};
+  const mark=extra=>pool.query(`INSERT INTO app_settings(setting_key,setting_value,updated_at) VALUES($1,$2::jsonb,NOW()) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value,updated_at=NOW()`,
+   [SPEED_FIX_AUTO_KEY,JSON.stringify({block:key,judgedAt:stamp(at),...extra})]);
+  if(!await autoOn()){await mark({skipped:'A35 is OFF'});return {block:key,started:[],skipped:'A35 is OFF'};}
+  const blockStart=Date.parse(`${day}T${String(block).padStart(2,'0')}:00:00+05:30`),blockEnd=blockStart+BLOCK_HOURS*3600000;
+  const rows=blockRows(await history.day(day),block).rows.filter(r=>r.colour==='red');
+  const made=await withList(async(list,save)=>{
+   const released=startedAt>=blockStart-RESTART_SLOW_MS&&startedAt<blockEnd
+    ||list.some(r=>r.status==='live'&&Date.parse(r.finishedAt)>=blockStart-RESTART_SLOW_MS&&Date.parse(r.finishedAt)<blockEnd);
+   if(released)return {started:[],skipped:'a release in the block'};
+   const today=istHour(at).date;
+   let count=list.filter(r=>r.auto&&istHour(Date.parse(r.requestedAt)).date===today).length;
+   const started=[],skipped=[],next=[...list];
+   for(const row of rows){
+    const action=SPEED_ACTIONS.find(a=>a.key===row.key);
+    if(next.some(r=>r.action===row.key&&(isOpenFix(r.status)||at-Date.parse(r.requestedAt)<SAME_ACTION_MS))){skipped.push(`${row.key}: asked in the last 24 hours`);continue;}
+    if(count>=SPEED_FIX_AUTO_DAILY){skipped.push(`${row.key}: ${SPEED_FIX_AUTO_DAILY} automatic fixes today`);continue;}
+    const request=newRequest({date:day,start:block,action,row,login:AUTOPILOT_LOGIN,name:'Autopilot',auto:true,
+     text:`Autopilot: ${action.name} was red in ${blockLabel(block)}. Fix started without a press. Waiting for Claude to start.`});
+    next.push(request);started.push(request);count++;
+   }
+   if(started.length)await save(next);
+   return {started,skipped:skipped.join('; '),list:next};
+  });
+  await mark({started:made.started.map(r=>r.action),skipped:made.skipped||''});
+  for(const r of made.started){
+   const told=await tell(r,'start',fixEstimate(r,{now:now(),ahead:queued(made.list.filter(o=>o.id!==r.id&&Date.parse(o.requestedAt)<=Date.parse(r.requestedAt)))}));
+   await note(r.id,toldText(told,'issue opened'));
+  }
+  return {block:key,started:made.started.map(r=>r.action),skipped:made.skipped||''};
+ }
+ let timer=null;
+ return {
+  autoCheck,
+  start(){if(timer)return;const tick=()=>autoCheck().catch(e=>console.error('Automatic Fix it check failed:',e?.message||e));timer=setInterval(tick,10*60000);timer.unref?.();setTimeout(tick,60000).unref?.();},
+  stop(){if(timer)clearInterval(timer);timer=null;},
+ };
 }

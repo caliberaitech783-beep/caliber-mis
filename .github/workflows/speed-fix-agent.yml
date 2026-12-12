@@ -3,7 +3,8 @@ name: Speed fix agent
 # Fix it on the dashboard Speed report (owner, 12 Dec 2026). Every 10 minutes this asks Pulse-II for a waiting Fix it
 # request. When there is one, Claude (the sign-in saved in the CLAUDE_CODE_OAUTH_TOKEN secret, or ANTHROPIC_API_KEY when
 # that is saved) prepares the speed fix and the checks run. Autopilot (owner, 12 Dec 2026): when every check passes it is
-# merged and released with no Telegram tap, and the run waits until it is live (scripts/speed-fix-agent.mjs). Claude's
+# merged and released with no Telegram tap, in the night window only (02:00 to 05:00 India time; a fix ready in the day
+# waits, and a night run releases it), and the run waits until it is live (scripts/speed-fix-agent.mjs). Claude's
 # update lines reach the user's progress pop-up through the relay. With no request waiting the run ends in seconds.
 on:
   schedule:
@@ -38,13 +39,13 @@ jobs:
         id: claim
         run: node scripts/speed-fix-agent.mjs claim
       - name: Install
-        if: steps.claim.outputs.found == 'true'
+        if: steps.claim.outputs.mode == 'fix'
         run: npm ci --no-audit --no-fund
       - name: Send Claude's updates to the user's pop-up
-        if: steps.claim.outputs.found == 'true'
+        if: steps.claim.outputs.mode == 'fix'
         run: nohup node scripts/speed-fix-agent.mjs relay > .speed-fix/relay.out 2>&1 &
       - name: Claude prepares the speed fix
-        if: steps.claim.outputs.found == 'true'
+        if: steps.claim.outputs.mode == 'fix'
         uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -55,16 +56,21 @@ jobs:
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(node:*),Bash(npm test:*),Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(ls:*)"
       - name: Open the pull request
         id: publish
-        if: steps.claim.outputs.found == 'true'
+        if: steps.claim.outputs.mode == 'fix'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/speed-fix-agent.mjs publish
       - name: Checks, then merge, release and wait until live
-        if: steps.claim.outputs.found == 'true' && steps.publish.outputs.pr != ''
+        if: steps.claim.outputs.mode == 'fix' && steps.publish.outputs.pr != ''
         env:
           GH_TOKEN: ${{ github.token }}
           SPEED_FIX_PR: ${{ steps.publish.outputs.pr }}
         run: node scripts/speed-fix-agent.mjs finish
+      - name: Night window - release a fix that is ready
+        if: steps.claim.outputs.mode == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/speed-fix-agent.mjs release
       - name: Tell Pulse-II when the run broke
         if: failure() && steps.claim.outputs.found == 'true' && hashFiles('.speed-fix/reported') == ''
         env:

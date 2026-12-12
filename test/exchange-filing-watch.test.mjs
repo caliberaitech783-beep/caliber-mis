@@ -150,7 +150,7 @@ test('a long text is cut, and the key of a filing without a document is its comp
 test('A34 is on the Automation Centre, with a switch, a channel and Mr Mohit Chadda as the reader',()=>{
  const entry=AUTOMATIONS.find(row=>row.key==='exchange-filing');
  assert.deepEqual([entry.code,entry.category],['A34','Company']);
- assert.equal(AUTOMATIONS.at(-1),entry,'new lines go at the end');
+ assert.equal(AUTOMATIONS[AUTOMATIONS.indexOf(entry)-1].code,'A33','new lines go at the end, in code order');
  assert.equal(CHANNEL_AUTOMATION_KEYS.has('exchange-filing'),true);
  assert.deepEqual([...EXCHANGE_FILING_LOGINS],['mohitchadda']);
  const context={misTelegram:{enabled:true},exchangeFilings:{running:true,last:{checkedAt:'x',ok:true,items:481,ours:1,latest:{subject:'Updates',published:'10-Dec-2026 09:00:00'}}}};

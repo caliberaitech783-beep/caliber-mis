@@ -20,7 +20,7 @@ const EVENT_PREFIX={
  'equipment-mismatch':'equipment-mismatch','pulse-pending':'pulse-pending',
  'alias-otp':'alias-otp','alias-shadow':'alias-suspended','alias-weekly':'alias-weekly',
  'transfer-otp':'transfer-otp','equipment-otp':'equipment-otp','vlb-approval-otp':'vlb-approval-otp','employee-move-otp':'employee-move-otp','trip-exception-otp':'trip-exception-otp','category-transfer-otp':'category-transfer-otp','hr-employee-copy':'hr-employee-copy','drive-space':'drive-space','hr-trip-card-days':'hr-trip-card-days','salary-stage':'salary-stage','shift-rule-pending':'shift-rule-pending','exchange-filing':'exchange-filing',
- created:'mis-ticket',resolved:'mis-ticket','scan-batch-report':'scan-batch-report','health-report':'health-report',
+ created:'mis-ticket',resolved:'mis-ticket','scan-batch-report':'scan-batch-report','health-report':'health-report','speed-fix':'speed-fix',
 };
 // Pulse Telegram / WhatsApp message purpose -> automation key.
 const PURPOSE={
