@@ -13,6 +13,9 @@ Where the words come from (`scripts/batch-change-approval.mjs`): a pull request 
 - a commit pushed straight to main must carry the same three lines in its message, or the approver sees "Not written".
 
 The first release that carries this change is still asked with the old message, because the live Pulse-II builds the message; every later ask has the new one. `test/batch-change-approval.test.mjs` checks it.
+# BD hours are read even for a card the transfer dates hold (12 December 2026)
+
+The owner: "Fix the BD Hours issue ... should not be repeated", on a Gauri Pauni card for E58 that read "BD hours not checked: Pulse could not provide them (This asset was not assigned to this site...)". `readHours` (`server/routes/log-book.mjs`) only reads Pulse's breakdown list, so it never refuses a machine for its current site or its transfer history; the card is still held by the save check (`resolveLogBookData`). Never put an assignment check back into the lookup. A shift of another site is still refused. `test/bd-hours-held-card.test.mjs` checks it.
 
 # Pulse transfer history never blanks or blocks entry (11 December 2026)
 
