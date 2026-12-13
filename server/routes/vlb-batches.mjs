@@ -20,6 +20,7 @@ import {createPageReuse,readPageMark,vlbPageReuseMs} from '../services/vlb-page-
 import {vlbBatchActor,batchPmAtSite} from '../rules/vlb-batch-access.mjs';
 import {readFleetBreakdowns,batchLmvRecords,stageDetails,lockVlb,lockLmv,lockDlb,unlockVlb,assertCloseAllowed,markShiftCardOrder,saveFleetDraft,saveFleetEntry,equipmentAssets} from '../rules/vlb-batch-stages.mjs';
 import {twoStageEnabled,batchStage,FLEET_STATUSES} from '../rules/vlb-two-stage.mjs';
+import {batchVehicles} from '../rules/batch-vehicles.mjs';
 import {BATCH_MACHINE_ANSWER_SCHEMA,saveIdleAnswer,clearMachineAnswer,saveBulkAnswers,clearBulkAnswers} from '../rules/batch-machine-answers.mjs';
 import {consumeApprovalOtp,liveApprovalOtps,publicApprovalOtp} from '../services/vlb-approval-otp.mjs';
 import {batchStageWaits} from '../rules/vlb-batch-queue.mjs';
@@ -89,7 +90,7 @@ async function details(client,batch,req,{kept=false,fork=null,timer=null}={}){
   const zeroTripEntries=await readVlbZeroTripEntries(db,batch);
   return {requests,audit,approvalOtps,zeroTripEntries};
  });
- const masters=sideRead(fork,client,async db=>({assets:twoStageEnabled()?await equipmentAssets(db,{kept}):undefined,lmvRecords:await batchLmvRecords(db,batch)}));
+ const masters=sideRead(fork,client,async db=>({assets:twoStageEnabled()?await batchVehicles(db,batch,await equipmentAssets(db,{kept}),batch.closed_at?[]:await req.readVehicleTransfers?.(db)):undefined,lmvRecords:await batchLmvRecords(db,batch)}));
  const pulse=Promise.resolve(req.readCoveragePulse?.());pulse.catch(()=>{});
  // The card's revision is read from the card itself, not from the stored snapshot. A change that
  // does not pass through the card form (Pulse BD hours repair, 18 Nov 2026) raised the card's
@@ -181,6 +182,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   req.batchActor.admin=admin;req.batchActor.canCreate=req.batchActor.mis||admin;
   req.batchActor.siteEditor=allowSiteEditor&&Boolean(req.logBookScope?.sites?.length);
   if(!req.batchActor.login||!req.batchActor.siteEditor&&!req.batchActor.mis&&!req.batchActor.pm&&!admin)fail('Only authorized MIS users and site Project Managers can use VLB batches.',403);
+  req.readVehicleTransfers=logBookOps?.readTransfers;
   req.readCoveragePulse=()=>coveragePulseRows(req);res.set('Cache-Control','no-store');await fn(req,res);
  }catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e)}};
  const editRoute=fn=>handle(fn,true);
@@ -366,14 +368,14 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
  app.post('/api/vlb-batches/hr-gate/otp/verify',...protect,handle(async(req,res)=>{
   res.json(await verifyHrGateOtp(pool,{id:req.body.id,otp:req.body.otp,login:req.batchActor.login,siteAllowed:site=>siteAllowed(req.logBookScope,site)}));
  }));
- app.post('/api/vlb-batches/:id/close',...protect,handle(async(req,res)=>{const pulseRows=await coveragePulseRows(req);await batchTransaction(req,async(client,batch)=>{
+ app.post('/api/vlb-batches/:id/close',...protect,handle(async(req,res)=>{const [pulseRows,transfers]=await Promise.all([coveragePulseRows(req),req.readVehicleTransfers?.()]);await batchTransaction(req,async(client,batch)=>{
   if(!mayClose(batch,req.batchActor))fail(twoStageEnabled()?'Only the active batch owner or an MIS administrator can close this batch.':'Only the active batch owner can close this batch.',403);
   if(batch.closed_at)return;
   // While locking is paused Close batch does Lock VLB and Lock LMV first, with their own checks.
   // One Close runs up to four steps (Lock VLB, Lock LMV, Lock DLB, the close check) and each read the whole
   // Equipment master again while the batch lock was held. It is read once here, inside the same transaction,
   // and each step gets its own copy of the list.
-  const master=twoStageEnabled()?await equipmentAssets(client):undefined;
+  const master=twoStageEnabled()?await batchVehicles(client,batch,await equipmentAssets(client),transfers):undefined;
   const assets=()=>master?.map(asset=>({...asset}));
   if(twoStageEnabled()&&batchLocksPaused()){
    if(batchStage(batch)==='vlb_open')batch=await lockVlb(client,batch,req.batchActor.login,{assets:assets(),pulseRows});
@@ -391,9 +393,10 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   if(!isOwner(batch,req.batchActor)&&!req.batchActor.admin&&!req.batchActor.mis)fail('Only the batch owner, an MIS user or an MIS administrator marks the order of the cards.',403);
   await markShiftCardOrder(client,batch,req.body||{},req.batchActor.login);
  });res.json(await actionAnswer(req));}));
- app.post('/api/vlb-batches/:id/lock-vlb',...protect,handle(async(req,res)=>{const pulseRows=await coveragePulseRows(req);await batchTransaction(req,async(client,batch)=>{
+ app.post('/api/vlb-batches/:id/lock-vlb',...protect,handle(async(req,res)=>{const [pulseRows,transfers]=await Promise.all([coveragePulseRows(req),req.readVehicleTransfers?.()]);await batchTransaction(req,async(client,batch)=>{
   if(!isOwner(batch,req.batchActor)&&!req.batchActor.admin)fail('Only the active batch owner can lock VLB for this batch.',403);
-  await lockVlb(client,batch,req.batchActor.login,{pulseRows});
+  const assets=await batchVehicles(client,batch,await equipmentAssets(client),transfers);
+  await lockVlb(client,batch,req.batchActor.login,{assets,pulseRows});
  });res.json(await actionAnswer(req));}));
  app.post('/api/vlb-batches/:id/lock-lmv',...protect,handle(async(req,res)=>{const pulseRows=await coveragePulseRows(req);await batchTransaction(req,async(client,batch)=>{
   if(!isOwner(batch,req.batchActor)&&!req.batchActor.admin)fail('Only the active batch owner or an MIS administrator can lock LMV.',403);
@@ -411,7 +414,9 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
  app.get('/api/vlb-batches/:id/fleet',...protect,editRoute(async(req,res)=>{
   const db=await pool.connect();let info;
   const pulseRows=await coveragePulseRows(req);
-  try{info=await stageDetails(db,await visible(db,req.params.id,req),{pulseRows});}finally{db.release();}
+  try{const batch=await visible(db,req.params.id,req);
+   const assets=await batchVehicles(db,batch,await equipmentAssets(db),await req.readVehicleTransfers?.(db));
+   info=await stageDetails(db,batch,{assets,pulseRows});}finally{db.release();}
   void prefetchFleetBreakdownRows(req.batchActor.login);
   res.json({stage:info.stage,fleet:info.fleet||[],fleetProgress:info.fleetProgress||null,machines:info.machines||[],holds:info.holds||[],closeBlockers:info.closeBlockers||[],statuses:FLEET_STATUSES,machineReport:info.machineReport||null});
  }));
@@ -425,19 +430,21 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
  // A VLB or LMV machine with no card and nothing in Pulse-1: an idle reason by hand (owner, 25 Nov 2026;
  // server/rules/batch-machine-answers.mjs). What Pulse-1 holds is read by itself for Machine coverage.
  app.put('/api/vlb-batches/:id/machines/:assetId/answer',...protect,editRoute(async(req,res)=>{
+  const transfers=String(req.body?.book).trim()==='vlb'?await req.readVehicleTransfers?.():undefined;
   if(!/^\d+$/.test(req.params.assetId))fail('Invalid machine.',400);
   res.json(await batchTransaction(req,async(client,batch)=>{
    if(!mayEnterFleet(batch,req.batchActor))fail('Only the batch owner, an MIS user or an MIS administrator can answer machines for this batch.',403);
-   const saved=await saveIdleAnswer(client,batch,req.params.assetId,req.body||{},req.batchActor.login);
+   const saved=await saveIdleAnswer(client,batch,req.params.assetId,req.body||{},req.batchActor.login,transfers);
    await auditVlbBatch(client,batch,req.batchActor.login,'machine_answer_idle',{assetId:req.params.assetId,book:saved.book,status:saved.status,reason:saved.reason});
    return saved;
   }));
  }));
  // Machine roster (owner, 26 Nov 2026): one answer for every ticked machine of a book, all saved or none; and clear them.
  app.put('/api/vlb-batches/:id/machines/answers',...protect,editRoute(async(req,res)=>{
+  const transfers=String(req.body?.book).trim()==='vlb'?await req.readVehicleTransfers?.():undefined;
   res.json(await batchTransaction(req,async(client,batch)=>{
    if(!mayEnterFleet(batch,req.batchActor))fail('Only the batch owner, an MIS user or an MIS administrator can answer machines for this batch.',403);
-   const saved=await saveBulkAnswers(client,batch,req.body||{},req.batchActor.login);
+   const saved=await saveBulkAnswers(client,batch,req.body||{},req.batchActor.login,transfers);
    await auditVlbBatch(client,batch,req.batchActor.login,'machine_answer_bulk',{book:saved.book,status:saved.status,reason:saved.reason,assetIds:saved.assetIds});
    return saved;
   }));
@@ -476,7 +483,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
    return saveFleetEntry(client,batch,req.params.assetId,req.body||{},req.batchActor.login,{allowEditSaved:Boolean(req.batchActor.mis||req.batchActor.admin||req.batchActor.siteEditor&&!batch.closed_at),resolve:logBookOps.resolve,insert:logBookOps.insert,applyHours:data=>logBookOps.applyHours(data,req.batchActor.login,readHours),readHours});
   });
   // The machine list for the page is read after the commit (see actionAnswer).
-  const pulseRows=await coveragePulseRows(req);const info=await actionAnswer(req,(db,batch)=>stageDetails(db,batch,{pulseRows}));
+  const pulseRows=await coveragePulseRows(req);const info=await actionAnswer(req,async(db,batch)=>stageDetails(db,batch,{assets:await batchVehicles(db,batch,await equipmentAssets(db),entryTransfers),pulseRows}));
   res.json({record,fleet:info.fleet,fleetProgress:info.fleetProgress,closeBlockers:info.closeBlockers,machineReport:info.machineReport});
  }));
  const ensureReopenRequest=async(client,batch,req,reason)=>{

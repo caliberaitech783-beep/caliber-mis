@@ -128,3 +128,13 @@ export function attachTransferHistory(assets=[],transfers=[]){
  }
  return assets.map(asset=>({...asset,transferHistory:histories.get(String(asset.id))||[]}));
 }
+
+// Keep eligible doors in the options response even if the latest transfer
+// reached Pulse before the equipment master. The picker and save check the date.
+export function visibleForEntry(asset,allowed){
+ const history=asset.transferHistory||[];
+ return allowed(currentSite(asset))||
+  history.some(t=>(!t.status||t.status==='Completed')&&
+   ((t.source&&allowed(t.source))||(date(t.transferDate)&&t.destination&&allowed(t.destination))))||
+  pendingTransfers(asset,history).some(t=>allowed(t.destination));
+}
