@@ -63,3 +63,32 @@ test('scan validation and save masters receive the same remote entry transfer hi
  const read=new Function('pool','readScanMasters','readTransferHistory','equipmentAliasAttacher','attachTransferHistory','scanEquipmentMasters','return async(client=pool)=>{'+body+'}')(null,async()=>({rows:[{id:51,master_name:'Equipment master',record_data:{door,currentLocation:destination}}]}),async local=>{assert.deepEqual(local,[]);return [move];},async()=>rows=>rows,attachTransferHistory,rows=>rows.map(row=>({...row.record_data,id:String(row.id)})));
  const result=await read();assert.equal(result.assets[0].transferHistory[0].transferNo,'VT-E51');assert.equal(result.equipment[0].transferHistory[0].transferNo,'VT-E51');
 });
+
+// E51 (10 Dec) and E57 / E58 (12 Dec 2026) left Gauri Pauni for Sasti and then Majri. Their scanned
+// cards of earlier dates were held at Gauri Pauni although the manual save took them: the fleet Pulse
+// gives the scan gate no longer listed them, so the gate read them as not registered.
+test('a vehicle the Pulse fleet no longer lists is judged by its transfer dates, as the manual save does',()=>{
+ const e57='E57-MH34BZ5696',majri='Majri OC',lalpeth='Lalpeth OC';
+ const row=(from,to,transferDate,more={})=>({equipmentMasterId:'57',source:from,destination:to,transferDate,status:'Completed',...more});
+ const history=[row(lalpeth,majri,'2026-11-12',{destinationAcceptedAt:'2026-11-12T12:06:00.000Z'}),row(majri,source,'2026-11-12',{destinationAcceptedAt:'2026-11-14T06:11:00.000Z'}),row(source,destination,'2026-12-12'),row(destination,majri,'2026-12-12')];
+ const linked=attachTransferHistory([{id:'57',door:e57,category:'Vehicle',currentLocation:majri},{id:'9',door:'E9-MH34AA0009',category:'Vehicle',currentLocation:majri}],history);
+ // The fleet of the site: other vehicles only.
+ const others=[{id:'pulse-1',door:'E60-MH34BZ0001',category:'Vehicle',currentLocation:source}];
+ const issues=(location,bookDate,doorText='E57',rows=others)=>{const draft={doorText,location,bookDate};return scanFleetIssues(scanFleetForEntryDate(rows,linked,draft),draft);};
+ for(const date of ['2026-11-12','2026-12-03','2026-12-12'])assert.deepEqual(issues(source,date),[],date);
+ assert.equal(issues(source,'2026-12-13').length,1);
+ assert.equal(issues(source,'2026-11-11').length,1);
+ assert.deepEqual(issues(destination,'2026-12-12'),[]);
+ assert.equal(issues(destination,'2026-12-03').length,1);
+ // A machine with no transfer history is still unknown, wherever the stored master holds it.
+ assert.equal(issues(majri,'2026-12-03','E9')[0].reason,'unknown-machine');
+ // A fleet row for the same door always answers by itself: nothing is added beside it.
+ const listed=[...others,{id:'pulse-57',door:e57,category:'Vehicle',currentLocation:majri}];
+ assert.equal(scanFleetForEntryDate(listed,linked,{doorText:'E57',location:source,bookDate:'2026-12-03'}).length,listed.length);
+ assert.deepEqual(issues(source,'2026-12-03','E57',listed),[]);
+});
+test('stored holds of vehicles that left the site are judged again (signature 7)',()=>{
+ const draft={doorText:'E57',location:source,bookDate:'2026-12-03'};
+ const previous=JSON.parse(scanFleetSignature(draft));assert.equal(previous[0],7);previous[0]=6;
+ assert.equal(scanFleetReviewNeedsRefresh({draft,raw_fields:{fleetReview:{signature:JSON.stringify(previous),issues:[{door:'E57'}],error:''}}},'reader'),true);
+});

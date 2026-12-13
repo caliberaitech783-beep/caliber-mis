@@ -5,13 +5,15 @@ import {telegramFetch} from '../services/telegram-fetch.mjs';
 import {automationOn} from '../services/automation-switches.mjs';
 import {siteReportBanner,speedReportBanner} from '../services/site-report-banner.mjs';
 import {batchReportCard} from '../services/batch-report-card.mjs';
-import {AUTOMATION_CHANNELS_SCHEMA,linkChannelFromPost,noteChannelMembership,queueChannelCopy} from '../services/automation-channels.mjs';
+import {AUTOMATION_CHANNELS_SCHEMA,automationChannelFor,linkChannelFromPost,noteChannelMembership,queueChannelCopy} from '../services/automation-channels.mjs';
 const digest=value=>createHash('sha256').update(String(value)).digest('hex');
 const key='mis-telegram';
 const webhook='https://pulse-ll.cmll.in/api/mis-telegram/webhook';
 // channel_post + my_chat_member (16 Nov 2026): linking an automation's Telegram channel by a posted code,
 // and noticing when the bot is removed from such a channel.
 export const MIS_TELEGRAM_UPDATES=['message','callback_query','channel_post','my_chat_member'];
+// Buttons that may be tapped in an automation's channel, and the automation whose linked channel it must be.
+const CHANNEL_BUTTONS=[['bca:','batch-change-approval']];
 // The bot's command menu (owner, 28 Nov 2026), set on Telegram at every start so it always matches the replies below.
 export const MIS_BOT_COMMANDS=[
  {command:'start',description:'Welcome and how to connect'},
@@ -107,15 +109,21 @@ export function registerMisTelegram(app,{pool,store,requireSession,fetchImpl=tel
  app.post('/api/mis-telegram/webhook',wrap(async(req,res)=>{
   const config=await read();if(!equal(req.get('X-Telegram-Bot-Api-Secret-Token'),config.webhookSecret))return res.status(403).json({error:'Invalid webhook authentication.'});
   // A tapped button (urgent release Approve / Reject). Only a private chat linked to an MIS login counts.
+  // Also (owner, 12 Dec 2026, "OTP OPEN BATCHES"): a batch change Approve / Reject in the channel linked to its
+  // Automation Centre line. There the person is the one who tapped: their Telegram id is their own private chat's id,
+  // so only the logins linked to that private chat count, and the approval route still accepts only Mohit Chadda or Dhruv.
   const query=req.body?.callback_query;
   if(query){
    let answer='This button is no longer active.';
    try{
-    const chatId=String(query.message?.chat?.id||''),fromId=String(query.from?.id||'');
-    if(config.enabled&&onCallback&&chatId&&chatId===fromId&&query.message?.chat?.type==='private'){
-     const {rows}=await pool.query('SELECT login_name FROM mis_telegram_links WHERE chat_id=$1',[chatId]);
+    const chatId=String(query.message?.chat?.id||''),fromId=String(query.from?.id||''),data=String(query.data||'');
+    const own=chatId&&chatId===fromId&&query.message?.chat?.type==='private';
+    const channelKey=!own&&query.message?.chat?.type==='channel'&&/^[1-9]\d{0,18}$/.test(fromId)?CHANNEL_BUTTONS.find(([prefix])=>data.startsWith(prefix))?.[1]:null;
+    const inChannel=Boolean(channelKey)&&(await automationChannelFor(pool,channelKey))?.chatId===chatId;
+    if(config.enabled&&onCallback&&chatId&&(own||inChannel)){
+     const {rows}=await pool.query('SELECT login_name FROM mis_telegram_links WHERE chat_id=$1',[fromId]);
      const keyboard=query.message?.reply_markup?.inline_keyboard;
-     const result=await onCallback({data:String(query.data||''),logins:rows.map(row=>row.login_name),chatId,...(Array.isArray(keyboard)?{keyboard}:{})});
+     const result=await onCallback({data,logins:rows.map(row=>row.login_name),chatId:fromId,...(Array.isArray(keyboard)?{keyboard}:{})});
      if(result?.answer)answer=result.answer;
      // Telegram gives the shown text without its HTML; its entities keep the bold and link after the edit.
      // buttons (attendance summary, 29 Nov 2026): the keyboard the handler wants after the tap. keepOtherButtons: only the

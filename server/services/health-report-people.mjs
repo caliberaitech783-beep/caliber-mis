@@ -38,12 +38,18 @@ export async function healthReportPeopleCheck(pool,settings){
  const resolved=people.length?(await resolveRecipients(pool,people)).people:[];
  const linked=new Set((await pool.query('SELECT login_name FROM mis_telegram_links').catch(()=>({rows:[]}))).rows.map(row=>loginOf(row.login_name)));
  const owner=await ownerTelegramLogins(pool).catch(()=>[]);
+ // A login typed with a spelling Pulse-II does not have is said so, not shown as "not connected" (12 Dec 2026:
+ // 12 of the 22 Fix it logins from a sheet were spelled differently, e.g. "sakibchause" for the login "sakib").
+ const known=await pool.query("SELECT record_data FROM master_records WHERE master_name='Users & employees'")
+  .then(({rows})=>new Set(rows.filter(r=>!r.record_data?.sourceMissing).map(r=>loginOf(r.record_data?.login)).filter(Boolean))).catch(()=>null);
  return {
   owner:owner.map(login=>({login,telegramLinked:linked.has(login)})),
   people:resolved.map(person=>{
-   const ready=person.logins.some(name=>linked.has(name));
+   // A login typed in capitals is the same login: Telegram links are kept in lowercase.
+   const ready=person.logins.some(name=>linked.has(loginOf(name)));
    return {entry:person.entry,logins:person.logins,telegramLinked:ready,
     note:!person.logins.length?'No Pulse-II user has this mobile number. Add it to the Users & employees record, or enter the login.'
+     :!person.mobile&&known&&!ready&&!person.logins.some(name=>known.has(loginOf(name)))?'No Pulse-II user has this login. Check the spelling on the Users & employees page.'
      :(person.mobile?'Pulse-II login '+person.logins.join(', ')+'. ':'')+(ready?'Telegram connected.':'Telegram not connected yet: press Connect my Telegram on the Telegram Integration page.')};
   }),
  };

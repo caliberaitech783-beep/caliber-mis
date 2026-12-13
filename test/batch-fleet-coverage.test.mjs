@@ -212,7 +212,11 @@ test('the batch routes read the Pulse-1 copy before the batch lock, with a time 
  const route=read('server/routes/vlb-batches.mjs');
  assert.doesNotMatch(route,/machines\/:assetId\/pulse/,'no Fetch Pulse-1 by hand any more');
  assert.match(route,/const coveragePulseRows=async req=>\{[\s\S]*?Promise\.race\(\[prefetchFleetBreakdownRows\(req\.batchActor\?\.login\)[\s\S]*?5000/);
- for(const action of ['close','lock-vlb','lock-lmv'])assert.ok(route.includes("app.post('/api/vlb-batches/:id/"+action+"',...protect,handle(async(req,res)=>{const pulseRows=await coveragePulseRows(req);await batchTransaction("),action+' reads Pulse-1 before its lock');
+ for(const action of ['close','lock-vlb','lock-lmv']){
+  const beforeLock=route.split("app.post('/api/vlb-batches/:id/"+action+"'")[1].split('await batchTransaction(')[0];
+  assert.ok(beforeLock.includes('coveragePulseRows(req)'),action+' reads Pulse-1 before its lock');
+  if(action!=='lock-lmv')assert.ok(beforeLock.includes('await Promise.all([coveragePulseRows(req),req.readVehicleTransfers?.()])'),action+' also awaits transfers before its lock');
+ }
  assert.match(route,/app\.put\('\/api\/vlb-batches\/:id\/machines\/:assetId\/answer'[\s\S]*?machine_answer_idle/);
  assert.match(route,/app\.delete\('\/api\/vlb-batches\/:id\/machines\/:assetId\/answer'[\s\S]*?machine_answer_cleared/);
  assert.match(route,/await pool\.query\(BATCH_MACHINE_ANSWER_SCHEMA\)/);

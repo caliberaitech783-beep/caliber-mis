@@ -59,3 +59,25 @@ export function blockRows(hours,startHour,span=BLOCK_HOURS){
  return {rows,colour:worstColour(rows.map(r=>r.colour)),calls:rows.reduce((n,r)=>n+r.count,0)};
 }
 export const blockLabel=start=>`${String(start).padStart(2,'0')}:00–${String(start+BLOCK_HOURS).padStart(2,'0')}:00`;
+
+// Hour by hour, against the hour before (owner, 12 Dec 2026: "10 seconds, next hour 8: improvement, green; then 6,
+// green again; then 9, above 8: red"). Each hour with calls is compared, by its average shown to 0.1 s, with the
+// latest earlier hour of the same day that had calls (an empty hour in between is skipped):
+//   'better' = faster than that hour (green), 'worse' = slower (red), 'same' = equal to 0.1 s (grey),
+//   'first'  = the first hour of the day with calls: nothing to compare with (grey), 'none' = no calls.
+// The speed rule colour (speedColour) still judges each hour against its limit; it is shown in the cell's title.
+export function hourTrend(hours,actionKey){
+ let previous=null;
+ return Array.from({length:24},(_,hour)=>{
+  const f=hours?.[hour]?.[actionKey];
+  if(!f?.count)return {hour,trend:'none'};
+  const averageMs=Math.round(f.totalMs/f.count),tenths=Math.round(averageMs/100);
+  const out={hour,averageMs,count:f.count,trend:'first'};
+  if(previous){
+   out.previousHour=previous.hour;out.previousMs=previous.averageMs;out.changeMs=averageMs-previous.averageMs;
+   out.trend=tenths<previous.tenths?'better':tenths>previous.tenths?'worse':'same';
+  }
+  previous={hour,averageMs,tenths};
+  return out;
+ });
+}

@@ -11,3 +11,7 @@ node_modules/
 ocr-model-cache/
 
 security-checks/
+
+# Python bytecode (the test suite runs scripts/*.py, which writes these)
+__pycache__/
+*.pyc

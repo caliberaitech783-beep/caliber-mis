@@ -32,3 +32,23 @@ export function databasePoolMax(env = process.env) {
   const value = Number(env.MIS_DATABASE_POOL_MAX);
   return Number.isInteger(value) && value >= 1 && value <= 50 ? value : 10;
 }
+
+// How long a pooled connection may sit unused before it is closed, and the TCP keep-alive that holds it open
+// (owner's Azure charts, 12 Dec 2026: 22,700 new database connections a day). With 30 s every quiet half-minute
+// closed connections that the next busy moment opened again, each opening a fresh TLS handshake and a new
+// PostgreSQL process. MIS_DATABASE_IDLE_SECONDS: 10 to 1800, default 300 (5 minutes). keepAlive sends a TCP
+// probe every 60 s, so an idle connection is not dropped silently by the network on the way to Azure
+// (Azure closes outbound flows idle for about 4 minutes), and a dead one is found before it is handed out.
+export function databaseIdleMs(env = process.env) {
+  const value = Number(env.MIS_DATABASE_IDLE_SECONDS);
+  return (Number.isFinite(value) && value >= 10 && value <= 1800 ? Math.round(value) : 300) * 1000;
+}
+export function databasePoolSettings(env = process.env, { max = databasePoolMax(env) } = {}) {
+  return {
+    max,
+    idleTimeoutMillis: databaseIdleMs(env),
+    connectionTimeoutMillis: 10000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 60000,
+  };
+}

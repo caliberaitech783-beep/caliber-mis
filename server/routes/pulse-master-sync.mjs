@@ -121,6 +121,13 @@ export async function applyPulseSnapshot(pool,input,selectedNames=PULSE_MASTER_N
 // filled Pulse's database connections and its own sign-in timed out (10 Nov 2026). A breakdown or a
 // transfer completed in Pulse is seen at the latest after this window; a recheck reads fresh at once.
 export const PULSE_FEED_REUSE_MS=20000,PULSE_FLEET_REUSE_MS=30000;
+// A Pulse transfer-history copy younger than this answers every caller without a new read.
+export const TRANSFER_FRESH_MS=30_000;
+// After a failed read, callers that accept stored transfers (staleMs) are not made to wait on Pulse again for this long.
+export const TRANSFER_FAILURE_HOLD_MS=30_000;
+// Those callers stop waiting on a read running this long (the old per-call wait), and any read running past
+// TRANSFER_ABANDON_MS is given up so the next caller starts a new one.
+export const TRANSFER_SLOW_MS=6_000,TRANSFER_ABANDON_MS=60_000;
 export function createPulseMasterSync({pool,stateFile,credentialStore,sharedSignIn,fetchImpl=fetch,onSnapshot=null,now=Date.now}){
  // Real-time checks that run after every applied snapshot (equipment alias redundancy and shadowing).
  const afterSnapshot=async()=>{if(!onSnapshot)return;try{await onSnapshot();}catch(e){console.error("Pulse snapshot follow-up failed:",e?.message||e);}};
@@ -196,9 +203,21 @@ export function createPulseMasterSync({pool,stateFile,credentialStore,sharedSign
  const service={
    status,
    // Read-only: Pulse transfers are not part of the local hourly master copy.
-   async readTransferHistory(){
+   // staleMs (the saves and entry lists only): a copy younger than staleMs answers at once while one
+   // read refreshes it behind, and a failed read answers at once for TRANSFER_FAILURE_HOLD_MS, so the
+   // caller uses its stored transfers instead of waiting on Pulse again (12 Dec 2026: auto-saves waited
+   // up to 6 s each on this read, holding a database connection). Without staleMs: as before.
+   async readTransferHistory({staleMs=0}={}){
      const key=token||'shared',cached=transferReads.get(key);
-     if(cached&&(cached.pending||now()-cached.at<30000))return structuredClone(await (cached.pending||cached.rows));
+     if(cached?.rows&&now()-cached.at<TRANSFER_FRESH_MS)return structuredClone(cached.rows);
+     if(staleMs>0){
+       if(cached?.rows&&now()-cached.at<staleMs){if((!cached.pending||now()-cached.since>=TRANSFER_ABANDON_MS)&&!(cached.failedAt&&now()-cached.failedAt<TRANSFER_FAILURE_HOLD_MS))void service.readTransferHistory().catch(()=>{});return structuredClone(cached.rows);}
+       if(cached?.failedAt&&now()-cached.failedAt<TRANSFER_FAILURE_HOLD_MS)throw cached.error;
+       // A read already running for TRANSFER_SLOW_MS counts as failed for these callers: they do not wait on it.
+       if(cached?.pending&&now()-cached.since>=TRANSFER_SLOW_MS&&now()-cached.since<TRANSFER_ABANDON_MS)throw Object.assign(new Error('Pulse transfer history took too long.'),{status:503});
+     }
+     // A read that never answers is given up after TRANSFER_ABANDON_MS, so the copy can be refreshed again.
+     if(cached?.pending&&now()-cached.since<TRANSFER_ABANDON_MS)return structuredClone(await cached.pending);
      const pending=(async()=>{
      // Use the native transfer workflow, whose visibility is independent of master-menu selections.
      const transfers=token
@@ -214,9 +233,10 @@ export function createPulseMasterSync({pool,stateFile,credentialStore,sharedSign
        return [{...t,...(localId?{equipmentMasterId:localId}:{})}];
      });
      })();
-     transferReads.set(key,{pending});
-     try{const rows=await pending;transferReads.set(key,{rows,at:now()});return structuredClone(rows);}
-     catch(error){transferReads.delete(key);throw error;}
+     // The last good copy stays readable while the new read runs.
+     transferReads.set(key,{...(cached?.rows?{rows:cached.rows,at:cached.at}:{}),pending,since:now()});
+     try{const rows=await pending;if(transferReads.get(key)?.pending===pending)transferReads.set(key,{rows,at:now()});return structuredClone(rows);}
+     catch(error){if(transferReads.get(key)?.pending===pending)transferReads.set(key,{...(cached?.rows?{rows:cached.rows,at:cached.at}:{}),failedAt:now(),error});throw error;}
    },
    async readEquipmentMasters(actor,site,{fresh=false}={}){
      // Simultaneous reads share one request, and a snapshot answers later reads for a short
