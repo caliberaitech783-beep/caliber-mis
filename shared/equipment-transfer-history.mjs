@@ -83,7 +83,9 @@ export function assetAtSiteOnDate(asset={},transfers=[],site='',bookDate=''){
   const source=canonicalSiteName(transfer.source),destination=canonicalSiteName(transfer.destination);
   if(destination!==current)return false;
   if(day>transfer.transferDate)return target===current;
-  if(day===transfer.transferDate)return target===current||target===source;
+  // Two transfers of one date (E57: Gauri Pauni to Sasti to Majri on 12 Dec 2026): every site of that
+  // date's chain may enter the date, as the save's entry windows allow, so the walk goes on to the source.
+  if(day===transfer.transferDate&&(target===current||target===source))return true;
   current=source;
  }
  return target===current;
