@@ -181,8 +181,12 @@ export function registerBatchChangeApproval(app,{pool,verifyPrIdentity,verifyRel
     const {rows}=await client.query('SELECT DISTINCT chat_id FROM mis_telegram_links WHERE login_name=ANY($1::text[])',[approvers]);
     const buttons=[[{text:kind==='release'?'✅ Approve release':`✅ Approve PR #${pr}`,callback_data:`bca:${id}:a`},{text:'❌ Reject',callback_data:`bca:${id}:r`}]];
     const text=batchApprovalMessage(request);
-    let sent=0;for(const row of rows){try{if(await sendButtons(row.chat_id,text,buttons,{parse_mode:'HTML'}))sent++;}catch{}}
-    if(!sent)fail('Neither Mohit Chadda nor Dhruv has Telegram linked to MIS, so no approval could be asked.',503);
+    // Why nothing was sent, in the check's log (13 Dec 2026: every failure read "nobody linked", whatever the cause).
+    let sent=0,off=false,refused='';for(const row of rows){try{if(await sendButtons(row.chat_id,text,buttons,{parse_mode:'HTML'}))sent++;else off=true;}catch(error){refused||=clean(error?.publicMessage||error?.message||'',200);}}
+    if(!sent)fail(!rows.length?'Neither Mohit Chadda nor Dhruv has Telegram linked to MIS, so no approval could be asked.'
+     :refused?`Telegram did not take the approval message: ${refused}`
+     :off?'The Pulse-II Telegram bot is switched off or its webhook is not ready (Telegram Integration page), so no approval could be asked.'
+     :'No approval could be asked on Telegram.',503);
     // The channel copy: a failed post never stops the request, the approvers already have it.
     let channel=false;try{const chatId=await channelFor();if(chatId)channel=Boolean(await sendButtons(chatId,text,buttons,{parse_mode:'HTML'}));}catch{}
     const at=now(),row={id,...request,status:'awaiting',requestedAt:new Date(at).toISOString(),expiresAt:new Date(at+BATCH_APPROVAL_TTL_MINUTES*60000).toISOString()};
