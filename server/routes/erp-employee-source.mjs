@@ -5,6 +5,7 @@ import {needsDriverConfirm,driverConfirmQuestion,fetchRefusal,employeeDesignatio
 import {readScanMasters} from '../services/scan-master-cache.mjs';
 import {SCAN_MASTER_NAMES} from '../services/a-form-people-index.mjs';
 import {employeeSiteOn,isBookDate} from '../../shared/employee-site-moves.mjs';
+import {trialWritten} from '../../shared/trial-id.mjs';
 export const EMPLOYEE_FIND_SQL="SELECT id,record_data FROM master_records WHERE master_name='Employee master' AND (upper(record_data->>'caliberId')=ANY($1::text[]) OR upper(record_data->>'employeeId')=ANY($1::text[]) OR upper(record_data->>'caliberCode')=ANY($1::text[]) OR (COALESCE(record_data->>'caliberCode','')='' AND upper(COALESCE(record_data->>'caliberId',record_data->>'employeeId')) ~ '^(CMPL|CMLL)?[0-9]+$' AND ('CMLL'||substring(COALESCE(record_data->>'caliberId',record_data->>'employeeId') from '[0-9]+$'))=ANY($1::text[])) OR (COALESCE(record_data->>'caliberId',record_data->>'employeeId','')='' AND upper(record_data->>'employeeCode')=ANY($1::text[])))";
 // A person says, once, that this employee drives or operates although the designation says otherwise.
 // The mark stays on the employee, so the scan does not stop his or her later cards for this reason.
@@ -31,10 +32,15 @@ export function registerErpEmployees(app,{pool,requireSession,requireAdministrat
   const bookDate=isBookDate(req.body.bookDate)?req.body.bookDate:'';
   // With a card site given, that site (already checked against the login) and the card's date decide.
   const allowed=row=>location?employeeAtLocation(row,location,bookDate):scope.sites===null||displaySiteSelection(row.site||row.location||row.currentLocation).some(site=>siteAllowed(scope,site));
-  const id=String(req.body.caliberId||'').trim().toUpperCase();
+  const typed=String(req.body.caliberId||'').trim().toUpperCase(),written=trialWritten(typed,bookDate);
+  let id=written[0]||typed;
   if(!/^([A-Z0-9-]{1,40}|TF\/\d{4}-\d{2}\/\d{1,6})$/.test(id))return res.status(400).json({error:'Enter a valid Employee ID or Caliber ID.'});
-  const references=employeeReferenceVariants(id);
-  const found=(await pool.query(EMPLOYEE_FIND_SQL,[references])).rows;
+  let found=(await pool.query(EMPLOYEE_FIND_SQL,[employeeReferenceVariants(id)])).rows;
+  for(const earlier of written.slice(1)){
+   if(found.length)break;
+   found=(await pool.query(EMPLOYEE_FIND_SQL,[employeeReferenceVariants(earlier)])).rows;
+   if(found.length)id=earlier;
+  }
   const listed=found.filter(row=>employeeOnHrList(row.record_data));
   // Kept for the cards already saved, but not on HR's list: never fetched for a new card.
   if(found.length&&!listed.length)return res.status(403).json({error:fetchRefusal(found[0].record_data,location,bookDate),refresh:true});
@@ -86,7 +92,7 @@ export function registerErpEmployees(app,{pool,requireSession,requireAdministrat
  app.post('/api/log-books/employee-refresh',requireSession,requireAdministrator,answered(async(req,res)=>{
   const scope=await getSiteScope(req.session),location=String(req.body.location||'').trim();
   if(scope.sites!==null||location)requireLogBookSite(scope,location);
-  const id=String(req.body.caliberId||'').trim().toUpperCase();
+  const typed=String(req.body.caliberId||'').trim().toUpperCase(),id=trialWritten(typed,isBookDate(req.body.bookDate)?req.body.bookDate:'')[0]||typed;
   if(!/^([A-Z0-9-]{1,40}|TF\/\d{4}-\d{2}\/\d{1,6})$/.test(id))return res.status(400).json({error:'Enter a valid Employee ID or Caliber ID.'});
   const copy=hrCopy();
   // 503: this server has no connection to HR Pulse at all (its key is missing), so pressing again will not help and

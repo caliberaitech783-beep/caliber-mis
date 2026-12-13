@@ -10,7 +10,7 @@
 //   - the FORM A box of a trip card does not name another working driver or operator of the site (see judgeCaliberId).
 // Every other card is held for one of the reasons below. Nothing here reads the name written on the card or the
 // vehicle's earlier drivers: the owner removed those checks on 22 Nov 2026.
-import {trialKey} from './trial-id.mjs';
+import {trialKey,trialFormNo,trialWritten} from './trial-id.mjs';
 import {employeeReferenceKeys,employeeReferenceVariants} from './employee-identity.mjs';
 import {employeeAtLocation,employeeOnHrList} from './log-book-access.mjs';
 import {isDummyEmployeeId,retiredEmployeeId,retiredEmployeeMessage} from './dummy-employee-ids.mjs';
@@ -98,6 +98,11 @@ function ownersOf(index,value){
  const found=new Set();
  for(const variant of employeeReferenceVariants(value))for(const row of index.get(variant)||[])found.add(row);
  return [...found];
+}
+// TF-14 on a card is read as the whole trial form number: the first of its years that somebody has, else the card's.
+function wholeTrialNo(index,value,date){
+ const written=trialWritten(value,date);
+ return written.find(no=>ownersOf(index,no).length)||written[0]||value;
 }
 // One employee at the site: Employee Master first, the other lists only when it has nobody.
 function atSite(owners,location,date){
@@ -204,11 +209,12 @@ export function judgeCaliberId(masters,{read='',readings=null,location='',aForm=
  const says=()=>named?{aForm:{no:named.no,id:named.number,name:named.name}}:{};
  const held=(reason,details={})=>({employee:null,check:{version:1,reason,at:text(location),...details,...says()}});
  const taken=readAs=>({employee:named.row,check:null,aForm:{read:readAs,no:named.no,id:named.number}});
- const first=caliberNumber(readings?.first),second=caliberNumber(readings?.second);
- if(first&&second&&first!==second)return named&&(named.number===first||named.number===second)?taken(first+' and '+second):held('readings-differ',{read:first,second});
- const code=text(read||readings?.first||readings?.second).toUpperCase();
+ const numberRead=value=>caliberNumber(wholeTrialNo(index,value,date));
+ const first=numberRead(readings?.first),second=numberRead(readings?.second);
+ if(first&&second&&first!==second)return named&&(named.number===first||named.number===second)?taken((trialFormNo(first)||first)+' and '+(trialFormNo(second)||second)):held('readings-differ',{read:trialFormNo(first)||first,second:trialFormNo(second)||second});
+ const code=text(wholeTrialNo(index,read||readings?.first||readings?.second,date)).toUpperCase();
  if(!code)return held('unreadable');
- const number=caliberNumber(code),shown=number||code.slice(0,40),owners=ownersOf(index,code),chosen=atSite(owners,location,date);
+ const number=caliberNumber(code),shown=trialFormNo(number)||number||code.slice(0,40),owners=ownersOf(index,code),chosen=atSite(owners,location,date);
  if(chosen==='several')return held('several',{read:shown});
  const alike=()=>number?lookAlikes(index,code,location,date):{};
  // The box names a driver here one digit away from the number read.
