@@ -5,7 +5,7 @@ import {dashboardActiveBooks as activeBatchBooks} from '../rules/dashboard-activ
 import {validShiftHours,isJayantSecondShift,isJayantSite} from '../../shared/site-shift-hours.mjs';
 import {sendJsonInChunks} from '../services/chunked-json.mjs';
 import {readReportBreakdowns} from '../rules/report-pulse-breakdowns.mjs';
-import {attachTransferHistory,enterableAtSiteOnDate,assetForSiteOnDate} from '../../shared/equipment-transfer-history.mjs';
+import {visibleForEntry,attachTransferHistory,enterableAtSiteOnDate,assetForSiteOnDate} from '../../shared/equipment-transfer-history.mjs';
 import {isManualShift,manualShiftHours,manualShiftWindow} from '../../shared/manual-shift.mjs';
 import {reportLane,reportKey} from '../services/report-lane.mjs';
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
@@ -506,7 +506,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
   extra:async({kind,assetId,bookDate,shift,exclude,cardNumber})=>kind==='vehicle'?{openTrip:openTripAnswer(await openTripBefore(pool,{assetId,bookDate,bookShiftCode:shift,cardNumber,aFormNo:cardNumber,timeMode:'without'},{recordId:exclude||null}))}:{}});
  registerMeterGapReasons(app,{pool,access:[requireSession,batchScope],ensureBooks:ensure});
  registerBatchStatusReport(app,{pool,protect,ensureBooks:ensure,lane});
- registerVlbBatches(app,{pool,protect:[requireSession,batchScope],recoveryProtect:protect,ensureBooks:ensure,sendOtp:sendDeletionOtp,imageStorage,logBookOps:{readHours:input=>readHours(input),readBreakdownRows:actor=>readBreakdownRows(actor),readTransfers:()=>readEntryTransfers(pool,pulseMasterSync,undefined,{allowLocalFallback:true}),resolve:resolveLogBookData,insert:insertLogBook,applyHours:(data,actor,hours=readHours)=>applyBreakdownHours(data,{readHours:hours,actor})},approvalOtp,batchEvents});
+ registerVlbBatches(app,{pool,protect:[requireSession,batchScope],recoveryProtect:protect,ensureBooks:ensure,sendOtp:sendDeletionOtp,imageStorage,logBookOps:{readHours:input=>readHours(input),readBreakdownRows:actor=>readBreakdownRows(actor),readTransfers:(db=pool)=>readEntryTransfers(db,pulseMasterSync,undefined,{allowLocalFallback:true}),resolve:resolveLogBookData,insert:insertLogBook,applyHours:(data,actor,hours=readHours)=>applyBreakdownHours(data,{readHours:hours,actor})},approvalOtp,batchEvents});
  registerLogBookDeletion(app,{pool,protect,ensureBooks:ensure,sendOtp:sendDeletionOtp,imageStorage,permittedSites:req=>filterLogBookSites(pool,req.logBookScope),assertSite:(req,site)=>requireLogBookSite(req.logBookScope,site),allowsSite:(req,site)=>siteAllowed(req.logBookScope,site)});
 
  app.get('/api/reports/operations',...protect,async(req,res,next)=>{
@@ -630,7 +630,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      // Working at another site (HR Pulse, owner 8 Dec 2026): a person working at a site of the login on an entry is in the list,
      // carrying his entries, so every card screen's employee choice offers him there on the entry's dates (employeeAtLocation).
      const visiting=withDeputations(employees,hrDeputations().filter(d=>allowed(d.workSite)));
-     res.set('Cache-Control','no-store');res.json({equipmentAliasOtp:aliasOtpEnabled(),canSelectSite:req.logBookScope.sites===null,accountLocation,bookNumberCounters,vehicleCardCounters,assets:labelSites((await withEquipmentAliases(pool,scanAssets)).filter(r=>allowed(r.site)||r.transferHistory.some(t=>(!t.status||t.status==='Completed')&&allowed(t.source)))),employees:employees.filter(r=>req.logBookScope.sites===null||displaySiteSelection(r.site).some(allowed)||visiting.has(r)||dayWorksOf(r).some(d=>allowed(d.workSite))).map(r=>visiting.get(r)||r),shifts:labelSites(shifts.filter(r=>allowed(r.site))),sites,workOrders:labelSites(workOrders.filter(r=>allowed(r.site))),workOrderConnected:workOrders.length>0,breakdownHoursConnected:Boolean(pulseMasterSync?.status().connected)});
+     res.set('Cache-Control','no-store');res.json({equipmentAliasOtp:aliasOtpEnabled(),canSelectSite:req.logBookScope.sites===null,accountLocation,bookNumberCounters,vehicleCardCounters,assets:labelSites((await withEquipmentAliases(pool,scanAssets)).filter(r=>visibleForEntry(r,allowed))),employees:employees.filter(r=>req.logBookScope.sites===null||displaySiteSelection(r.site).some(allowed)||visiting.has(r)||dayWorksOf(r).some(d=>allowed(d.workSite))).map(r=>visiting.get(r)||r),shifts:labelSites(shifts.filter(r=>allowed(r.site))),sites,workOrders:labelSites(workOrders.filter(r=>allowed(r.site))),workOrderConnected:workOrders.length>0,breakdownHoursConnected:Boolean(pulseMasterSync?.status().connected)});
    }catch(error){next(error)}
  });
  // input.breakdownRows carries a feed read before the caller's advisory lock, and input.client
