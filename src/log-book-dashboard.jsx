@@ -125,7 +125,27 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
  const shown=number=>panelShown(sr,number);
  // Without the report table (a screen that passes no ReportSection) only the panels drawn here have a tab.
  const panels=DASHBOARD_PANELS.filter(panel=>ReportSection||panel.sr===1);
- const chooseSr=next=>{setSr(next);if(next!==ALL_PANELS)setOpened(list=>list.includes(next)?list:[...list,next]);};
+ // Owner, 14 Dec 2026: "make the Sr tabs sticky when scrolling". Once the page is scrolled past the Sr No strip, the strip is
+ // pinned just under the top bar (which is itself pinned) as one short row, and its place in the page keeps its height so
+ // nothing below jumps. Choosing a tab there brings the page back to the top of that report.
+ const srSlot=useRef(null);
+ useEffect(()=>{
+  const slot=srSlot.current,strip=slot?.firstElementChild;if(!slot||!strip)return undefined;
+  const bar=document.querySelector('.app.erp-shell>main.content>.top');
+  const place=()=>{
+   const pinned=bar&&/^(sticky|fixed)$/.test(getComputedStyle(bar).position)?Math.round(bar.getBoundingClientRect().bottom):0;
+   const box=slot.getBoundingClientRect(),stuck=box.top<pinned;
+   if(stuck){if(!slot.style.height)slot.style.height=strip.offsetHeight+'px';strip.style.setProperty('--lb-sticky-top',Math.max(0,pinned)+'px');strip.style.setProperty('--lb-sticky-left',box.left+'px');strip.style.setProperty('--lb-sticky-width',box.width+'px');strip.dataset.stuck='true';}
+   else if(strip.dataset.stuck){delete strip.dataset.stuck;slot.style.height='';}
+  };
+  place();
+  const watch=typeof ResizeObserver==='function'?new ResizeObserver(place):null;
+  if(watch){watch.observe(slot);if(bar)watch.observe(bar);}
+  window.addEventListener('scroll',place,{passive:true});window.addEventListener('resize',place);
+  return ()=>{watch?.disconnect();window.removeEventListener('scroll',place);window.removeEventListener('resize',place);};
+ },[]);
+ const backToStrip=()=>{const slot=srSlot.current,strip=slot?.firstElementChild;if(strip?.dataset.stuck!=='true')return;const top=parseFloat(strip.style.getPropertyValue('--lb-sticky-top'))||0;window.scrollBy({top:slot.getBoundingClientRect().top-top,behavior:'smooth'});};
+ const chooseSr=next=>{backToStrip();setSr(next);if(next!==ALL_PANELS)setOpened(list=>list.includes(next)?list:[...list,next]);};
  useEffect(()=>{
   const next=nextPanelToOpen(sr,opened);if(next===null)return undefined;
   // A report still reading says "Loading …" or "Reading …" in a status line; a table's "3 of 3 records" line is not one of those.
@@ -184,10 +204,10 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
     {data.totals.vehicle+data.totals.lmv+data.totals.dlb+data.totals.equipment===0&&<p className="lb-empty">No saved cards for this period. Start a new logbook entry.</p>}
   </>}
   {/* The Sr No strip: one tab for each panel, then All. Only the Sr No chosen is on screen below it. */}
-  <nav className="lb-sr-tabs" role="tablist" aria-label="Dashboard reports by Sr No" data-print-hide="">
+  <div className="lb-sr-slot" ref={srSlot} data-print-hide=""><nav className="lb-sr-tabs" role="tablist" aria-label="Dashboard reports by Sr No" data-print-hide="">
    {panels.map(panel=><button key={panel.sr} type="button" role="tab" id={'lb-sr-tab-'+panel.sr} aria-selected={sr===panel.sr} aria-controls={panel.sr===1?'lb-sr-1-recent lb-sr-1':'lb-sr-'+panel.sr} onClick={()=>chooseSr(panel.sr)}><b>Sr {panel.sr}</b><span>{panel.name}</span></button>)}
    <button type="button" role="tab" id="lb-sr-tab-all" aria-selected={sr===ALL_PANELS} onClick={()=>chooseSr(ALL_PANELS)} title="Every Sr No on one page, read one after another. Choose it to print the complete dashboard."><b>All</b><span>Every Sr No</span></button>
-  </nav>
+  </nav></div>
   {data&&shown(1)&&<div role="tabpanel" id="lb-sr-1-recent" aria-labelledby="lb-sr-tab-1">{isMisAdministrator(session)&&<Suspense fallback={<p role="status" className="lb-muted">Loading the Speed report…</p>}><SpeedReport session={session} fetcher={fetcher}/></Suspense>}<RecentActivityPanel recent={live.recent} error={live.error} Dialog={Dialog} customHours={live.customHours} onCustomHours={live.setCustomHours}/></div>}
   {selection?.kind&&<RecordDetails selection={selection} filters={applied} session={session} fetcher={fetcher} ReportSection={ReportSection} close={()=>setSelection(null)}/>}
   {selection?.sites&&<SitesDialog rows={sitesLowToHigh(data?.bySite,['vehicle','equipment'].filter(k=>data?.kinds?.includes(k)))} applied={applied} setSelection={setSelection} choose={choose}/>}

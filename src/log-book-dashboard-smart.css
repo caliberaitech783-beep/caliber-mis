@@ -63,3 +63,16 @@
 [data-theme=dark] .erp-mis-dashboard:not([data-printing]) .lb-sr-tabs button:not([aria-selected=true]),.dark .erp-mis-dashboard:not([data-printing]) .lb-sr-tabs button:not([aria-selected=true]){background:#2c2240;border-color:#4a3a60;color:#f4eefb}
 [data-theme=dark] .erp-mis-dashboard:not([data-printing]) .lb-sr-tabs button:not([aria-selected=true]) b,.dark .erp-mis-dashboard:not([data-printing]) .lb-sr-tabs button:not([aria-selected=true]) b{background:#3a2a4d;color:#d8c2fb}
 @media(max-width:540px){.erp-mis-dashboard:not([data-printing]) .lb-sr-tabs button{padding:5px}.erp-mis-dashboard:not([data-printing]) .lb-sr-tabs button[aria-selected=true]{padding-right:14px}}
+
+/* Owner, 14 Dec 2026: "make the Sr tabs sticky when scrolling". Pinned under the top bar as one short row: the Sr badges,
+   with the name shown only on the tab that is open. A row too long for the screen scrolls sideways. Paper is not touched. */
+.erp-mis-dashboard:not([data-printing]) .lb-sr-slot{margin:0 0 20px}
+.erp-mis-dashboard:not([data-printing]) .lb-sr-slot>.lb-sr-tabs{margin:0}
+.erp-mis-dashboard:not([data-printing]) .lb-sr-tabs[data-stuck=true]{position:fixed;top:var(--lb-sticky-top,0px);left:var(--lb-sticky-left,0px);width:var(--lb-sticky-width,100%);z-index:8;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;gap:8px;padding:7px 10px;border-radius:0 0 18px 18px;box-shadow:0 12px 26px #56309a33;animation:lb-strip-in .18s ease-out}
+.erp-mis-dashboard:not([data-printing]) .lb-sr-tabs[data-stuck=true] button{flex:0 0 auto;min-height:40px;padding:4px}
+.erp-mis-dashboard:not([data-printing]) .lb-sr-tabs[data-stuck=true] button[aria-selected=true]{padding-right:16px}
+.erp-mis-dashboard:not([data-printing]) .lb-sr-tabs[data-stuck=true] button b{height:30px}
+.erp-mis-dashboard:not([data-printing]) .lb-sr-tabs[data-stuck=true] button[aria-selected=true] span{max-width:min(36vw,460px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.erp-mis-dashboard:not([data-printing]) .lb-sr-tabs[data-stuck=true] button:not([aria-selected=true]) span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@keyframes lb-strip-in{from{transform:translateY(-10px);opacity:.4}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.erp-mis-dashboard:not([data-printing]) .lb-sr-tabs[data-stuck=true]{animation:none}}
