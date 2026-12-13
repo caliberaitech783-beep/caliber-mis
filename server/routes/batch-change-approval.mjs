@@ -32,6 +32,10 @@ export const personLabel=(name,id)=>{const n=clean(name,80),l=login(id);return n
 const istTime=iso=>{const d=new Date(iso);return Number.isNaN(d.getTime())?'':new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hour12:false}).format(d)+' IST';};
 // Telegram refuses a message over 4,096 characters (counted without the HTML tags).
 export const TELEGRAM_TEXT_LIMIT=4096;
+// The MIS bot's send (routes/mis-telegram.mjs sendButtons) cuts the text at 4,000 characters, HTML tags included: a
+// longer message lost its closing tags there and Telegram refused it (13 Dec 2026, PR #825: two commits and a long
+// description; Pulse-II then said nobody had Telegram linked). Every message is kept within that cut, tags counted.
+export const TELEGRAM_SEND_LIMIT=4000;
 const visibleLength=text=>String(text).replace(/<[^>]+>/g,'').replace(/&(?:amp|lt|gt|quot);/g,'x').length;
 
 // The commits of a request, with the detail the approvers asked for (owner, 12 Dec 2026: Dhruv could not tell
@@ -111,7 +115,7 @@ export function batchApprovalMessage(request){
  const commits=cleanBatchCommits(request.commits);
  for(let level=0;level<5;level++){
   const text=buildMessage({...request,commits},level);
-  if(visibleLength(text)<=TELEGRAM_TEXT_LIMIT-96||level===4)return text;
+  if(visibleLength(text)<=TELEGRAM_TEXT_LIMIT-96&&text.length<=TELEGRAM_SEND_LIMIT||level===4)return text;
  }
 }
 

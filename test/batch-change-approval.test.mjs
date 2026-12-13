@@ -7,7 +7,7 @@ import {generateKeyPairSync,sign} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {isBatchChangeFile,batchChangeFiles} from '../shared/batch-change-files.mjs';
 import {createGithubOidcVerifier} from '../server/services/github-oidc.mjs';
-import {registerBatchChangeApproval,BATCH_APPROVER_LOGINS,batchApprovalMessage,TELEGRAM_TEXT_LIMIT} from '../server/routes/batch-change-approval.mjs';
+import {registerBatchChangeApproval,BATCH_APPROVER_LOGINS,batchApprovalMessage,TELEGRAM_TEXT_LIMIT,TELEGRAM_SEND_LIMIT} from '../server/routes/batch-change-approval.mjs';
 import {askedBy,batchCommits,describe,loginFromEmail,summarise} from '../scripts/batch-change-approval.mjs';
 
 const HEAD='a'.repeat(40),OTHER='b'.repeat(40);
@@ -254,4 +254,22 @@ test('the request keeps the question, the fix and each commit\'s detail and send
  assert.equal(saved.question,'Why is it slow?\nline two');assert.equal(saved.commitCount,1);
  // A GitHub ID that is not one is dropped; a line count that is not a number is not shown.
  assert.equal(saved.commits[0].login,'');assert.equal(saved.commits[0].files[0].additions,null);
+});
+
+// 13 Dec 2026, PR #825: two commits and a long description made a 4,080-character message (tags counted). The bot's send
+// cut it at 4,000, its closing tags went, Telegram refused it, and Pulse-II said nobody had Telegram linked.
+test('an approval message fits the bot\'s 4,000-character send with its tags whole',()=>{
+ const point='• server/services/scan-progress-reuse.mjs and sendScanProgress: each ask first reads the entry\'s change mark in one statement.\n';
+ const commit=(sha,n)=>({sha:sha.repeat(40),subject:'Scan screen progress check: an unchanged entry answers without reading its cards again',author:'Claude',
+  date:'2026-12-12T18:04:00Z',question:'',fix:'The open scan entry asks ?progress=1 every 4 s and each ask read every card\'s OCR fields. '.repeat(6),
+  files:Array.from({length:n},(_,i)=>({path:`server/routes/file-${i}.mjs`,additions:12,deletions:2,batch:i<2}))});
+ const text=batchApprovalMessage({kind:'pr',pr:825,title:'Scan screen progress check: an unchanged entry answers without reading its cards again',
+  head:'2c9f3c9cbce58d2b52271dd41ebcaf2c5234428a',askedBy:'Mohit Chadda',madeBy:'GitHub ID: caliberaitech783-beep, Claude',
+  question:'Owner, 12 Dec 2026: "now do the same changed-since fix for the scan screens". '.repeat(8),fix:point.repeat(6),
+  files:['server/routes/bulk-card-scanning.mjs','server/services/scan-progress-reuse.mjs'],commits:[commit('a',6),commit('b',2)]});
+ assert.ok(text.length<=TELEGRAM_SEND_LIMIT,`${text.length} characters`);
+ const sent=text.slice(0,TELEGRAM_SEND_LIMIT),tags=[...sent.matchAll(/<(\/?)(b|i|code|blockquote|a)\b[^>]*>/g)];
+ const stack=[];for(const [,close,name] of tags){if(close)assert.equal(stack.pop(),name);else stack.push(name);}
+ assert.deepEqual(stack,[],'every tag closed');
+ assert.match(text,/the first tap decides/);
 });
