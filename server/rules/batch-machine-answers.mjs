@@ -2,6 +2,7 @@
 // ELB and several machines in one save, 26 Nov 2026): an idle reason, or a breakdown Pulse-1 has no entry for. (Answers
 // saved as 'pulse' by an earlier version still count.) One answer per batch and machine. A card saved later for the
 // machine wins over it (shared/batch-fleet-coverage.mjs); nothing here writes a card.
+import {batchVehicles} from './batch-vehicles.mjs';
 import {ANSWER_BOOKS,IDLE_REASONS,HAND_ANSWERS,idleAnswerIssue,answerMachineIssue,isLmvDieselGenerator} from '../../shared/batch-fleet-coverage.mjs';
 
 import {lmvExcludedFromBatch,LMV_NOT_IN_SHIFT_B} from '../../shared/duty-shift.mjs';
@@ -31,11 +32,20 @@ export async function readBatchMachineAnswers(client,batch){
  return rows;
 }
 
-async function checkMachine(client,batch,assetId,book){
+async function answerAssets(client,batch,book,ids,transfers){
+ if(book==='vlb'){
+  const assets=await batchVehicles(client,batch,undefined,transfers);
+  return new Map(assets.map(asset=>[asset.id,asset]));
+ }
+ const {rows}=await client.query("SELECT id::text AS id,record_data FROM master_records WHERE master_name='Equipment master' AND id=ANY($1::bigint[])",[ids]);
+ return new Map(rows.map(row=>[row.id,row.record_data]));
+}
+
+async function checkMachine(client,batch,assetId,book,transfers){
  if(batch.closed_at)fail('Batch '+batch.name+' is closed. Reopen it before changing a machine answer.',409);
  if(book==='lmv'&&lmvExcludedFromBatch(batch))fail(LMV_NOT_IN_SHIFT_B,409);
  if(!ANSWER_BOOKS.includes(book))fail('Only a VLB, ELB or LMV machine takes an answer here.',400);
- const asset=(await client.query("SELECT record_data FROM master_records WHERE master_name='Equipment master' AND id=$1",[assetId])).rows[0]?.record_data;
+ const asset=(await answerAssets(client,batch,book,[assetId],transfers)).get(String(assetId));
  const issue=answerMachineIssue(asset,{site:batch.site,book});
  if(issue)fail(issue,409);
  return asset;
@@ -60,9 +70,9 @@ async function writeAnswer(client,batch,assetId,answer,actor){
  return rows[0];
 }
 
-export async function saveIdleAnswer(client,batch,assetId,input={},actor){
+export async function saveIdleAnswer(client,batch,assetId,input={},actor,transfers){
  const book=text(input.book),status=text(input.status),reason=text(input.reason);
- const asset=await checkMachine(client,batch,assetId,book);
+ const asset=await checkMachine(client,batch,assetId,book,transfers);
  const issue=idleAnswerIssue({book,status,reason,reasonOptional:isLmvDieselGenerator(asset)});
  if(issue)fail(issue,400);
  return writeAnswer(client,batch,assetId,{book,status,reason},actor);
@@ -70,12 +80,11 @@ export async function saveIdleAnswer(client,batch,assetId,input={},actor){
 
 // One answer for every ticked machine of a book (owner, 26 Nov 2026). All are saved or none: a machine that is not of the
 // site or book stops the save and is named.
-export async function saveBulkAnswers(client,batch,input={},actor){
+export async function saveBulkAnswers(client,batch,input={},actor,transfers){
  const book=text(input.book),status=text(input.status),reason=text(input.reason),ids=bulkAssetIds(input.assetIds);
  if(batch.closed_at)fail('Batch '+batch.name+' is closed. Reopen it before changing a machine answer.',409);
  if(book==='lmv'&&lmvExcludedFromBatch(batch))fail(LMV_NOT_IN_SHIFT_B,409);
- const {rows}=await client.query("SELECT id::text AS id,record_data FROM master_records WHERE master_name='Equipment master' AND id=ANY($1::bigint[])",[ids]);
- const found=new Map(rows.map(row=>[row.id,row.record_data]));
+ const found=await answerAssets(client,batch,book,ids,transfers);
  const refused=ids.map(id=>({id,asset:found.get(id),issue:answerMachineIssue(found.get(id),{site:batch.site,book})})).filter(one=>one.issue);
  if(refused.length){
   const names=refused.slice(0,10).map(one=>(one.asset?.door||one.asset?.doorNo||one.id)+': '+one.issue).join(' ');

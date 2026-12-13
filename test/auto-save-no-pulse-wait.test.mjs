@@ -92,7 +92,7 @@ test('the saves read the transfer history before their lock and hand it to the B
  assert.match(vlb,/const entryTransfers=logBookOps\.readTransfers\?await logBookOps\.readTransfers\(\):undefined;\r?\n\s*const record=await batchTransaction/);
  assert.match(vlb,/logBookOps\.readHours\(\{\.\.\.input,client,\.\.\.\(entryTransfers\?\{entryTransfers\}:\{\}\)\}\)/);
  const books=readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
- assert.match(books,/readTransfers:\(\)=>readEntryTransfers\(pool,pulseMasterSync,undefined,\{allowLocalFallback:true\}\)/);
+ assert.match(books,/readTransfers:\(db=pool\)=>readEntryTransfers\(db,pulseMasterSync,undefined,\{allowLocalFallback:true\}\)/);
  // readHours uses the given transfers and reads Pulse only when none were given.
  assert.match(books,/input\.entryTransfers\|\|await readEntryTransfers\(db,pulseMasterSync/);
 });

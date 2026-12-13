@@ -1,3 +1,4 @@
+import {batchVehicles} from './batch-vehicles.mjs';
 import {normalizedSiteSql,siteSqlSpellings} from '../../shared/site-location-sql.mjs';
 import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {dashboardActiveBooks as activeBatchBooks} from './dashboard-active-books.mjs';
@@ -105,7 +106,7 @@ async function activeVlbCards(client,batch){
 // pulseRows: Pulse-II's copy of Pulse's breakdown list as the route read it before the batch lock ({rows} or {error});
 // a VLB or LMV machine with a whole-shift breakdown or an idle request in Pulse-1 is answered by it.
 export async function machineCoverage(client,batch,{assets,vlbRecords,lmvRecords,fleet,elbRecords,pulseRows}={}){
- assets??=await equipmentAssets(client);
+ assets??=await batchVehicles(client,batch,await equipmentAssets(client));
  vlbRecords??=await activeVlbCards(client,batch);
  const includeLmv=!lmvExcludedFromBatch(batch);
  lmvRecords??=includeLmv?await batchLmvRecords(client,batch):[];
@@ -138,7 +139,7 @@ export async function stageDetails(client,batch,{assets,tripCardRecords,vlbCards
   elb:sideRead(fork,client,db=>batchElbRecords(db,batch)),
   dlb:sideRead(fork,client,db=>batchDlbRecords(db,batch)),
  }:null;
- assets??=await equipmentAssets(client);
+ assets??=await batchVehicles(client,batch,await equipmentAssets(client));
  const vlb=await batchVlbRecords(client,batch),elb=early?await step('elbCards',early.elb):await batchElbRecords(client,batch),dlb=early?await early.dlb:await batchDlbRecords(client,batch);
  const holds=[];for(const hold of holdSummary([...vlb,...elb],assets))holds.push({...hold,pendingTransfer:await pendingTransferFor(client,hold.assetId).catch(()=>null)});
  const snapshot=stage==='vlb_open'?buildMachineSnapshot(vlb,assets,batch.site):null;
@@ -205,7 +206,7 @@ function duplicateElb(records){
 
 // Late cards update derived trip totals without reopening batches or editing saved cards.
 export async function refreshLateVlbTrips(client,batch){
- const assets=await equipmentAssets(client),records=await batchVlbRecords(client,batch);
+ const assets=await batchVehicles(client,batch,await equipmentAssets(client)),records=await batchVlbRecords(client,batch);
  const {machines}=buildMachineSnapshot(records,assets,batch.site);
  if(machines.length)await client.query(`INSERT INTO mis_vlb_batch_machines(batch_id,asset_id,machine_label,door,trips,source_cards)
   SELECT $1,(r->>'assetId')::bigint,r->>'label',r->>'door',(r->>'trips')::integer,(r->>'sourceCards')::integer
@@ -225,7 +226,7 @@ export async function refreshLateVlbTrips(client,batch){
 
 export async function lockVlb(client,batch,actor,{assets,pulseRows}={}){
  if(!twoStageEnabled())fail('Two-stage batches are not enabled on this platform.',409);
- assets??=await equipmentAssets(client);
+ assets??=await batchVehicles(client,batch,await equipmentAssets(client));
  const stage=batchStage(batch),records=await batchVlbRecords(client,batch),holds=holdSummary(records,assets);
  const snapshot=buildMachineSnapshot(records,assets,batch.site);
  const blockers=lockBlockers({stage,records,holds,unresolved:snapshot.unresolved,waitingScans:stage==='vlb_open'?await batchWaitingScans(client,batch):[]});

@@ -83,7 +83,9 @@ export function assetAtSiteOnDate(asset={},transfers=[],site='',bookDate=''){
   const source=canonicalSiteName(transfer.source),destination=canonicalSiteName(transfer.destination);
   if(destination!==current)return false;
   if(day>transfer.transferDate)return target===current;
-  if(day===transfer.transferDate)return target===current||target===source;
+  // Two transfers of one date (E57: Gauri Pauni to Sasti to Majri on 12 Dec 2026): every site of that
+  // date's chain may enter the date, as the save's entry windows allow, so the walk goes on to the source.
+  if(day===transfer.transferDate&&(target===current||target===source))return true;
   current=source;
  }
  return target===current;
@@ -127,4 +129,14 @@ export function attachTransferHistory(assets=[],transfers=[]){
   if(matches.length===1)histories.get(String(matches[0].id)).push(transfer);
  }
  return assets.map(asset=>({...asset,transferHistory:histories.get(String(asset.id))||[]}));
+}
+
+// Keep eligible doors in the options response even if the latest transfer
+// reached Pulse before the equipment master. The picker and save check the date.
+export function visibleForEntry(asset,allowed){
+ const history=asset.transferHistory||[];
+ return allowed(currentSite(asset))||
+  history.some(t=>(!t.status||t.status==='Completed')&&
+   ((t.source&&allowed(t.source))||(date(t.transferDate)&&t.destination&&allowed(t.destination))))||
+  pendingTransfers(asset,history).some(t=>allowed(t.destination));
 }
