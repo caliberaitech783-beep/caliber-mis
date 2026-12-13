@@ -1,11 +1,12 @@
 import React,{Suspense,lazy,useEffect,useRef,useState} from 'react';
-import {BookOpen,Building2,ShieldCheck,ArrowUpRight,X,Download,Printer} from 'lucide-react';
+import {BookOpen,Building2,ShieldCheck,ArrowUpRight,X,Download,Printer,ChevronDown} from 'lucide-react';
 import {openSmartPrint} from './smart-print.mjs';
 import {downloadBlob} from './download-history.mjs';
 import ActionsTable from './actions-table.jsx';
 import SmartSearchReport from './smart-search-report.jsx';
 import {SortableHeader,sortRowsBlanksLast,nextSort} from './sortable-table.jsx';
 import './log-book-dashboard.css';
+import './log-book-dashboard-smart.css';
 import {scanImageExtensionForType} from '../public/scan-image-type.mjs';
 import {loadSourceScanPages,revokeSourceScanPages,sourceScanFileNames} from './source-scan-pages.mjs';
 import {OPERATIONAL_START} from '../shared/operational-start.mjs';
@@ -107,8 +108,11 @@ export const panelDates=(kept,chosen,sr,top)=>panelShown(chosen,sr)||!kept[sr]?{
 // A report is started again with the new dates: its own date boxes show them and its steps start again at Step 1.
 export const datesKey=dates=>'dates-'+dates.from+'-'+dates.to;
 function SrPanel({sr,chosen,opened,children}){return opened.includes(sr)?<div className="lb-sr" role="tabpanel" id={'lb-sr-'+sr} aria-labelledby={'lb-sr-tab-'+sr} hidden={!panelShown(chosen,sr)}>{children}</div>:null}
-export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilters,ReportSection,printDashboard,initialSr=1}){
+export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilters,ReportSection,printDashboard,brand=false,initialSr=1}){
  const printRoot=useRef(null),[printing,setPrinting]=useState(''),[printError,setPrintError]=useState('');
+ // Owner, 13 Dec 2026: the totals cards "need to be hidden on default. Whenever required, like a waterfall, we can open
+ // and see". Closed on every visit; Show totals drops them down. A printed or exported copy still carries them.
+ const [showTotals,setShowTotals]=useState(false);
  // What the user sees on the dashboard page: the banner, the cards and the Sr No on screen (every Sr No when All is chosen).
  const printTarget=()=>printRoot.current?.closest('.erp-mis-dashboard')||printRoot.current;
  const [applied,setApplied]=useState(()=>initialFilters||initialLogbookRange()),[range,setRange]=useState(()=>({from:applied.from,to:applied.to})),[data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[refresh,setRefresh]=useState(0),[selection,setSelection]=useState(null);
@@ -158,7 +162,8 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
  };
  // A sheet for the cards and one for each report on screen. A Sr No that is hidden is not printed.
  return <div className="lb-print-root" data-print-fit="" data-print-pages=".lb-dashboard, .lb-reports > .lb-sr:not([hidden]) > *" data-print-brand="Caliber Pulse-II" data-print-logo="/pulse-ii-icon.png" ref={printRoot}><section className="lb-dashboard" aria-label="VLB, LMV, DLB and ELB dashboard" aria-busy={loading} data-print-title="VLB, LMV, DLB & ELB Dashboard" data-print-subtitle={shown(1)?'Saved log book cards and shifts completed':'Saved log book cards'} data-print-note={displayDay(applied.from)+' to '+displayDay(applied.to)+' · '+(applied.location||'All permitted sites')+' · '+(applied.shift||'All shifts')}>
-  <form className="lb-filters lb-range" aria-label="Dashboard dates" onSubmit={e=>{e.preventDefault();if(rangeValid(range))setApplied(a=>({...a,from:range.from,to:range.to}));}}>
+  <form className={'lb-filters lb-range'+(brand?' lb-range-brand':'')} aria-label="Dashboard dates" onSubmit={e=>{e.preventDefault();if(rangeValid(range))setApplied(a=>({...a,from:range.from,to:range.to}));}}>
+   {brand&&<div className="lb-brand" data-print-hide=""><span className="lb-brand-icon"><img src="/pulse-ii-icon.png" alt=""/></span><h1>Caliber Pulse-II</h1></div>}
    <label>From<input type="date" required min={OPERATIONAL_START} max={range.to||todayIst()} value={range.from} onChange={e=>setRange(r=>({...r,from:e.target.value}))}/></label>
    <label>To<input type="date" required min={range.from||OPERATIONAL_START} max={todayIst()} value={range.to} onChange={e=>setRange(r=>({...r,to:e.target.value}))}/></label>
    <button type="submit" className="lb-apply" disabled={!rangeValid(range)||loading}>{loading?'Loading…':'Show dashboard'}</button>
@@ -173,8 +178,8 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
   {printError&&<p role="alert" className="lb-error">{printError}</p>}
   {!rangeValid(range)&&<p role="status" className="lb-muted">Choose dates from 01 Nov 2026 up to today, with From not after To.</p>}
   {error&&<div role="alert" className="lb-error">{error} <button onClick={()=>setRefresh(n=>n+1)}>Retry</button></div>}{loading&&<p role="status" className="lb-loading">Loading site totals and graphs…</p>}
-  {data&&<><div className="lb-context"><span>{dateLabel(applied.from)} – {dateLabel(applied.to)} · {applied.location||'All permitted sites'} · {applied.shift||'All shifts'}</span><span>Updated {new Date(data.updatedAt).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</span></div>
-   <div className="lb-kpis">{[{key:'vehicle',name:'Total VLB cards',sub:'Saved vehicle logbook entries',icon:BookOpen,tone:'purple',click:()=>choose('vehicle')},{key:'equipment',name:'Total ELB cards',sub:'Saved equipment logbook entries',icon:BookOpen,tone:'coral',click:()=>choose('equipment')},{key:'lmv',name:'Total LMV entries',sub:'Saved LMV logbook entries',icon:BookOpen,tone:'purple',click:()=>choose('lmv')},{key:'dlb',name:'Total DLB entries',sub:'Saved drill logbook entries',icon:BookOpen,tone:'amber',click:()=>choose('dlb')},{key:'activeSites',name:'Sites with entries',sub:`of ${data.bySite.length} sites in view`,icon:Building2,tone:'purple',click:()=>setSelection({sites:true})},{key:'recoveryDrafts',name:'My recovery drafts',sub:'Server copies · counted separately',icon:ShieldCheck,tone:'amber',click:()=>setSelection({drafts:true})}].map(({key,name,sub,icon:Icon,tone,click})=><button key={key} className={'lb-kpi lb-tone-'+tone} onClick={click} disabled={['vehicle','lmv','dlb','equipment'].includes(key)&&!data.kinds.includes(key)}><span className="lb-kpi-top"><span>{name}</span><i><Icon size={21}/></i></span><strong>{['vehicle','lmv','dlb','equipment'].includes(key)&&!data.kinds.includes(key)?'—':number(data.totals[key])}</strong><span className="lb-kpi-bottom">{sub}<ArrowUpRight size={16}/></span></button>)}</div>
+  {data&&<><div className="lb-context"><span>{dateLabel(applied.from)} – {dateLabel(applied.to)} · {applied.location||'All permitted sites'} · {applied.shift||'All shifts'}</span><button type="button" className="lb-totals-toggle" aria-expanded={showTotals} aria-controls="lb-kpis" data-print-hide="" onClick={()=>setShowTotals(open=>!open)}>{showTotals?'Hide totals':'Show totals'}<ChevronDown size={16} aria-hidden="true"/></button><span>Updated {new Date(data.updatedAt).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</span></div>
+   <div className="lb-kpis" id="lb-kpis" data-open={showTotals?'true':'false'} inert={!showTotals}>{[{key:'vehicle',name:'Total VLB cards',sub:'Saved vehicle logbook entries',icon:BookOpen,tone:'purple',click:()=>choose('vehicle')},{key:'equipment',name:'Total ELB cards',sub:'Saved equipment logbook entries',icon:BookOpen,tone:'coral',click:()=>choose('equipment')},{key:'lmv',name:'Total LMV entries',sub:'Saved LMV logbook entries',icon:BookOpen,tone:'purple',click:()=>choose('lmv')},{key:'dlb',name:'Total DLB entries',sub:'Saved drill logbook entries',icon:BookOpen,tone:'amber',click:()=>choose('dlb')},{key:'activeSites',name:'Sites with entries',sub:`of ${data.bySite.length} sites in view`,icon:Building2,tone:'purple',click:()=>setSelection({sites:true})},{key:'recoveryDrafts',name:'My recovery drafts',sub:'Server copies · counted separately',icon:ShieldCheck,tone:'amber',click:()=>setSelection({drafts:true})}].map(({key,name,sub,icon:Icon,tone,click})=><button key={key} className={'lb-kpi lb-tone-'+tone} onClick={click} disabled={['vehicle','lmv','dlb','equipment'].includes(key)&&!data.kinds.includes(key)}><span className="lb-kpi-top"><span>{name}</span><i><Icon size={21}/></i></span><strong>{['vehicle','lmv','dlb','equipment'].includes(key)&&!data.kinds.includes(key)?'—':number(data.totals[key])}</strong><span className="lb-kpi-bottom">{sub}<ArrowUpRight size={16}/></span></button>)}</div>
    {!data.kinds.length&&<p>No logbook types are assigned to your login.</p>}
     {data.totals.vehicle+data.totals.lmv+data.totals.dlb+data.totals.equipment===0&&<p className="lb-empty">No saved cards for this period. Start a new logbook entry.</p>}
   </>}

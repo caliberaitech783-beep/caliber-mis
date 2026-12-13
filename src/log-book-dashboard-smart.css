@@ -1,0 +1,65 @@
+/* Owner, 13 Dec 2026, on the MIS dashboard: the cards hidden until opened, the date bar and the Caliber
+   Pulse-II banner "club it as p3 is wasting lot of space", the Sr No strip "bold and stylish", less space above the
+   banner, stretched, bigger and bolder fonts. Screen only: a printed or exported copy carries [data-printing] on the
+   dashboard and keeps the paper styles of log-book-dashboard.css. */
+
+/* Less empty space above the dashboard, and the dashboard uses the whole width. */
+.app.erp-shell .body:has(> .erp-mis-dashboard .lb-range-brand),.body:has(> .erp-mis-dashboard .lb-range-brand){padding-top:8px!important}
+.erp-mis-dashboard:not([data-printing]) .lb-dashboard{max-width:none;margin:0 auto 18px}
+.erp-mis-dashboard:not([data-printing]) .lb-reports{max-width:none}
+
+/* One band: brand on the left, the dates and buttons beside it. */
+.erp-mis-dashboard:not([data-printing]) .lb-range-brand{align-items:center;gap:14px;margin:0 0 12px;padding:14px 20px;border:0;border-radius:18px;background:linear-gradient(110deg,#522e90,#a32b7c 58%,#f04e53);color:#fff;box-shadow:0 10px 28px #522e902e}
+.lb-range-brand .lb-brand{display:flex;align-items:center;gap:14px;padding-right:20px;margin-right:4px;border-right:1px solid #ffffff55;align-self:stretch}
+.lb-range-brand .lb-brand-icon{display:grid;place-items:center;width:54px;height:54px;flex:0 0 auto;border-radius:13px;background:#fff;padding:4px;box-shadow:0 4px 14px #2a124a33}
+.lb-range-brand .lb-brand-icon img{width:100%;height:100%;object-fit:contain}
+.lb-range-brand .lb-brand h1{margin:0;font-size:clamp(22px,1.9vw,30px);font-weight:800;letter-spacing:-.5px;line-height:1.1;color:#fff;white-space:nowrap}
+.erp-mis-dashboard:not([data-printing]) .lb-range-brand label{flex:0 1 200px;gap:5px;font-size:12px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:#ffffffde}
+.erp-mis-dashboard:not([data-printing]) .lb-range-brand input{height:44px;border:0;border-radius:10px;background:#fff;color:#251c3b;font-size:15px;font-weight:750;box-shadow:inset 0 0 0 1px #ffffff, 0 3px 10px #2a124a26}
+.erp-mis-dashboard:not([data-printing]) .lb-range-brand button{height:44px;border-radius:10px;font-size:14px!important;font-weight:800!important;letter-spacing:.1px;transition:background .15s,color .15s,transform .15s}
+.erp-mis-dashboard:not([data-printing]) .lb-range-brand .lb-apply{background:#fff!important;color:#522e90!important;box-shadow:0 4px 14px #2a124a33}
+.erp-mis-dashboard:not([data-printing]) .lb-range-brand button[type=button]{border:1.5px solid #ffffff88;background:#ffffff1f;color:#fff}
+.erp-mis-dashboard:not([data-printing]) .lb-range-brand button:not(:disabled):hover{transform:translateY(-1px)}
+.erp-mis-dashboard:not([data-printing]) .lb-range-brand button[type=button]:not(:disabled):hover{background:#fff;color:#522e90}
+.erp-mis-dashboard:not([data-printing]) .lb-range-brand .lb-print-actions{gap:10px}
+@media(max-width:1100px){.lb-range-brand .lb-brand{flex:1 0 100%;border-right:0;padding:0 0 10px;margin:0;border-bottom:1px solid #ffffff44}}
+
+/* The line of dates and sites under the band. */
+.erp-mis-dashboard:not([data-printing]) .lb-context{margin:4px 4px 10px;font-size:13px;font-weight:650}
+
+/* The totals cards: hidden on every visit (owner, 13 Dec 2026: "hidden on default ... like a waterfall, we can open
+   and see"). Show totals drops the strip down and the cards fall in one after another. */
+.lb-totals-toggle{display:inline-flex;align-items:center;gap:6px;height:32px;margin-left:auto;margin-right:14px;padding:0 14px;border:1.5px solid #d9cce8;border-radius:999px;background:#fff;color:#522e90;font-size:13px;font-weight:800;cursor:pointer;box-shadow:0 3px 10px #56309a14;transition:background .15s,color .15s,border-color .15s}
+.lb-totals-toggle svg{transition:transform .3s}
+.lb-totals-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
+.lb-totals-toggle:hover,.lb-totals-toggle[aria-expanded=true]{background:linear-gradient(110deg,#522e90,#a32b7c 60%,#f04e53);border-color:transparent;color:#fff}
+.lb-totals-toggle:focus-visible{outline:2px solid #522e90;outline-offset:2px}
+.erp-mis-dashboard:not([data-printing]) .lb-context{align-items:center}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis{gap:12px;margin-bottom:16px;max-height:600px;overflow:hidden;transition:max-height .45s ease,margin .45s ease,opacity .3s ease}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=false]{max-height:0;margin-bottom:0;opacity:0}
+.erp-mis-dashboard:not([data-printing]) .lb-kpi{padding:12px 16px 10px!important;border-radius:14px;transition:opacity .35s ease,transform .35s ease,box-shadow .2s}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=false] .lb-kpi{opacity:0;transform:translateY(-18px)}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=true] .lb-kpi:nth-child(2){transition-delay:.06s}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=true] .lb-kpi:nth-child(3){transition-delay:.12s}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=true] .lb-kpi:nth-child(4){transition-delay:.18s}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=true] .lb-kpi:nth-child(5){transition-delay:.24s}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=true] .lb-kpi:nth-child(6){transition-delay:.30s}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=true] .lb-kpi:hover{transition-delay:0s;transform:translateY(-2px);box-shadow:0 10px 26px #56309a1f}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=true] .lb-kpi:disabled{opacity:.5;transform:none}
+.erp-mis-dashboard:not([data-printing]) .lb-kpi-top{font-size:13px;font-weight:750}
+.erp-mis-dashboard:not([data-printing]) .lb-kpi strong{margin:4px 0 4px;font-size:32px;font-weight:850;letter-spacing:-1px;line-height:1.1}
+.erp-mis-dashboard:not([data-printing]) .lb-kpi-bottom{font-size:11px;font-weight:600}
+@media(prefers-reduced-motion:reduce){.erp-mis-dashboard .lb-kpis,.erp-mis-dashboard .lb-kpi,.lb-totals-toggle svg{transition:none!important}}
+[data-theme=dark] .lb-totals-toggle,.dark .lb-totals-toggle{background:#2c2240;border-color:#4a3a60;color:#d8c2fb}
+
+/* The Sr No strip: bold, larger, the chosen one in the band's colours. */
+.erp-mis-dashboard:not([data-printing]) .lb-sr-tabs{gap:10px;margin:0 0 20px;padding:10px;border:0;border-radius:20px;background:linear-gradient(135deg,#ffffff,#f6f0ff);box-shadow:0 8px 26px #56309a17}
+.erp-mis-dashboard:not([data-printing]) .lb-sr-tabs button{min-height:48px;gap:10px;padding:6px 18px 6px 6px;border:1.5px solid #e2d6f2;background:#fff;font-size:14.5px;font-weight:800;letter-spacing:.1px;transition:transform .15s,box-shadow .15s,border-color .15s}
+.erp-mis-dashboard:not([data-printing]) .lb-sr-tabs button b{min-width:56px;height:34px;font-size:13.5px;font-weight:900;background:linear-gradient(135deg,#eee4fb,#fde6ea);color:#522e90}
+.erp-mis-dashboard:not([data-printing]) .lb-sr-tabs button:hover{transform:translateY(-1px);border-color:#a37bd8;box-shadow:0 6px 16px #56309a1f}
+.erp-mis-dashboard:not([data-printing]) .lb-sr-tabs button[aria-selected=true]{border-color:transparent;background:linear-gradient(110deg,#522e90,#a32b7c 60%,#f04e53);color:#fff;box-shadow:0 8px 20px #a32b7c45}
+.erp-mis-dashboard:not([data-printing]) .lb-sr-tabs button[aria-selected=true] b{background:#fff;color:#522e90}
+[data-theme=dark] .erp-mis-dashboard:not([data-printing]) .lb-sr-tabs,.dark .erp-mis-dashboard:not([data-printing]) .lb-sr-tabs{background:#241c32}
+[data-theme=dark] .erp-mis-dashboard:not([data-printing]) .lb-sr-tabs button:not([aria-selected=true]),.dark .erp-mis-dashboard:not([data-printing]) .lb-sr-tabs button:not([aria-selected=true]){background:#2c2240;border-color:#4a3a60;color:#f4eefb}
+[data-theme=dark] .erp-mis-dashboard:not([data-printing]) .lb-sr-tabs button:not([aria-selected=true]) b,.dark .erp-mis-dashboard:not([data-printing]) .lb-sr-tabs button:not([aria-selected=true]) b{background:#3a2a4d;color:#d8c2fb}
+@media(max-width:540px){.erp-mis-dashboard:not([data-printing]) .lb-sr-tabs button{padding:5px}.erp-mis-dashboard:not([data-printing]) .lb-sr-tabs button[aria-selected=true]{padding-right:14px}}
