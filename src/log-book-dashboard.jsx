@@ -6,6 +6,7 @@ import ActionsTable from './actions-table.jsx';
 import SmartSearchReport from './smart-search-report.jsx';
 import {SortableHeader,sortRowsBlanksLast,nextSort} from './sortable-table.jsx';
 import './log-book-dashboard.css';
+import './log-book-dashboard-smart.css';
 import {scanImageExtensionForType} from '../public/scan-image-type.mjs';
 import {loadSourceScanPages,revokeSourceScanPages,sourceScanFileNames} from './source-scan-pages.mjs';
 import {OPERATIONAL_START} from '../shared/operational-start.mjs';
@@ -107,7 +108,7 @@ export const panelDates=(kept,chosen,sr,top)=>panelShown(chosen,sr)||!kept[sr]?{
 // A report is started again with the new dates: its own date boxes show them and its steps start again at Step 1.
 export const datesKey=dates=>'dates-'+dates.from+'-'+dates.to;
 function SrPanel({sr,chosen,opened,children}){return opened.includes(sr)?<div className="lb-sr" role="tabpanel" id={'lb-sr-'+sr} aria-labelledby={'lb-sr-tab-'+sr} hidden={!panelShown(chosen,sr)}>{children}</div>:null}
-export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilters,ReportSection,printDashboard,initialSr=1}){
+export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilters,ReportSection,printDashboard,brand=false,initialSr=1}){
  const printRoot=useRef(null),[printing,setPrinting]=useState(''),[printError,setPrintError]=useState('');
  // What the user sees on the dashboard page: the banner, the cards and the Sr No on screen (every Sr No when All is chosen).
  const printTarget=()=>printRoot.current?.closest('.erp-mis-dashboard')||printRoot.current;
@@ -158,7 +159,8 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
  };
  // A sheet for the cards and one for each report on screen. A Sr No that is hidden is not printed.
  return <div className="lb-print-root" data-print-fit="" data-print-pages=".lb-dashboard, .lb-reports > .lb-sr:not([hidden]) > *" data-print-brand="Caliber Pulse-II" data-print-logo="/pulse-ii-icon.png" ref={printRoot}><section className="lb-dashboard" aria-label="VLB, LMV, DLB and ELB dashboard" aria-busy={loading} data-print-title="VLB, LMV, DLB & ELB Dashboard" data-print-subtitle={shown(1)?'Saved log book cards and shifts completed':'Saved log book cards'} data-print-note={displayDay(applied.from)+' to '+displayDay(applied.to)+' · '+(applied.location||'All permitted sites')+' · '+(applied.shift||'All shifts')}>
-  <form className="lb-filters lb-range" aria-label="Dashboard dates" onSubmit={e=>{e.preventDefault();if(rangeValid(range))setApplied(a=>({...a,from:range.from,to:range.to}));}}>
+  <form className={'lb-filters lb-range'+(brand?' lb-range-brand':'')} aria-label="Dashboard dates" onSubmit={e=>{e.preventDefault();if(rangeValid(range))setApplied(a=>({...a,from:range.from,to:range.to}));}}>
+   {brand&&<div className="lb-brand" data-print-hide=""><span className="lb-brand-icon"><img src="/pulse-ii-icon.png" alt=""/></span><h1>Caliber Pulse-II</h1></div>}
    <label>From<input type="date" required min={OPERATIONAL_START} max={range.to||todayIst()} value={range.from} onChange={e=>setRange(r=>({...r,from:e.target.value}))}/></label>
    <label>To<input type="date" required min={range.from||OPERATIONAL_START} max={todayIst()} value={range.to} onChange={e=>setRange(r=>({...r,to:e.target.value}))}/></label>
    <button type="submit" className="lb-apply" disabled={!rangeValid(range)||loading}>{loading?'Loading…':'Show dashboard'}</button>
