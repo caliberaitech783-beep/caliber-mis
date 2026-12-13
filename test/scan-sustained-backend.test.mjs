@@ -37,14 +37,7 @@ test('upload progress reads stay constant-size in database work and cannot mark 
  assert.equal(progress.cards.length,40);
  assert.ok(progress.cards.every(card=>card.checks===null&&!canAutoSaveScanCard(card,'equipment')));
  assert.ok(!calls.some(sql=>sql.includes('UPDATE mis_scan_cards')||sql.includes('FROM master_records')));
- assert.equal(lightweightCalls,4,'one change mark (server/services/scan-progress-reuse.mjs), one batch read, one queue-priority update and one card read');
- // Asked again with nothing changed, after the 2 s the asks share: the change mark and the queue-priority update.
- await new Promise(resolve=>setTimeout(resolve,2100));
- calls.length=0;
- const again=await (await fetch(url+'?progress=1')).json();
- assert.deepEqual(again,progress);
- assert.equal(calls.filter(sql=>!sql.includes('AS present')).length,2,'an unchanged entry: the change mark and the queue-priority update only');
- calls.length=0;
+ assert.equal(lightweightCalls,3,'one batch read, one queue-priority update and one card read');
  assert.equal((await db.query('SELECT count(*)::int AS n FROM mis_scan_cards WHERE revision=1')).rows[0].n,40);
  calls.length=0;
  const complete=await (await fetch(url)).json();

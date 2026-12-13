@@ -74,7 +74,6 @@ import {extractCard,extractScanResult,scanEquipmentMasters,readTripMachines,matc
 import {tripCardLocation} from '../../shared/scan-site-match.mjs';
 import {localCardOcr} from '../services/local-card-ocr.mjs';
 import {SCAN_PARTIAL_REFRESH_MAX} from '../../shared/scan-progress-poll.mjs';
-import {createScanProgressReuse} from '../services/scan-progress-reuse.mjs';
 const encodeScanJson=value=>process.env.MIS_LOCAL_SCANNER_DATABASE==='true'?encodeLocalScanJson(value):value;
 const encodeScanText=value=>process.env.MIS_LOCAL_SCANNER_DATABASE==='true'?encodeLocalScanText(value):value;
 export const SCAN_SCHEMA=`${SCAN_DELETION_OTP_SCHEMA}
@@ -290,10 +289,6 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   if(batch.kind==='vehicle'&&!isLmvScan(batch)){const saved=rows.filter(row=>row.status==='posted'&&row.saved_data&&!row.logbook_deleted_at);const linked=await withVlbTripHandovers(pool,saved.map(row=>({id:row.saved_logbook_id,book_no:row.book_no,data:row.saved_data})),await filterLogBookSites(pool,req.logBookScope));const byId=new Map(linked.map(row=>[String(row.id),row.data]));for(const row of saved)row.saved_data=byId.get(String(row.saved_logbook_id));}
   return scanBatchReport(batch,rows,{assets:await batchAssets(pool)});
  };
- // "Changed since" for the progress check (server/services/scan-progress-reuse.mjs). An entry action on this server
- // (context, abort, remove, card deletions) drops every kept answer; card saves change the mark themselves.
- const progressReuse=createScanProgressReuse();
- app.use('/api/scan-batches',(req,res,next)=>{if(req.method!=='GET'&&req.method!=='HEAD')res.on('finish',()=>progressReuse.clear());next();});
  app.get('/api/scan-batches/:id/report',...protect,wrap(async(req,res)=>{
   const report=await readBatchReport(req);res.set('Cache-Control','no-store').json({title:report.title,batchId:report.batchId,counts:report.counts,totals:report.totals,tables:scanBatchExportTables(report)});
  }));
@@ -555,9 +550,6 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   const payload=await progressLane.run(key,async()=>{
    const db=await pool.connect();
    try{
-    // Unchanged entry, same view, answer under 30 s old: the kept answer, without reading the cards again.
-    const at=Date.now(),mark=await progressReuse.mark(db,req.params.id),kept=progressReuse.reuse(key,mark);
-    if(kept){const requested=await requestScanBatch(db,req.params.id);if(requested.rowCount!==0)void pump();return kept;}
     const batch=await getBatch(db,req.params.id);
     const requested=await requestScanBatch(db,batch.id);if(requested.rowCount!==0)void pump();
     const rows=(await activeBookReader(db).query(`SELECT c.id,c.batch_id,c.ordinal,c.filename,c.status,c.revision,c.checked_by,c.checked_at,c.logbook_id,c.error,c.created_at,c.page_count,c.expected_pages,c.review_note,CASE WHEN c.raw_fields ? '__caliberUtf8JsonV1' THEN c.raw_fields ELSE jsonb_build_object('fleetReview',c.raw_fields->'fleetReview','scanProgress',c.raw_fields->'scanProgress','manualDeletion',c.raw_fields->'manualDeletion') END AS raw_fields,CASE WHEN c.draft ? '__caliberUtf8JsonV1' THEN c.draft ELSE jsonb_build_object('trips',c.draft->'trips') END AS draft,l.book_no,l.site AS saved_site,l.data->'trips' AS saved_trips,l.deleted_at AS logbook_deleted_at FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c')} AND c.batch_id=$1 AND c.duplicate_of IS NULL AND c.review_note NOT IN('${REMOVED_FROM_BATCH_NOTE}','${EXACT_DUPLICATE_NOTE}') ORDER BY ordinal`,[batch.id])).rows;
@@ -570,9 +562,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
      const trips=Array.isArray(saved_trips)?saved_trips:decodeScanJson(draft)?.trips;
      cards.push({...card,raw_fields:{...(fleetReview?{fleetReview}:{}),...(fields.scanProgress?{scanProgress:fields.scanProgress}:{})},trip_total:machineTripTotal(Array.isArray(trips)?trips:[]),validationPending:false,checks:null});
     }
-    const built={batch:{...batch,deletedCards,openDeletion:await openDeletion(db,batch,req)},cards,duplicates:[],progress:true,storage:{localDrafts,archiveEnabled:Boolean(archiveSavedBatch),target:imageStorage?'hot-blob':archiveTarget,azureUploadEnabled:Boolean(imageStorage)||archiveTarget==='azure'},reader:await readerInfo(db,batch)};
-    progressReuse.keep(key,mark,built,at);
-    return built;
+    return {batch:{...batch,deletedCards,openDeletion:await openDeletion(db,batch,req)},cards,duplicates:[],progress:true,storage:{localDrafts,archiveEnabled:Boolean(archiveSavedBatch),target:imageStorage?'hot-blob':archiveTarget,azureUploadEnabled:Boolean(imageStorage)||archiveTarget==='azure'},reader:await readerInfo(db,batch)};
    }finally{db.release();}
   });
   res.set('Cache-Control','no-store').json(payload);

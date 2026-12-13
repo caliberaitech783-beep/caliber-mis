@@ -1,13 +1,3 @@
-# Scan screen progress check: an unchanged entry answers without reading its cards again (12 December 2026)
-
-Owner, 12 December 2026: "now do the same changed-since fix for the scan screens" (after the VLB board's, `server/services/vlb-page-reuse.mjs`). The open scan entry asks `?progress=1` every 4 s while any card is queued, being read or waits for its Pulse equipment check, otherwise every 15 s. Each ask read every card with its OCR fields and draft (large JSON) to pick out the fleet check and the trips, though a card can wait minutes for its Pulse check with nothing changing.
-
-- Change (`server/services/scan-progress-reuse.mjs`, `sendScanProgress` in `server/routes/bulk-card-scanning.mjs`): each ask first reads the entry's change mark, one statement that reads no OCR fields or drafts: the entry row except `extraction_requested_at` (the ask's own stamp), and every card's and its saved log book's row version (`xmin`). Same mark and same view (entry, user, site access) as an answer built under 30 s ago: that answer is sent again. The entry is still asked for reading (`requestScanBatch`) on every ask.
-- Not in the mark, so shown at most 30 s late: whether the VLB batch is open for deleting cards, and a reader outage note. Any entry action (POST under `/api/scan-batches`) on the instance drops every kept answer; card saves and checks change the mark themselves. At most 100 answers kept. `MIS_SCAN_PROGRESS_REUSE_MS=off` builds every ask.
-- Not changed: the whole entry read (it re-checks cards against masters, other cards and saved log books, with side effects) and the entry list (read again after each action, so rarely unchanged).
-- Admin > Diagnostics, speed test: `scanProgressReuse` counts asks, kept answers sent, answers built and unread marks.
-- `test/scan-progress-reuse.test.mjs` checks it.
-
 # Batch change Approve / Reject in a Telegram channel: Automation Centre A36 (12 December 2026)
 
 Owner, 12 December 2026, after a PR's batch approval timed out unseen: "create a channel named OTP OPEN BATCHES and send this message there" (the batch change Approve / Reject).

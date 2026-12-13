@@ -39,7 +39,6 @@ import {createSpeedAlarm,speedAlarmEnabled} from './server/services/speed-alarm.
 import {createSpeedHistory} from './server/services/speed-history.mjs';
 import {pageStepStats,sideReadStatus} from './server/services/vlb-page-steps.mjs';
 import {pageReuseStatus} from './server/services/vlb-page-reuse.mjs';
-import {scanProgressReuseStatus} from './server/services/scan-progress-reuse.mjs';
 import {healthReportLogins} from './server/services/health-report-people.mjs';
 import {createGithubOidcVerifier} from './server/services/github-oidc.mjs';
 import {scanBlobConfig,createScanBlobStorage} from './server/services/scan-blob-storage.mjs';
@@ -8442,7 +8441,7 @@ const healthReporter=createHealthReporter({pool,telegram:telegramOutboxSender(po
 const speedAlarm=createSpeedAlarm({monitor:performanceMonitor,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),recipients:()=>healthReportLogins(pool)});
 app.get('/api/diagnostics/speed-test',requireSession,requireMisAdministrator,async(req,res,next)=>{
  try{
-  res.set('Cache-Control','no-store').json({...await healthReporter.preview(),speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats(),readLane:readLane.status(),vlbSideReads:sideReadStatus(),vlbPageReuse:pageReuseStatus(),scanProgressReuse:scanProgressReuseStatus()});
+  res.set('Cache-Control','no-store').json({...await healthReporter.preview(),speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats(),readLane:readLane.status(),vlbSideReads:sideReadStatus(),vlbPageReuse:pageReuseStatus()});
  }catch(error){next(error);}
 });
 registerAutomationCentre(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram,exchangeFilingWatch});
