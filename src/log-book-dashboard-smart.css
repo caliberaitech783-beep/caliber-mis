@@ -1,4 +1,4 @@
-/* Owner, 13 Dec 2026, on the MIS dashboard: the five cards "hide it in watermark", the date bar and the Caliber
+/* Owner, 13 Dec 2026, on the MIS dashboard: the cards hidden until opened, the date bar and the Caliber
    Pulse-II banner "club it as p3 is wasting lot of space", the Sr No strip "bold and stylish", less space above the
    banner, stretched, bigger and bolder fonts. Screen only: a printed or exported copy carries [data-printing] on the
    dashboard and keeps the paper styles of log-book-dashboard.css. */
@@ -27,18 +27,30 @@
 /* The line of dates and sites under the band. */
 .erp-mis-dashboard:not([data-printing]) .lb-context{margin:4px 4px 10px;font-size:13px;font-weight:650}
 
-/* The five cards as a watermark: a slim, faded strip that comes up in full on hover or keyboard focus. */
-.erp-mis-dashboard:not([data-printing]) .lb-kpis{gap:12px;margin-bottom:16px}
-.erp-mis-dashboard:not([data-printing]) .lb-kpi{padding:12px 16px 10px!important;border:1px solid #56309a1a;border-radius:14px;background:#ffffff70;box-shadow:none;opacity:.55;filter:saturate(.7);transition:opacity .2s,filter .2s,background .2s,box-shadow .2s,transform .2s;cursor:pointer}
-.erp-mis-dashboard:not([data-printing]) .lb-kpi:is(:hover,:focus-visible){opacity:1;filter:none;background:#fff;box-shadow:0 10px 26px #56309a1f;transform:translateY(-2px)}
-.erp-mis-dashboard:not([data-printing]) .lb-kpi:disabled{opacity:.3;cursor:default;transform:none}
-.erp-mis-dashboard:not([data-printing]) .lb-kpi-top{font-size:13px;font-weight:750;position:relative;z-index:1}
-.erp-mis-dashboard:not([data-printing]) .lb-kpi-top i{position:absolute;right:-12px;top:6px;width:auto;height:auto;background:none!important;opacity:.16}
-.erp-mis-dashboard:not([data-printing]) .lb-kpi-top i svg{width:58px;height:58px}
-.erp-mis-dashboard:not([data-printing]) .lb-kpi strong{position:relative;z-index:1;margin:4px 0 2px;font-size:32px;font-weight:850;letter-spacing:-1px;line-height:1.1}
-.erp-mis-dashboard:not([data-printing]) .lb-kpi-bottom{position:relative;z-index:1;font-size:11px;font-weight:600}
-[data-theme=dark] .erp-mis-dashboard:not([data-printing]) .lb-kpi,.dark .erp-mis-dashboard:not([data-printing]) .lb-kpi{background:#241c3270;border-color:#58456f55}
-[data-theme=dark] .erp-mis-dashboard:not([data-printing]) .lb-kpi:is(:hover,:focus-visible),.dark .erp-mis-dashboard:not([data-printing]) .lb-kpi:is(:hover,:focus-visible){background:#241c32}
+/* The totals cards: hidden on every visit (owner, 13 Dec 2026: "hidden on default ... like a waterfall, we can open
+   and see"). Show totals drops the strip down and the cards fall in one after another. */
+.lb-totals-toggle{display:inline-flex;align-items:center;gap:6px;height:32px;margin-left:auto;margin-right:14px;padding:0 14px;border:1.5px solid #d9cce8;border-radius:999px;background:#fff;color:#522e90;font-size:13px;font-weight:800;cursor:pointer;box-shadow:0 3px 10px #56309a14;transition:background .15s,color .15s,border-color .15s}
+.lb-totals-toggle svg{transition:transform .3s}
+.lb-totals-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
+.lb-totals-toggle:hover,.lb-totals-toggle[aria-expanded=true]{background:linear-gradient(110deg,#522e90,#a32b7c 60%,#f04e53);border-color:transparent;color:#fff}
+.lb-totals-toggle:focus-visible{outline:2px solid #522e90;outline-offset:2px}
+.erp-mis-dashboard:not([data-printing]) .lb-context{align-items:center}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis{gap:12px;margin-bottom:16px;max-height:600px;overflow:hidden;transition:max-height .45s ease,margin .45s ease,opacity .3s ease}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=false]{max-height:0;margin-bottom:0;opacity:0}
+.erp-mis-dashboard:not([data-printing]) .lb-kpi{padding:12px 16px 10px!important;border-radius:14px;transition:opacity .35s ease,transform .35s ease,box-shadow .2s}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=false] .lb-kpi{opacity:0;transform:translateY(-18px)}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=true] .lb-kpi:nth-child(2){transition-delay:.06s}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=true] .lb-kpi:nth-child(3){transition-delay:.12s}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=true] .lb-kpi:nth-child(4){transition-delay:.18s}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=true] .lb-kpi:nth-child(5){transition-delay:.24s}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=true] .lb-kpi:nth-child(6){transition-delay:.30s}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=true] .lb-kpi:hover{transition-delay:0s;transform:translateY(-2px);box-shadow:0 10px 26px #56309a1f}
+.erp-mis-dashboard:not([data-printing]) .lb-kpis[data-open=true] .lb-kpi:disabled{opacity:.5;transform:none}
+.erp-mis-dashboard:not([data-printing]) .lb-kpi-top{font-size:13px;font-weight:750}
+.erp-mis-dashboard:not([data-printing]) .lb-kpi strong{margin:4px 0 4px;font-size:32px;font-weight:850;letter-spacing:-1px;line-height:1.1}
+.erp-mis-dashboard:not([data-printing]) .lb-kpi-bottom{font-size:11px;font-weight:600}
+@media(prefers-reduced-motion:reduce){.erp-mis-dashboard .lb-kpis,.erp-mis-dashboard .lb-kpi,.lb-totals-toggle svg{transition:none!important}}
+[data-theme=dark] .lb-totals-toggle,.dark .lb-totals-toggle{background:#2c2240;border-color:#4a3a60;color:#d8c2fb}
 
 /* The Sr No strip: bold, larger, the chosen one in the band's colours. */
 .erp-mis-dashboard:not([data-printing]) .lb-sr-tabs{gap:10px;margin:0 0 20px;padding:10px;border:0;border-radius:20px;background:linear-gradient(135deg,#ffffff,#f6f0ff);box-shadow:0 8px 26px #56309a17}
