@@ -10,7 +10,7 @@ import {registerSpeedFix,SPEED_FIX_DAILY,SPEED_FIX_AUTO_DAILY,speedFixStartMessa
 import {registerBatchChangeApproval,AUTOPILOT} from '../server/routes/batch-change-approval.mjs';
 import {fixEstimate,stepKey,isOpenFix} from '../shared/speed-fix-steps.mjs';
 import {addCall,emptyFigures} from '../shared/speed-report.mjs';
-import {changedFilesProblem,checksState,agentBrief} from '../scripts/speed-fix-agent.mjs';
+import {changedFilesProblem,checksState,agentBrief,porcelainFiles} from '../scripts/speed-fix-agent.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
 
 const calls=(limit,list)=>list.reduce((f,ms)=>addCall(f,ms,limit),emptyFigures());
@@ -265,4 +265,16 @@ test('the agent workflow runs from main with the Claude secret, and Fix it is wi
  assert.equal(misRequestAllowed(admin,{method:'PUT',path:'/api/automation-centre/speed-fix/people'}),true);
  assert.equal(misRequestAllowed(user,{method:'PUT',path:'/api/automation-centre/speed-fix/people'}),false);
  assert.match(screen,/<FixProgress fix=\{popup\}/);assert.match(screen,/setShownFix\(d\.request\.id\)/);
+});
+
+// 12 Dec 2026: the agent's first two runs did the work and passed their tests, then publishing refused
+// "erver/routes/bulk-card-scanning.mjs": git's output was trimmed before the paths were cut out of it.
+test('the changed files are read whole from git status, first line included',()=>{
+ const output=' M server/routes/bulk-card-scanning.mjs\n?? test/auto-save-issue-ids-outside-lock.test.mjs\nR  old name.mjs -> server/new.mjs\n?? "server/a b.mjs"\n M .speed-fix/summary.md\n';
+ assert.deepEqual(porcelainFiles(output),['server/routes/bulk-card-scanning.mjs','test/auto-save-issue-ids-outside-lock.test.mjs','server/new.mjs','server/a b.mjs','.speed-fix/summary.md']);
+ assert.deepEqual(porcelainFiles(' M server/x.mjs\r\n'),['server/x.mjs'],'a Windows line end');
+ assert.deepEqual(porcelainFiles(''),[]);
+ assert.equal(changedFilesProblem(porcelainFiles(output).slice(0,2)),'','the run of 12 Dec 2026 is allowed');
+ const agent=readFileSync(new URL('../scripts/speed-fix-agent.mjs',import.meta.url),'utf8');
+ assert.match(agent,/const files=porcelainFiles\(execFileSync\('git',\['status','--porcelain','--untracked-files=all'\]/,'not through the trimming sh()');
 });

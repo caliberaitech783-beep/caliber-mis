@@ -15,13 +15,13 @@ const cards={updatedAt:'2026-11-14T12:00:00Z',kinds:['vehicle','lmv','dlb','equi
 async function dashboard({sr=1,opened=[1],data=cards,ReportSection=()=>null,session={token:'t'},goto,kept={}}={}){
  const calls={recent:null},drawn={};
  const dates={from:'2026-11-01',to:'2026-11-14'};
- // In the order of the screen's useState calls: printing, print error, dates applied, dates typed, cards, error, loading, refresh, pop-up, Sr No, Sr Nos opened, dates each Sr No was last shown with.
- const states=['','',{...dates,location:'',shift:''},dates,data,'',false,0,null,sr,opened,kept];
+ // In the order of the screen's useState calls: printing, print error, totals cards open (closed on every visit), dates applied, dates typed, cards, error, loading, refresh, pop-up, Sr No, Sr Nos opened, dates each Sr No was last shown with.
+ const states=['','',false,{...dates,location:'',shift:''},dates,data,'',false,0,null,sr,opened,kept];
  let cursor=0;
  const stub=name=>props=>{drawn[name]=props;return React.createElement('div',{'data-stub':name,'data-report':props.reportId||'','data-paused':String(props.paused??''),'data-dates':(props.initialFrom||'')+'|'+(props.initialTo||'')});};
  const icon=()=>null;
  const environment={React,Suspense:React.Suspense,lazy:loader=>stub(String(loader).includes('speed-report')?'speed':String(loader).includes('caliber-recheck')?'recheck':String(loader).includes('other-site-drivers')?'othersite':'operations'),useEffect:()=>{},useRef:()=>({current:null}),useState:()=>[states[cursor++],()=>{}],
-  BookOpen:icon,Building2:icon,ShieldCheck:icon,ArrowUpRight:icon,X:icon,Download:icon,Printer:icon,
+  BookOpen:icon,Building2:icon,ShieldCheck:icon,ArrowUpRight:icon,X:icon,Download:icon,Printer:icon,ChevronDown:icon,
   openSmartPrint:()=>{},TableSmartPrint,misPageAllowed,isMisAdministrator,scanImageExtensionForType:()=>'.jpg',OPERATIONAL_START:'2026-11-01',sitesLowToHigh:rows=>rows||[],
   BatchStatusReport:stub('batch'),ManpowerReports:stub('manpower'),RecentActivityPanel:stub('recent'),
   useRecentActivity:options=>{calls.recent=options;return {recent:null,error:''};},windowLabel:hours=>`Last ${hours} hours`};
@@ -287,4 +287,12 @@ test('the Speed report is first in Sr 1 for an MIS administrator and absent for 
  assert.ok(shown.html.indexOf('data-stub="speed"')>-1&&shown.html.indexOf('data-stub="speed"')<shown.html.indexOf('data-stub="recent"'));
  assert.equal((await dashboard()).html.includes('data-stub="speed"'),false);
  assert.equal((await dashboard({session:admin,sr:2,opened:[2]})).html.includes('data-stub="speed"'),false);
+});
+
+test('the totals cards are closed on every visit and drop down with Show totals; a printed copy still carries them (owner, 13 Dec 2026)',async()=>{
+ const view=await dashboard();
+ assert.match(view.html,/<button type="button" class="lb-totals-toggle" aria-expanded="false" aria-controls="lb-kpis" data-print-hide="">Show totals/,'closed, with Show totals beside the dates');
+ assert.match(view.html,/<div class="lb-kpis" id="lb-kpis" data-open="false" inert="">/,'the cards are on the page but closed and out of reach of the keyboard');
+ const css=read('log-book-dashboard-smart.css');
+ assert.match(css,/\.erp-mis-dashboard:not\(\[data-printing\]\) \.lb-kpis\[data-open=false\]\{max-height:0/,'only the screen closes them, never the paper');
 });

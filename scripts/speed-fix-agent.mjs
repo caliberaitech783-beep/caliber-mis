@@ -29,6 +29,13 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const seconds=ms=>`${(Number(ms||0)/1000).toFixed(1)} s`;
 const blockLabel=start=>`${String(start).padStart(2,'0')}:00–${String(start+2).padStart(2,'0')}:00`;
 
+// The files `git status --porcelain` names. Each line is two status letters, a space, then the path; the first line
+// of a changed (not new) file starts with a space (" M server/..."), so the output must not be trimmed before it is
+// cut: trimmed, the first path lost its first letter and every such fix was refused as "erver/..." (12 Dec 2026).
+export function porcelainFiles(output){
+ return String(output||'').split('\n').map(line=>line.replace(/\r$/,'')).filter(line=>line.length>3)
+  .map(line=>line.slice(3).split(' -> ').pop().replace(/^"|"$/g,''));
+}
 export function changedFilesProblem(files){
  const bad=files.filter(f=>!ALLOWED.test(f)||NEVER.test(f));
  return bad.length?`The AI changed files it may not change: ${bad.join(', ')}.`:'';
@@ -194,7 +201,7 @@ async function publish(){
  const r=request();
  writeFileSync(STOP,'1');await sendNotes(r.id).catch(()=>{});
  // The relay sends Claude's last working lines itself once it sees the stop file (within 3 seconds).
- const files=sh('git','status','--porcelain','--untracked-files=all').split('\n').filter(Boolean).map(l=>l.slice(3).replace(/^"|"$/g,'').split(' -> ').pop()).filter(f=>!f.startsWith(DIR+'/'));
+ const files=porcelainFiles(execFileSync('git',['status','--porcelain','--untracked-files=all'],{encoding:'utf8',maxBuffer:64*1024*1024})).filter(f=>!f.startsWith(DIR+'/'));
  if(!files.length){output('pr','');return end(r.id,'no-fix','Claude found no safe speed fix; nothing was changed.');}
  const problem=changedFilesProblem(files);
  if(problem){output('pr','');return end(r.id,'failed',problem+' Nothing was published.');}
