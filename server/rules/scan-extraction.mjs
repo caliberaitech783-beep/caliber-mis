@@ -6,6 +6,7 @@ import {resolveTripGrid} from '../services/trip-row-vision.mjs';
 import {matchScannedSite,hasDchLocation,tripCardLocation} from '../../shared/scan-site-match.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {assetBookKind} from '../routes/log-book.mjs';
+import {assetForSiteOnDate} from '../../shared/equipment-transfer-history.mjs';
 import {loadingMachines} from '../../shared/equipment-kind.mjs';
 import {formatScannedDoor} from '../../shared/scan-door-text.mjs';
 import {normalizeScannedEmployeeCode} from '../../shared/scan-employee-code.mjs';
@@ -35,12 +36,22 @@ export function applyCaliberCheck(extracted,masters,location=extracted.draft.loc
  return extracted;
 }
 
-export function matchScanDraft(draft,raw,kind,masters){
+// histories: Equipment master id to its vehicle transfers (the list the save check uses). 13 Dec 2026 (E58 at
+// Gauri Pauni, card of 3 Dec, after it left for Sasti and Majri on 12 Dec): a machine that was at the card's site on
+// the card's date is linked as that site's machine, as the door list offers it. Nothing else changes: a machine not
+// at the site on that date keeps the site the master holds.
+export function matchScanDraft(draft,raw,kind,masters,{histories=null}={}){
  if(!draft.location)return draft;
  const changes={};
  if(!draft.assetId&&draft.doorText){
   const assets=masters.filter(row=>row.master_name==='Equipment master'&&assetBookKind(row.record_data)===kind)
-   .map(row=>({...row.record_data,id:String(row.id),kind,site:row.record_data.currentLocation||row.record_data.site||row.record_data.location||''}));
+   .map(row=>({...row.record_data,id:String(row.id),kind,site:row.record_data.currentLocation||row.record_data.site||row.record_data.location||''}))
+   .map(asset=>{
+    const transferHistory=draft.bookDate&&histories?.get(asset.id);
+    if(!transferHistory?.length||canonicalSiteName(asset.site)===canonicalSiteName(draft.location))return asset;
+    const dated=assetForSiteOnDate({...asset,transferHistory},draft.location,draft.bookDate);
+    return canonicalSiteName(dated.site)===canonicalSiteName(draft.location)?{...asset,site:draft.location,currentLocation:draft.location,location:draft.location}:asset;
+   });
   const asset=linkedScanEquipment(assets,draft.doorText,draft.location,kind);
   if(asset)Object.assign(changes,{assetId:asset.id},separatorDoorFields(asset,draft.doorText,kind));
  }

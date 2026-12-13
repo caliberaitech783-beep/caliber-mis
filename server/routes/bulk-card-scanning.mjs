@@ -657,7 +657,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
    lap('meter-sites');
    // checkMasters: the equipment lists every card's check uses, read once per entry read on first use.
    // Without them each card's check read the whole Equipment master and transfers twice.
-   let matchingMasters,meterRows,checkMasters;
+   let matchingMasters,meterRows,checkMasters,doorHistories;
    const previousShiftRecords=previousShiftRecordReader((sql,args)=>activeBookReader(validationClient).query(sql,args),toFill.map(row=>row.draft?.assetId));
    // Earlier meter readings of every vehicle in the entry come from one query, read on first use.
    const readMeterRows=async({assetId,date})=>{
@@ -672,7 +672,10 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
     const compute=async ask=>{
      const matched=await lap.measureFill('master-matching',async()=>{
       matchingMasters??=scanMastersForBook((await readScanMasters(db,MASTER_NAMES)).rows,batch);
-      return matchScanDraft(applyScanContext(batch.expected_context,row.draft),row.raw_fields,batch.kind,matchingMasters);
+      // The door link follows the card's date with the transfer history the save check uses (readSaveEquipment).
+      // A history that cannot be read links as before.
+      doorHistories??=(async()=>{try{checkMasters??=readSaveEquipment(db);return new Map((await checkMasters).assets.filter(asset=>asset.transferHistory?.length).map(asset=>[String(asset.id),asset.transferHistory]));}catch{return null;}})();
+      return matchScanDraft(applyScanContext(batch.expected_context,row.draft),row.raw_fields,batch.kind,matchingMasters,{histories:await doorHistories});
      });
      const linked={...row.draft};for(const key of ['assetId','employeeId'])if(matched[key]&&!linked[key])linked[key]=matched[key];
      let draft=await fillScanTripEstimates(null,linked,row.raw_fields,{readRecords:(sql,args)=>ask.records({sql,args})});
