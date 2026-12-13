@@ -7,7 +7,7 @@ import {generateKeyPairSync,sign} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {isBatchChangeFile,batchChangeFiles} from '../shared/batch-change-files.mjs';
 import {createGithubOidcVerifier} from '../server/services/github-oidc.mjs';
-import {registerBatchChangeApproval,BATCH_APPROVER_LOGINS,batchApprovalMessage,TELEGRAM_TEXT_LIMIT} from '../server/routes/batch-change-approval.mjs';
+import {registerBatchChangeApproval,BATCH_APPROVER_LOGINS,batchApprovalMessage,TELEGRAM_TEXT_LIMIT,TELEGRAM_SEND_LIMIT} from '../server/routes/batch-change-approval.mjs';
 import {askedBy,batchCommits,describe,loginFromEmail,summarise} from '../scripts/batch-change-approval.mjs';
 
 const HEAD='a'.repeat(40),OTHER='b'.repeat(40);
@@ -48,7 +48,7 @@ test('the pull request identity is accepted only from the approval workflow on a
   await assert.rejects(verify(jwt(claims)),/accepted only/,JSON.stringify(claims));
 });
 
-async function setup({links=[['mohitchadda','111'],['dhruv','222'],['anoop','333']]}={}){
+async function setup({links=[['mohitchadda','111'],['dhruv','222'],['anoop','333']],send=null}={}){
  const db=new PGlite();
  await db.exec(`CREATE TABLE app_settings(setting_key TEXT PRIMARY KEY,setting_value JSONB,updated_at TIMESTAMPTZ);
   CREATE TABLE mis_telegram_links(login_name TEXT,chat_id TEXT);`);
@@ -65,7 +65,7 @@ async function setup({links=[['mohitchadda','111'],['dhruv','222'],['anoop','333
  const approval=registerBatchChangeApproval(app,{pool,now:()=>clock.now,
   verifyReleaseIdentity:async t=>identity(t)?.kind==='release'?identity(t).claims:Promise.reject(Object.assign(new Error('no'),{status:401})),
   verifyPrIdentity:async t=>identity(t)?.kind==='pr'?identity(t).claims:Promise.reject(Object.assign(new Error('Releases are accepted only from main.'),{status:401})),
-  sendButtons:async(chat,text,buttons)=>{sent.push({chat,text,buttons});return true;},audit:(req,entry)=>audits.push(entry)});
+  sendButtons:send||(async(chat,text,buttons)=>{sent.push({chat,text,buttons});return true;}),audit:(req,entry)=>audits.push(entry)});
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.on('listening',r));
  const call=async(token,path,body={})=>{const r=await fetch(`http://127.0.0.1:${server.address().port}${path}`,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});return {status:r.status,...await r.json()};};
  return {db,approval,call,sent,audits,clock,close:async()=>{server.close();await db.close();}};
@@ -254,4 +254,37 @@ test('the request keeps the question, the fix and each commit\'s detail and send
  assert.equal(saved.question,'Why is it slow?\nline two');assert.equal(saved.commitCount,1);
  // A GitHub ID that is not one is dropped; a line count that is not a number is not shown.
  assert.equal(saved.commits[0].login,'');assert.equal(saved.commits[0].files[0].additions,null);
+});
+
+// 13 Dec 2026, PR #825: two commits and a long description made a 4,080-character message (tags counted). The bot's send
+// cut it at 4,000, its closing tags went, Telegram refused it, and Pulse-II said nobody had Telegram linked.
+test('an approval message fits the bot\'s 4,000-character send with its tags whole',()=>{
+ const point='• server/services/scan-progress-reuse.mjs and sendScanProgress: each ask first reads the entry\'s change mark in one statement.\n';
+ const commit=(sha,n)=>({sha:sha.repeat(40),subject:'Scan screen progress check: an unchanged entry answers without reading its cards again',author:'Claude',
+  date:'2026-12-12T18:04:00Z',question:'',fix:'The open scan entry asks ?progress=1 every 4 s and each ask read every card\'s OCR fields. '.repeat(6),
+  files:Array.from({length:n},(_,i)=>({path:`server/routes/file-${i}.mjs`,additions:12,deletions:2,batch:i<2}))});
+ const text=batchApprovalMessage({kind:'pr',pr:825,title:'Scan screen progress check: an unchanged entry answers without reading its cards again',
+  head:'2c9f3c9cbce58d2b52271dd41ebcaf2c5234428a',askedBy:'Mohit Chadda',madeBy:'GitHub ID: caliberaitech783-beep, Claude',
+  question:'Owner, 12 Dec 2026: "now do the same changed-since fix for the scan screens". '.repeat(8),fix:point.repeat(6),
+  files:['server/routes/bulk-card-scanning.mjs','server/services/scan-progress-reuse.mjs'],commits:[commit('a',6),commit('b',2)]});
+ assert.ok(text.length<=TELEGRAM_SEND_LIMIT,`${text.length} characters`);
+ const sent=text.slice(0,TELEGRAM_SEND_LIMIT),tags=[...sent.matchAll(/<(\/?)(b|i|code|blockquote|a)\b[^>]*>/g)];
+ const stack=[];for(const [,close,name] of tags){if(close)assert.equal(stack.pop(),name);else stack.push(name);}
+ assert.deepEqual(stack,[],'every tag closed');
+ assert.match(text,/the first tap decides/);
+});
+
+// 13 Dec 2026: every send that failed read "Neither Mohit Chadda nor Dhruv has Telegram linked", so nobody could tell
+// a switched-off bot or a Telegram refusal from a missing link. The check's log now says which.
+test('when no approval could be sent, the check is told why',async t=>{
+ const cases=[
+  [{links:[]},/has Telegram linked to MIS/],
+  [{send:async()=>false},/bot is switched off or its webhook is not ready/],
+  [{send:async()=>{throw Object.assign(new Error('x'),{publicMessage:'Telegram refused the request: Bad Request: chat not found'});}},/Telegram did not take the approval message: Telegram refused the request: Bad Request: chat not found/],
+ ];
+ for(const [options,reason] of cases){
+  const s=await setup(options);t.after(s.close);
+  const answer=await s.call('pr805','/api/batch-approval/request',ask());
+  assert.equal(answer.status,503);assert.match(answer.error,reason);
+ }
 });

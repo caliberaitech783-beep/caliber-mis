@@ -32,6 +32,10 @@ export const personLabel=(name,id)=>{const n=clean(name,80),l=login(id);return n
 const istTime=iso=>{const d=new Date(iso);return Number.isNaN(d.getTime())?'':new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hour12:false}).format(d)+' IST';};
 // Telegram refuses a message over 4,096 characters (counted without the HTML tags).
 export const TELEGRAM_TEXT_LIMIT=4096;
+// The MIS bot's send (routes/mis-telegram.mjs sendButtons) cuts the text at 4,000 characters, HTML tags included: a
+// longer message lost its closing tags there and Telegram refused it (13 Dec 2026, PR #825: two commits and a long
+// description; Pulse-II then said nobody had Telegram linked). Every message is kept within that cut, tags counted.
+export const TELEGRAM_SEND_LIMIT=4000;
 const visibleLength=text=>String(text).replace(/<[^>]+>/g,'').replace(/&(?:amp|lt|gt|quot);/g,'x').length;
 
 // The commits of a request, with the detail the approvers asked for (owner, 12 Dec 2026: Dhruv could not tell
@@ -111,7 +115,7 @@ export function batchApprovalMessage(request){
  const commits=cleanBatchCommits(request.commits);
  for(let level=0;level<5;level++){
   const text=buildMessage({...request,commits},level);
-  if(visibleLength(text)<=TELEGRAM_TEXT_LIMIT-96||level===4)return text;
+  if(visibleLength(text)<=TELEGRAM_TEXT_LIMIT-96&&text.length<=TELEGRAM_SEND_LIMIT||level===4)return text;
  }
 }
 
@@ -177,8 +181,12 @@ export function registerBatchChangeApproval(app,{pool,verifyPrIdentity,verifyRel
     const {rows}=await client.query('SELECT DISTINCT chat_id FROM mis_telegram_links WHERE login_name=ANY($1::text[])',[approvers]);
     const buttons=[[{text:kind==='release'?'✅ Approve release':`✅ Approve PR #${pr}`,callback_data:`bca:${id}:a`},{text:'❌ Reject',callback_data:`bca:${id}:r`}]];
     const text=batchApprovalMessage(request);
-    let sent=0;for(const row of rows){try{if(await sendButtons(row.chat_id,text,buttons,{parse_mode:'HTML'}))sent++;}catch{}}
-    if(!sent)fail('Neither Mohit Chadda nor Dhruv has Telegram linked to MIS, so no approval could be asked.',503);
+    // Why nothing was sent, in the check's log (13 Dec 2026: every failure read "nobody linked", whatever the cause).
+    let sent=0,off=false,refused='';for(const row of rows){try{if(await sendButtons(row.chat_id,text,buttons,{parse_mode:'HTML'}))sent++;else off=true;}catch(error){refused||=clean(error?.publicMessage||error?.message||'',200);}}
+    if(!sent)fail(!rows.length?'Neither Mohit Chadda nor Dhruv has Telegram linked to MIS, so no approval could be asked.'
+     :refused?`Telegram did not take the approval message: ${refused}`
+     :off?'The Pulse-II Telegram bot is switched off or its webhook is not ready (Telegram Integration page), so no approval could be asked.'
+     :'No approval could be asked on Telegram.',503);
     // The channel copy: a failed post never stops the request, the approvers already have it.
     let channel=false;try{const chatId=await channelFor();if(chatId)channel=Boolean(await sendButtons(chatId,text,buttons,{parse_mode:'HTML'}));}catch{}
     const at=now(),row={id,...request,status:'awaiting',requestedAt:new Date(at).toISOString(),expiresAt:new Date(at+BATCH_APPROVAL_TTL_MINUTES*60000).toISOString()};
