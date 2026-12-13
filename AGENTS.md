@@ -1,3 +1,11 @@
+# Speed report hours in AM / PM (13 December 2026)
+
+Owner, 13 December 2026, on the Speed report's hour-by-hour row: "make it AM and PM for everybody ... 17 will be called as 5 PM".
+
+- `hourLabel` (`shared/speed-report.mjs`): 0 is 12 AM, 12 is 12 PM, 17 is 5 PM. The hour-by-hour header, each cell's title and `blockLabel` (the 2-hour blocks, e.g. "4 PM–6 PM") use it, so the Telegram "speed issue" messages and Fix it updates read the same way.
+- Not changed: the brief written for the speed-fix agent keeps 24-hour times.
+- `test/speed-report.test.mjs` checks it.
+
 # Daily mapping: a site's day mapped to Roster 1 and Roster 2, and locked (12 December 2026)
 
 Owner, 12 December 2026, the same day the 2-day batch rule below was built and before it went live: "abhi ke liye aap lock mat karo....sirf daily maping - trip card match - roster 1, non trip (bio-matric)- match -- roster 2, lock it, approval through director ya reject it with OTP. undo button - dir otp". Asked, he chose: the match is on **Pulse-II's own data**; who locks: **"skip director....if any issue than only director otp is required"**; OTP on **Reject and Undo**.

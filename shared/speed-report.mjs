@@ -58,7 +58,9 @@ export function blockRows(hours,startHour,span=BLOCK_HOURS){
  });
  return {rows,colour:worstColour(rows.map(r=>r.colour)),calls:rows.reduce((n,r)=>n+r.count,0)};
 }
-export const blockLabel=start=>`${String(start).padStart(2,'0')}:00–${String(start+BLOCK_HOURS).padStart(2,'0')}:00`;
+// Hours are shown in AM / PM for everybody (owner, 13 Dec 2026: "17 will be called as 5 PM"). 0 is 12 AM, 12 is 12 PM.
+export const hourLabel=h=>{const n=((Number(h)%24)+24)%24;return `${n%12||12} ${n<12?'AM':'PM'}`;};
+export const blockLabel=start=>`${hourLabel(start)}–${hourLabel(start+BLOCK_HOURS)}`;
 
 // Hour by hour, against the hour before (owner, 12 Dec 2026: "10 seconds, next hour 8: improvement, green; then 6,
 // green again; then 9, above 8: red"). Each hour with calls is compared, by its average shown to 0.1 s, with the

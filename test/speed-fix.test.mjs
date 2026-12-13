@@ -97,7 +97,7 @@ test('the MIS members are told on Telegram when a fix starts and when it is reso
  let sent=await s.outbox();
  assert.deepEqual(sent.map(m=>m.chat_id).sort(),['111','333','444']);
  assert.match(sent[0].message,/SPEED ISSUE OPENED/);assert.match(sent[0].message,/Fix started by: ANOOP|user ID ANOOP/);
- assert.match(sent[0].message,/Card auto-save was over its limit \(red\) on 2026-12-12, 10:00–12:00 India time/);
+ assert.match(sent[0].message,/Card auto-save was over its limit \(red\) on 2026-12-12, 10 AM–12 PM India time/);
  assert.match(sent[0].message,/Expected to be resolved by: about 14:05 IST \(in about 1 h 35 min\)/);assert.match(sent[0].message,/goes live as soon as every test and the speed gate pass/);assert.doesNotMatch(sent[0].message,/night|2 to 5 AM/);
  assert.match(r.updates.at(-1).text,/Telegram sent to 3 chats \(4 people on the list\): issue opened/);
  assert.equal(s.drains.n,1);
@@ -160,7 +160,7 @@ test('automatic Fix it: a red block starts a fix by itself; orange does not; eac
  assert.deepEqual((await s.fix.autoCheck()).skipped,'already judged');
  const list=(await s.call('/api/speed-fix/requests',{login:'anoop',method:'GET'})).requests;
  assert.equal(list.length,1);assert.equal(list[0].auto,true);assert.equal(list[0].requestedBy,'Autopilot');assert.equal(list[0].userId,'');
- assert.match(list[0].updates[0].text,/Autopilot: Card auto-save was red in 10:00–12:00/);
+ assert.match(list[0].updates[0].text,/Autopilot: Card auto-save was red in 10 AM–12 PM/);
  const sent=await s.outbox();
  assert.deepEqual(sent.map(m=>m.chat_id),['333']);assert.match(sent[0].message,/Fix started by: Autopilot \(the Speed report found it red; nobody pressed Fix it\)/);
  // A press for the same action is told the fix is already in hand; the button cap does not count automatic fixes.
