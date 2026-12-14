@@ -93,7 +93,12 @@ test('Roster 1: a driver or operator day comes from the trip card of a day the D
  assert.equal(driverDay({state:'pending',duties:[vlb('d','S1',5)]}).mark,'?','nothing counts before the Directors lock the day');
  assert.deepEqual(driverDay({state:'pending',duties:[vlb('d','S1',5)]}).provisional,{mark:'P',shifts:['S1']},'the trip cards of a day not locked yet are shown, not counted');
  assert.match(driverDay({state:'pending',duties:[vlb('d','S1',5)]}).note,/trip cards give P, not counted until the day is locked/);
- assert.equal(driverDay({state:'pending'}).provisional,undefined,'an absent is never shown before the lock');
+ assert.equal(driverDay({state:'pending'}).provisional,undefined,'no card at the site on the day: nothing is shown before the lock');
+ assert.deepEqual(driverDay({state:'pending',cardsIn:true}).provisional,{mark:'A'},'the day has trip cards and this person has none: A is shown, not counted');
+ assert.equal(driverDay({state:'pending',cardsIn:true}).mark,'?');
+ assert.match(driverDay({state:'pending',cardsIn:true}).note,/No trip card of this person on the day/);
+ assert.equal(driverDay({state:'pending',cardsIn:true,duties:[vlb('d','S1',5)]}).provisional.mark,'P','a card that comes before the lock turns it to P');
+ assert.equal(driverDay({state:'pending',cardsIn:true,holiday:{name:'Holiday'}}).provisional,undefined,'a holiday not worked is not shown early');
  assert.equal(driverDay({state:'pending',hrOd:true}).provisional.mark,'OD');
  assert.equal(driverDay({state:'locked',duties:[vlb('d','S1',5)]}).mark,'P');
  const noCard=driverDay({state:'locked',presence:[{flag:'zero',caliberCode:'CMLL6770',recordedBy:'sitehr'}]});

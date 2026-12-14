@@ -163,14 +163,17 @@ const sourceOf=line=>{
 // category also ... it should fetch the details in final attendence roaster"). A day worked on a trip card stays P.
 // hrVtc: the day is in a VTC training approved in HR Pulse (an OD request of duty type VTC training).
 const PROVISIONAL_MARKS=new Set(['P','PH-W','OD']);
-export function driverDay({state,duties=[],presence=[],holiday=null,hrOd=false,hrVtc=false}){
+export function driverDay({state,duties=[],presence=[],holiday=null,hrOd=false,hrVtc=false,cardsIn=false}){
  if(state==='future')return {mark:'',ot:0};
  if(state!=='locked'){
   // Owner, 14 Dec 2026 ("the attendance of trip card are present then why it is not showing"): a day not locked yet still
   // says what its trip cards give, as `provisional`, for the screen only. The mark stays '?': nothing is counted or paid,
-  // and Roster 1 is still final only when every day is locked. An absent is never shown early: the cards may still come.
-  const would=driverDay({state:'locked',duties,presence,holiday,hrOd,hrVtc}),seen=PROVISIONAL_MARKS.has(would.mark);
-  return {mark:'?',ot:0,note:'The Directors have not locked this day yet.'+(seen&&would.mark!=='OD'&&!would.onDuty?` The trip cards give ${showMark(would.mark)}, not counted until the day is locked · ${would.note}`:'')+(hrOd?' On Duty (OD) approved in HR Pulse.':hrVtc?' VTC training approved in HR Pulse.':''),
+  // and Roster 1 is still final only when every day is locked.
+  // Owner, 14 Dec 2026 (later: "change question mark to dotted A as you have done for P then if there is the change before
+  // locking then reflect it"): an absent is shown early too, but only on a day whose trip cards have come (cardsIn: the
+  // site has a duty line on the date). A day with no card at the site at all stays a bare '?': its batches are not closed.
+  const would=driverDay({state:'locked',duties,presence,holiday,hrOd,hrVtc}),absent=cardsIn&&would.mark==='A',seen=absent||PROVISIONAL_MARKS.has(would.mark);
+  return {mark:'?',ot:0,note:'The Directors have not locked this day yet.'+(absent?` No trip card of this person on the day: A if it is locked as it is · ${would.note}`:seen&&would.mark!=='OD'&&!would.onDuty?` The trip cards give ${showMark(would.mark)}, not counted until the day is locked · ${would.note}`:'')+(hrOd?' On Duty (OD) approved in HR Pulse.':hrVtc?' VTC training approved in HR Pulse.':''),
    ...(seen?{provisional:{mark:would.mark,...(would.shifts?.length?{shifts:would.shifts}:{})}}:{})};
  }
  const ordinary=presence.filter(p=>p.flag!==TRAINING_FLAG&&p.flag!==OD_FLAG),work=ordinary.filter(validWorkPresence),ignored=ordinary.filter(p=>!validWorkPresence(p)),worked=duties.length>0||work.length>0;
@@ -574,6 +577,8 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
  const onCard=new Map();
  for(const line of [...duties,...presence].filter(inMonth)){const n=lineNumber(line);if(n&&!onCard.has(n))onCard.set(n,line);}
  const drives=new Set([...duties,...presence.filter(presenceMakesDriver)].filter(inMonth).map(lineNumber).filter(Boolean));
+ // The dates the site's trip cards have come for (driverDay's cardsIn).
+ const cardDates=new Set(duties.filter(inMonth).map(d=>d.date));
  const punchOf=new Map(punches.map(p=>[lineNumber(p)+'|'+p.date,p]));
  // In and Out of a day HR Pulse locked as A (machineDays' lockedWorked): read only by the OB staff rule below.
  const lockedPunchOf=new Map(lockedPunches.map(p=>[lineNumber(p)+'|'+p.date,p]));
@@ -610,7 +615,7 @@ export function buildRoster({site,month,today,people=[],duties=[],presence=[],lo
    const holiday=holidayOn([...driverHolidays,...holidays],site,date);
    const punch=punchOf.get(number+'|'+date)||null;
    let day=category===DRIVER
-    ?driverDay({state:today&&date>today?'future':lockedSet.has(date)?'locked':'pending',duties:dutyOf.get(number+'|'+date)||[],presence:presenceOf.get(number+'|'+date)||[],holiday,hrOd:odOf(number,date),hrVtc:vtcOf(number,date)})
+    ?driverDay({state:today&&date>today?'future':lockedSet.has(date)?'locked':'pending',duties:dutyOf.get(number+'|'+date)||[],presence:presenceOf.get(number+'|'+date)||[],holiday,hrOd:odOf(number,date),hrVtc:vtcOf(number,date),cardsIn:cardDates.has(date)})
     :finalStaffDay({date,today,attendance:finalOf.get(number+'|'+date)||null,holiday})||staffDay({date,today,punch,holiday,od:odOf(number,date),vtc:vtcOf(number,date),sanction:sanctionOf.get(number+'|'+date)||null,rules});
    // Owner, 3 Dec 2026 ("Haan, P karo"): a day HR Pulse locked as A over a single punch is a single punch too, so in the
    // months of the rule above it is P like every other single punch. Only the punch is looked at; HR Pulse's mark is kept in asPresent.
