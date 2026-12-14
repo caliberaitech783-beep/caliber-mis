@@ -1835,3 +1835,12 @@ Owner (HR Pulse), 12 December 2026: a driver or operator passed by the Driver Tr
 # HR Pulse › Dashboard › Payroll reads the Payroll Dashboard here (owner, 14 Dec 2026)
 
 Asked for the Dashboard in HR Pulse, not in Pulse-II ("you build it but i want in HR not in pulse II"), and asked how HR Pulse should get the salary figures, the owner chose a read-only connection in Pulse-II. `server/routes/payroll-dashboard-hr.mjs` puts the Payroll Dashboard's and the Salary Tracker's own GET routes again under `/api/integrations/hr/payroll-dashboard`, for HR Pulse's server: the shared key (`HR_SYNC_KEY`), then the Pulse login of the person working, run as that person's own live Pulse-II sign-in, so each login still sees only the sites whose salary it may see. Same handlers, same dashboard object and its kept readings (`registerPayrollDashboard` returns the dashboard it was given). Reads only: anything but a GET of those routes is not found. Nothing is added to Pulse-II's screens or menu, and the Payroll Dashboard page here is unchanged. A new Payroll Dashboard or Salary Tracker read is reachable from HR Pulse only if `payrollReadRoute` matches it. Checked by `test/payroll-dashboard-hr.test.mjs`.
+
+# Every field is required for Present — 0 trips in VLB and ELB (14 December 2026)
+
+Owner, 14 December 2026: "make all the things mandate present in 0 trips in VLB and ELB".
+
+- The VLB and ELB Manual **Present — 0 trips** form requires Site, Book date, Shift, Driver / Operator, Vehicle / Equipment, Reason and Remarks.
+- A zero-trip attendance entry cannot be saved as Unassigned and remarks cannot be blank, for any reason. The server enforces the same rule, so a direct request cannot bypass the screen.
+- VTC Training is unchanged: it still has no machine and uses its own required training-place remarks.
+- `src/shift-attendance.jsx` holds the form rule, `server/routes/shift-attendance.mjs` holds the save rule, and `test/shift-attendance.test.mjs` plus `test/shift-attendance-driver-search.test.mjs` check both books and both layers.

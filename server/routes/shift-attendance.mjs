@@ -17,7 +17,7 @@ export const SHIFT_ATTENDANCE_SCHEMA = `
 const employeeMasters = ['Users & employees','C-Dir Employee master','ERP Employee master','Employee master'];
 const masterId = value => /^[1-9]\d{0,17}$/.test(String(value ?? ''));
 
-// Two entries share this table: "Present — 0 trips" (a reason from ZERO_TRIP_REASONS, a shift, an optional machine)
+// Two entries share this table: "Present — 0 trips" (a reason from ZERO_TRIP_REASONS, a shift, and its machine)
 // and "VTC Training" (shared/vtc-training.mjs: From and To date, no shift, no machine, where it was held in remarks).
 // One person has one entry per date, site and shift; saving the other kind for the same shift replaces it.
 export function registerShiftAttendance(app,{pool,protect,ensureBooks,today}){
@@ -60,13 +60,13 @@ export function registerShiftAttendance(app,{pool,protect,ensureBooks,today}){
    const standaloneShift=shiftId==null&&(shiftCode==='D'||shiftCode==='N');
    const note=typeof remarks==='string'?remarks.trim():null;
    if(!['vehicle','equipment'].includes(kind)||typeof location!=='string'||!canonicalSiteName(location)||
-      !(standaloneShift||(shiftCode==null&&masterId(shiftId)))||!masterId(employeeId)||(assetId&&!masterId(assetId))||
+      !(standaloneShift||(shiftCode==null&&masterId(shiftId)))||!masterId(employeeId)||!masterId(assetId)||
       note===null||note.length>2000||(training
        ?(!note||req.body?.assetId)
-       :(!ZERO_TRIP_REASONS.includes(reason)||(reason==='Other'&&!note)))){
+       :(!ZERO_TRIP_REASONS.includes(reason)||!note))){
     return res.status(400).json({error:training
      ?'Select a valid site, employee and shift, and write where the VTC training was held.'
-     :'Select a valid site, employee, shift and reason. Enter remarks for Other.'});
+     :'Select a valid site, employee, shift, vehicle or equipment, and reason. Remarks are required.'});
    }
    requireLogBookSite(req.logBookScope,location);
    const site=canonicalSiteName(location);
@@ -86,7 +86,7 @@ export function registerShiftAttendance(app,{pool,protect,ensureBooks,today}){
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
     ON CONFLICT (book_date,site,shift,employee_id) DO UPDATE SET
     asset_id=EXCLUDED.asset_id,kind=EXCLUDED.kind,reason=EXCLUDED.reason,remarks=EXCLUDED.remarks,recorded_by=EXCLUDED.recorded_by`,
-   [bookDate,site,code,employeeId,assetId||null,kind,reason,note,req.session.login||req.session.name||'']);
+   [bookDate,site,code,employeeId,assetId,kind,reason,note,req.session.login||req.session.name||'']);
    res.json(training?{present:true,training:true}:{present:true,trips:0});
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
  };

@@ -30,7 +30,7 @@ export default function ShiftAttendance({kind,session,batch,onClose,training=fal
   code,row:selectedMasterShift((options?.shifts||[]).filter(row=>(bookShiftCode(row.shiftCode)||bookShiftCode(row.name))===code),site,code,date)
  })).filter(({code,row})=>row||code==='D'||code==='N');
  const selectedShift=shifts.find(({code})=>code===shift);
- const ready=training?Boolean(date&&toDate&&toDate>=date&&trainees.length):Boolean(selectedShift);
+ const ready=training?Boolean(date&&toDate&&toDate>=date&&trainees.length):Boolean(site&&date&&selectedShift&&employeeId&&assetId&&reason&&remarks.trim());
  const submit=async event=>{
   event.preventDefault();if(!ready)return;setBusy(true);setError('');setSaved(false);
   try{
@@ -68,13 +68,13 @@ export default function ShiftAttendance({kind,session,batch,onClose,training=fal
      <option value="">Select employee</option>{options.employees.filter(row=>employeeAtLocation(row,site)).map(row=><option key={row.id} value={row.id}>{row.name} · {row.caliberId||row.employeeCode}</option>)}
     </SmartSelect></label>}
     {training?<label className="logbook-field">Training place / remarks (required)<input required maxLength={2000} placeholder="VTC, place and topic" value={remarks} onChange={e=>setRemarks(e.target.value)}/></label>:<>
-    <label className="logbook-field">{vehicle?'Vehicle':'Equipment'} (optional)<select value={assetId} onChange={e=>setAsset(e.target.value)}>
-     <option value="">Unassigned</option>{options.assets.filter(row=>row.kind===kind&&canonicalSiteName(row.site)===siteKey).map(row=><option key={row.id} value={row.id}>{row.door} · {row.name}</option>)}
+    <label className="logbook-field">{vehicle?'Vehicle':'Equipment'}<select required value={assetId} onChange={e=>setAsset(e.target.value)}>
+     <option value="">Select {vehicle?'vehicle':'equipment'}</option>{options.assets.filter(row=>row.kind===kind&&canonicalSiteName(row.site)===siteKey).map(row=><option key={row.id} value={row.id}>{row.door} · {row.name}</option>)}
     </select></label>
     <label className="logbook-field">Reason<select required value={reason} onChange={e=>setReason(e.target.value)}>
      <option value="">Select reason</option>{ZERO_TRIP_REASONS.map(value=><option key={value}>{value}</option>)}
     </select></label>
-    <label className="logbook-field">Remarks {reason==='Other'?'(required)':'(optional)'}<input required={reason==='Other'} maxLength={2000} value={remarks} onChange={e=>setRemarks(e.target.value)}/></label>
+    <label className="logbook-field">Remarks<input required maxLength={2000} value={remarks} onChange={e=>setRemarks(e.target.value)}/></label>
     </>}
    </div>
    <button type="submit" disabled={!ready||Boolean(saved)}>{busy?'Saving…':training?'Save VTC Training':'Save attendance'}</button>
