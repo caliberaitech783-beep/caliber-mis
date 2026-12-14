@@ -94,6 +94,7 @@ import {createSalaryRerun,registerSalaryRerun} from './server/routes/salary-reru
 import {registerSalaryHoldHr} from './server/routes/salary-hold-hr.mjs';
 import {registerFinalRosterHr,misSessionOfLogin} from './server/routes/final-roster-hr.mjs';
 import {registerSalaryProcessingHr} from './server/routes/salary-processing-hr.mjs';
+import {registerRosterCopyHr} from './server/routes/roster-copy-hr.mjs';
 import {createWorkingNowHr,registerWorkingNowHr} from './server/routes/working-now-hr.mjs';
 import {createSalaryTracker,registerSalaryTracker} from './server/routes/salary-tracker.mjs';
 import {createSalaryBank,registerSalaryBank} from './server/routes/salary-bank.mjs';
@@ -8361,6 +8362,8 @@ registerSalaryProcessingHr(app,{router:express.Router(),sessionOf:misSessionOfHr
  registerSalaryApproval(router,{approval:salaryApproval,requireSession});
  registerSalaryRerun(router,{rerun:salaryRerun,requireSession});
 }});
+// HR Pulse keeps its own copy of the roster, salary and other income records in its database (owner, 12 Dec 2026).
+registerRosterCopyHr(app,{pool});
 // HR Pulse › Dashboard › Working now (owner, 3 Dec 2026): the logins seen in the last 3 minutes, for HR Pulse's server, with the shared key.
 registerWorkingNowHr(app,{working:createWorkingNowHr({pool})});
 // Salary Tracker (owner, 2 Dec 2026): one read-only line per site across payroll Sr 1 to 13, its people and their problems.
