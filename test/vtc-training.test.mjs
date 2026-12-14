@@ -122,7 +122,7 @@ test('VLB / ELB Manual has its own VTC Training button and form, and the colour 
  assert.match(form,/training\?<VtcTrainingPeople /,'VTC Training picks several people');
  const people=read('../src/vtc-training-people.jsx');
  assert.match(people,/type="checkbox"/);assert.match(people,/Select all shown/);assert.match(people,/TRAINING_MAX_PEOPLE/);
- assert.match(form,/training\?<>\s*<label className="logbook-field">From date[\s\S]*To date[\s\S]*<\/>:<>\s*<label className="logbook-field">Book date[\s\S]*Shift<select/,'the shift box is only on Present — 0 trips');
+ assert.match(form,/training\?<>\s*<label className="logbook-field">From date[\s\S]*To date[\s\S]*<\/>:<>\s*<label className="logbook-field">Book date[\s\S]*Shift \*<select/,'the shift box is only on Present — 0 trips');
  assert.match(read('../src/attendance-register.jsx'),/\['training','Purple','VTC Training \(present\)'\]/);
  assert.match(read('../src/manpower-reports.jsx'),/\['training','Purple','VTC Training \(present\)'\]/);
  assert.match(read('../src/attendance-register.css'),/\.ar-flag-training\{/);

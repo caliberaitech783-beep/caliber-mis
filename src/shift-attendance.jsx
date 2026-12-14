@@ -51,30 +51,30 @@ export default function ShiftAttendance({kind,session,batch,onClose,training=fal
   {!options&&!error&&<p role="status">Loading attendance options…</p>}
   {options&&<fieldset className="logbook-edit-fields" disabled={busy}>
    <div className="logbook-fields">
-    <label className="logbook-field">Site<select required value={site} onChange={e=>{setSite(e.target.value);setShift('');setEmployee('');setAsset('');setTrainees([]);}}>
+    <label className="logbook-field">Site{training?'':' *'}<select required value={site} onChange={e=>{setSite(e.target.value);setShift('');setEmployee('');setAsset('');setTrainees([]);}}>
      <option value="">Select site</option>{[...new Set([...(site?[site]:[]),...options.sites])].map(value=><option key={value}>{value}</option>)}
     </select></label>
     {training?<>
     <label className="logbook-field">From date<input type="date" required min={OPERATIONAL_START} max={systemBookDate()} value={date} onChange={e=>{setDate(e.target.value);if(!toDate||toDate<e.target.value)setToDate(e.target.value);}}/></label>
     <label className="logbook-field">To date<input type="date" required min={date||OPERATIONAL_START} max={systemBookDate()} value={toDate} onChange={e=>setToDate(e.target.value)}/></label>
     </>:<>
-    <label className="logbook-field">Book date<input type="date" required min={OPERATIONAL_START} value={date} onChange={e=>setDate(e.target.value)}/></label>
-    <label className="logbook-field">Shift<select required value={selectedShift?shift:''} onChange={e=>setShift(e.target.value)}>
+    <label className="logbook-field">Book date *<input type="date" required min={OPERATIONAL_START} value={date} onChange={e=>setDate(e.target.value)}/></label>
+    <label className="logbook-field">Shift *<select required value={selectedShift?shift:''} onChange={e=>setShift(e.target.value)}>
      <option value="">Select shift</option>{shifts.map(({code,row})=><option key={code} value={code}>{row?(row.name||code)+' · '+row.startTime+'–'+row.endTime:code==='D'?'Day Shift':'Night Shift'}</option>)}
     </select></label>
     </>}
     {training?<VtcTrainingPeople label={vehicle?'Drivers':'Operators'} people={options.employees.filter(row=>employeeAtLocation(row,site))} chosen={trainees} onChange={list=>{setTrainees(list);setSaved(false);}}/>:
-    <label className="logbook-field">{vehicle?'Driver':'Operator'}<SmartSelect searchable required aria-label={vehicle?'Driver':'Operator'} value={employeeId} onChange={e=>setEmployee(e.target.value)}>
+    <label className="logbook-field">{vehicle?'Driver *':'Operator *'}<SmartSelect searchable required aria-label={vehicle?'Driver':'Operator'} value={employeeId} onChange={e=>setEmployee(e.target.value)}>
      <option value="">Select employee</option>{options.employees.filter(row=>employeeAtLocation(row,site)).map(row=><option key={row.id} value={row.id}>{row.name} · {row.caliberId||row.employeeCode}</option>)}
     </SmartSelect></label>}
     {training?<label className="logbook-field">Training place / remarks (required)<input required maxLength={2000} placeholder="VTC, place and topic" value={remarks} onChange={e=>setRemarks(e.target.value)}/></label>:<>
-    <label className="logbook-field">{vehicle?'Vehicle':'Equipment'}<select required value={assetId} onChange={e=>setAsset(e.target.value)}>
+    <label className="logbook-field">{vehicle?'Vehicle *':'Equipment *'}<select required value={assetId} onChange={e=>setAsset(e.target.value)}>
      <option value="">Select {vehicle?'vehicle':'equipment'}</option>{options.assets.filter(row=>row.kind===kind&&canonicalSiteName(row.site)===siteKey).map(row=><option key={row.id} value={row.id}>{row.door} · {row.name}</option>)}
     </select></label>
-    <label className="logbook-field">Reason<select required value={reason} onChange={e=>setReason(e.target.value)}>
+    <label className="logbook-field">Reason *<select required value={reason} onChange={e=>setReason(e.target.value)}>
      <option value="">Select reason</option>{ZERO_TRIP_REASONS.map(value=><option key={value}>{value}</option>)}
     </select></label>
-    <label className="logbook-field">Remarks<input required maxLength={2000} value={remarks} onChange={e=>setRemarks(e.target.value)}/></label>
+    <label className="logbook-field">Remarks *<input required maxLength={2000} value={remarks} onChange={e=>setRemarks(e.target.value)}/></label>
     </>}
    </div>
    <button type="submit" disabled={!ready||Boolean(saved)}>{busy?'Saving…':training?'Save VTC Training':'Save attendance'}</button>

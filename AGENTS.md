@@ -1841,6 +1841,7 @@ Asked for the Dashboard in HR Pulse, not in Pulse-II ("you build it but i want i
 Owner, 14 December 2026: "make all the things mandate present in 0 trips in VLB and ELB".
 
 - The VLB and ELB Manual **Present — 0 trips** form requires Site, Book date, Shift, Driver / Operator, Vehicle / Equipment, Reason and Remarks.
+- Every required label on that form shows `*`, so the mandatory fields are visible before the user tries to save.
 - A zero-trip attendance entry cannot be saved as Unassigned and remarks cannot be blank, for any reason. The server enforces the same rule, so a direct request cannot bypass the screen.
 - VTC Training is unchanged: it still has no machine and uses its own required training-place remarks.
 - `src/shift-attendance.jsx` holds the form rule, `server/routes/shift-attendance.mjs` holds the save rule, and `test/shift-attendance.test.mjs` plus `test/shift-attendance-driver-search.test.mjs` check both books and both layers.
