@@ -49,7 +49,7 @@ export const batchReopenedPayload=(batch,reopenedBy='')=>({...base(batch,'reopen
 /** The cards of a batch as its approval request shows them: how many of each book, the people and machines on them, the trips. */
 export async function readBatchCounts(client,batch,{lmvRecords=async()=>[]}={}){
  const vlb=(await activeBookReader(client).query(`SELECT e.snapshot FROM ${ACTIVE_VLB_ENTRY_FROM} WHERE e.batch_id=$1 AND ${ACTIVE_VLB_ENTRY_FILTER}`,[batch.id])).rows.map(row=>row.snapshot||{});
- const elb=(await activeBookReader(client).query('SELECT l.asset_id,l.data FROM mis_elb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id WHERE e.batch_id=$1 AND l.deleted_at IS NULL',[batch.id])).rows;
+ const elb=(await activeBookReader(client).query('SELECT l.asset_id,l.data FROM mis_elb_batch_entries e JOIN LATERAL (SELECT l.* FROM mis_log_books l WHERE l.id=e.logbook_id OFFSET 0) l ON TRUE WHERE e.batch_id=$1 AND l.deleted_at IS NULL',[batch.id])).rows;
  const lmv=await lmvRecords(client,batch);
  const cards=[...vlb,...elb,...lmv],set=values=>new Set(values.map(value=>text(value).toUpperCase()).filter(Boolean)).size;
  return {vlb:vlb.length,elb:elb.length,lmv:lmv.length,

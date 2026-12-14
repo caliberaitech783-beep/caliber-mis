@@ -1,7 +1,11 @@
 import {activeBookReader} from '../../shared/active-log-books.mjs';
 // Count saved VLB records, not scan images or retained deletion snapshots.
 // Keep this predicate shared by the list, detail and lightweight count endpoint.
-export const ACTIVE_VLB_ENTRY_FROM='mis_vlb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id';
+// Each saved card is looked up by its own ID (LATERAL ... OFFSET 0), never by a scan of every card ever saved. As a
+// plain join, Postgres sometimes chose to read every saved card for one batch (speed gate, 13 Dec 2026: close batch read
+// 32,127 card rows instead of 127), because it prices the visibility check of each lookup as if it were built again
+// for every card.
+export const ACTIVE_VLB_ENTRY_FROM='mis_vlb_batch_entries e JOIN LATERAL (SELECT l.* FROM mis_log_books l WHERE l.id=e.logbook_id OFFSET 0) l ON TRUE';
 export const ACTIVE_VLB_ENTRY_FILTER="l.deleted_at IS NULL AND l.book_type='vehicle' AND l.book_date>=$$2026-11-01$$";
 // Only count the caller's visible batches; the list's global stage/owner metadata
 // is read separately. Keep the same active-record predicates as the old list.

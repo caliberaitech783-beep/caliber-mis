@@ -72,7 +72,7 @@ export async function batchVlbRecords(client,batch){
  return (await client.query('SELECT snapshot FROM mis_vlb_batch_entries WHERE batch_id=$1 ORDER BY logbook_id',[batch.id])).rows.map(r=>r.snapshot);
 }
 export async function batchElbRecords(client,batch){
- const {rows}=await activeBookReader(client).query(`SELECT l.id,l.book_no,l.book_type,l.site,l.book_date::text,l.asset_id,l.data,l.revision,l.created_by,l.created_at FROM mis_elb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id WHERE e.batch_id=$1 AND l.deleted_at IS NULL ORDER BY l.id`,[batch.id]);
+ const {rows}=await activeBookReader(client).query(`SELECT l.id,l.book_no,l.book_type,l.site,l.book_date::text,l.asset_id,l.data,l.revision,l.created_by,l.created_at FROM mis_elb_batch_entries e JOIN LATERAL (SELECT l.* FROM mis_log_books l WHERE l.id=e.logbook_id OFFSET 0) l ON TRUE WHERE e.batch_id=$1 AND l.deleted_at IS NULL ORDER BY l.id`,[batch.id]);
  return rows;
 }
 export async function fleetRows(client,batch){
@@ -94,7 +94,7 @@ export async function batchLmvRecords(client,batch){
 }
 export async function batchDlbRecords(client,batch){
  const {rows}=await activeBookReader(client).query(`SELECT l.id,l.book_no,l.book_type,l.data,l.revision,l.created_at,l.updated_at
-  FROM mis_dlb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id
+  FROM mis_dlb_batch_entries e JOIN LATERAL (SELECT l.* FROM mis_log_books l WHERE l.id=e.logbook_id OFFSET 0) l ON TRUE
   WHERE e.batch_id=$1 AND l.deleted_at IS NULL ORDER BY l.id`,[batch.id]);
  return rows;
 }
