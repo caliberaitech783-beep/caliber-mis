@@ -34,6 +34,7 @@
 .speed-report-hours th,.speed-report-hours td{border:1px solid #e3e6ea;padding:4px 5px;text-align:center}
 .speed-report-hours tbody th{text-align:left;white-space:nowrap}
 .speed-report-hours thead th.chosen{background:#1d3f73;color:#fff}
+.speed-report-hours thead th.sr-hour{white-space:nowrap}
 @media print{.speed-report-tools{display:none}}
 .sr-fix{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:6px;border:1px solid #1d3f73;background:#1d3f73;color:#fff;font-weight:600;cursor:pointer}
 .sr-fix:disabled{opacity:.6;cursor:wait}

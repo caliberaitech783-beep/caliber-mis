@@ -4,7 +4,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Gauge,RefreshCw,Wrench,X,CheckCircle2,Circle,LoaderCircle,TerminalSquare} from 'lucide-react';
-import {SPEED_ACTIONS,BLOCK_HOURS,MIN_CALLS,blockRows,blockLabel,istHour,speedColour,hourTrend} from '../shared/speed-report.mjs';
+import {SPEED_ACTIONS,BLOCK_HOURS,MIN_CALLS,blockRows,blockLabel,hourLabel,istHour,speedColour,hourTrend} from '../shared/speed-report.mjs';
 import {SPEED_FIX_STEPS,SPEED_FIX_FINAL,stepKey,isOpenFix,minutesText,indiaClock,indiaWhen} from '../shared/speed-fix-steps.mjs';
 import './speed-report.css';
 
@@ -14,7 +14,7 @@ const COLOUR_TEXT={green:'Good',orange:'Close to the limit',red:'Over the limit'
 const FIX_NAMES={...Object.fromEntries(SPEED_FIX_STEPS.map(s=>[s.key,s.name])),...SPEED_FIX_FINAL};
 const FIX_TEXT=status=>FIX_NAMES[stepKey(status)]||status;
 const BLOCKS=Array.from({length:24/BLOCK_HOURS},(_,i)=>i*BLOCK_HOURS);
-const hourText=h=>`${String(h).padStart(2,'0')}:00`;
+const hourText=hourLabel;
 const TREND_MARK={better:'▼',worse:'▲'};
 // The title of one hour's cell: the change against the hour before, then the speed rule for that hour.
 function hourTitle(t,f,action){
@@ -157,7 +157,7 @@ export default function SpeedReport({session,fetcher=fetch,now=()=>Date.now()}){
    {fixes.length>0&&<details className="sr-fixes"><summary>AI speed fixes ({fixes.length})</summary><ul>{fixes.map(f=><li key={f.id}><button type="button" className="automation-link" onClick={()=>setShownFix(f.id)}>View progress</button> <b>{f.actionName}</b> · {f.date} {blockLabel(f.start)} · {f.auto?'automatic':`asked by ${f.requestedBy}`} · <span className={'sr-fix-status '+f.status}>{FIX_TEXT(f.status)}</span>{f.prNumber?` · PR #${f.prNumber}`:''}{f.summary?<div className="lb-muted">{f.summary}</div>:''}{f.note?<div className="lb-muted">{f.note}</div>:''}</li>)}</ul></details>}
    <div className="speed-report-hours">
     <table aria-label={`${date} hour by hour: average time per action`}>
-     <thead><tr><th scope="col">Hour by hour</th>{Array.from({length:24},(_,h)=><th key={h} scope="col" className={h>=chosen&&h<chosen+BLOCK_HOURS?'chosen':''}>{String(h).padStart(2,'0')}</th>)}</tr></thead>
+     <thead><tr><th scope="col">Hour by hour</th>{Array.from({length:24},(_,h)=><th key={h} scope="col" className={'sr-hour'+(h>=chosen&&h<chosen+BLOCK_HOURS?' chosen':'')}>{hourLabel(h)}</th>)}</tr></thead>
      <tbody>{SPEED_ACTIONS.map(a=>{const trend=hourTrend(hours,a.key);return <tr key={a.key}><th scope="row">{a.name}</th>{trend.map(t=>{const f=hours[t.hour]?.[a.key];return <td key={t.hour} className={'sr-cell sr-trend '+t.trend} title={hourTitle(t,f,a)}>{f?.count?<>{(t.averageMs/1000).toFixed(1)}{TREND_MARK[t.trend]?<span className="sr-trend-mark" aria-hidden="true">{TREND_MARK[t.trend]}</span>:''}</>:''}</td>;})}</tr>;})}</tbody>
     </table>
     <p className="lb-muted">Each cell: average seconds in that hour, against the hour before. <span className="sr-key better">▼ Green</span> faster than the hour before (improving) · <span className="sr-key worse">▲ Red</span> slower than the hour before · <span className="sr-key same">Grey</span> the same, or the first hour of the day. Touch or point at a cell for the speed-rule status. Figures update every 5 minutes.</p>

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {SPEED_ACTIONS,addCall,emptyFigures,speedColour,blockRows,blockLabel,istHour,worstColour} from '../shared/speed-report.mjs';
+import {SPEED_ACTIONS,addCall,emptyFigures,speedColour,blockRows,blockLabel,hourLabel,istHour,worstColour} from '../shared/speed-report.mjs';
 import {SPEED_RULE} from '../server/services/speed-alarm.mjs';
 import {createSpeedHistory} from '../server/services/speed-history.mjs';
 import {createPerformanceMonitor} from '../server/services/performance-monitor.mjs';
@@ -28,7 +28,9 @@ test('colours follow the speed rule, counted from every call',()=>{
 test('a block of 2 hours adds its two hours; India time',()=>{
  assert.deepEqual(istHour(Date.parse('2026-12-12T05:43:00Z')),{date:'2026-12-12',hour:11});
  assert.deepEqual(istHour(Date.parse('2026-12-11T18:31:00Z')),{date:'2026-12-12',hour:0});
- assert.equal(blockLabel(10),'10:00–12:00');
+ assert.equal(blockLabel(10),'10 AM–12 PM');
+ assert.equal(blockLabel(22),'10 PM–12 AM');
+ assert.deepEqual([0,1,11,12,13,17,23].map(hourLabel),['12 AM','1 AM','11 AM','12 PM','1 PM','5 PM','11 PM']);
  const hours={10:{'vlb-open':calls(3000,Array(6).fill(1500))},11:{'vlb-open':calls(3000,[1950]),'auto-save':calls(3000,[10000,5800,1000,1000,1000])},12:{'vlb-open':calls(3000,[9000])}};
  const b=blockRows(hours,10);
  const vlb=b.rows.find(r=>r.key==='vlb-open'),save=b.rows.find(r=>r.key==='auto-save');
