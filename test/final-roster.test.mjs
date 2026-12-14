@@ -91,6 +91,10 @@ test('Roster 1: a driver or operator day comes from the trip card of a day the D
  const holiday={name:'Guru Nanak Jayanti'};
  assert.equal(driverDay({state:'future'}).mark,'');
  assert.equal(driverDay({state:'pending',duties:[vlb('d','S1',5)]}).mark,'?','nothing counts before the Directors lock the day');
+ assert.deepEqual(driverDay({state:'pending',duties:[vlb('d','S1',5)]}).provisional,{mark:'P',shifts:['S1']},'the trip cards of a day not locked yet are shown, not counted');
+ assert.match(driverDay({state:'pending',duties:[vlb('d','S1',5)]}).note,/trip cards give P, not counted until the day is locked/);
+ assert.equal(driverDay({state:'pending'}).provisional,undefined,'an absent is never shown before the lock');
+ assert.equal(driverDay({state:'pending',hrOd:true}).provisional.mark,'OD');
  assert.equal(driverDay({state:'locked',duties:[vlb('d','S1',5)]}).mark,'P');
  const noCard=driverDay({state:'locked',presence:[{flag:'zero',caliberCode:'CMLL6770',recordedBy:'sitehr'}]});
  assert.equal(noCard.mark,'A','a standalone Present — 0 trips entry is not a saved job/trip/logbook card');

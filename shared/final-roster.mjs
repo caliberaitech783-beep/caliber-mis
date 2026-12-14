@@ -162,9 +162,17 @@ const sourceOf=line=>{
 // hrOd: the day is in an OD approved in HR Pulse (owner, 1 Dec 2026: "i need the od master working for Driver/ Operator
 // category also ... it should fetch the details in final attendence roaster"). A day worked on a trip card stays P.
 // hrVtc: the day is in a VTC training approved in HR Pulse (an OD request of duty type VTC training).
+const PROVISIONAL_MARKS=new Set(['P','PH-W','OD']);
 export function driverDay({state,duties=[],presence=[],holiday=null,hrOd=false,hrVtc=false}){
  if(state==='future')return {mark:'',ot:0};
- if(state!=='locked')return {mark:'?',ot:0,note:'The Directors have not locked this day yet.'+(hrOd?' On Duty (OD) approved in HR Pulse.':hrVtc?' VTC training approved in HR Pulse.':'')};
+ if(state!=='locked'){
+  // Owner, 14 Dec 2026 ("the attendance of trip card are present then why it is not showing"): a day not locked yet still
+  // says what its trip cards give, as `provisional`, for the screen only. The mark stays '?': nothing is counted or paid,
+  // and Roster 1 is still final only when every day is locked. An absent is never shown early: the cards may still come.
+  const would=driverDay({state:'locked',duties,presence,holiday,hrOd,hrVtc}),seen=PROVISIONAL_MARKS.has(would.mark);
+  return {mark:'?',ot:0,note:'The Directors have not locked this day yet.'+(seen&&would.mark!=='OD'&&!would.onDuty?` The trip cards give ${showMark(would.mark)}, not counted until the day is locked · ${would.note}`:'')+(hrOd?' On Duty (OD) approved in HR Pulse.':hrVtc?' VTC training approved in HR Pulse.':''),
+   ...(seen?{provisional:{mark:would.mark,...(would.shifts?.length?{shifts:would.shifts}:{})}}:{})};
+ }
  const ordinary=presence.filter(p=>p.flag!==TRAINING_FLAG&&p.flag!==OD_FLAG),work=ordinary.filter(validWorkPresence),ignored=ordinary.filter(p=>!validWorkPresence(p)),worked=duties.length>0||work.length>0;
  const od=hrOd||presence.some(p=>p.flag===OD_FLAG),vtc=hrVtc||presence.some(p=>p.flag===TRAINING_FLAG);
  // OT of a second shift is paid, a hard rule (owner, 5 Dec 2026; shared/ot-switch.mjs): A + B, B + C, A + C each give 1 OT day.
