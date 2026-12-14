@@ -94,6 +94,8 @@ import {createSalaryRerun,registerSalaryRerun} from './server/routes/salary-reru
 import {registerSalaryHoldHr} from './server/routes/salary-hold-hr.mjs';
 import {registerFinalRosterHr,misSessionOfLogin} from './server/routes/final-roster-hr.mjs';
 import {registerSalaryProcessingHr} from './server/routes/salary-processing-hr.mjs';
+import {registerPayrollDashboardHr} from './server/routes/payroll-dashboard-hr.mjs';
+import {registerRosterCopyHr} from './server/routes/roster-copy-hr.mjs';
 import {createWorkingNowHr,registerWorkingNowHr} from './server/routes/working-now-hr.mjs';
 import {createSalaryTracker,registerSalaryTracker} from './server/routes/salary-tracker.mjs';
 import {createSalaryBank,registerSalaryBank} from './server/routes/salary-bank.mjs';
@@ -8347,7 +8349,7 @@ const salaryRerun=createSalaryRerun({pool,roster:finalRoster,salary,approval:sal
 registerSalaryRerun(app,{rerun:salaryRerun,requireSession});
 // Payroll Dashboard, Sr No wise (owner, 2 Dec 2026): Sr 1 is the salary status of each site, read live. Reads only.
 // Its "Waiting with" column is the Salary Tracker's own line of each site (the tracker is made just below).
-registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary,tracker:{places:asked=>salaryTracker.places(asked)},attendanceRead:read=>logBooks.attendanceRead(read)}),requireSession});
+const payrollDashboard=registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary,tracker:{places:asked=>salaryTracker.places(asked)},attendanceRead:read=>logBooks.attendanceRead(read)}),requireSession});
 // HR Pulse › Payroll Management › Salary Hold (owner, 1 Dec 2026): the same holds, from HR Pulse, with the shared key.
 registerSalaryHoldHr(app,{approval:salaryApproval});
 // HR Pulse › Payroll Management › Final Attendance Roster: the rights and sites of the person's own Pulse-II sign-in.
@@ -8361,11 +8363,19 @@ registerSalaryProcessingHr(app,{router:express.Router(),sessionOf:misSessionOfHr
  registerSalaryApproval(router,{approval:salaryApproval,requireSession});
  registerSalaryRerun(router,{rerun:salaryRerun,requireSession});
 }});
+// HR Pulse keeps its own copy of the roster, salary and other income records in its database (owner, 12 Dec 2026).
+registerRosterCopyHr(app,{pool});
 // HR Pulse › Dashboard › Working now (owner, 3 Dec 2026): the logins seen in the last 3 minutes, for HR Pulse's server, with the shared key.
 registerWorkingNowHr(app,{working:createWorkingNowHr({pool})});
 // Salary Tracker (owner, 2 Dec 2026): one read-only line per site across payroll Sr 1 to 13, its people and their problems.
 const salaryTracker=createSalaryTracker({pool,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),loginNames:()=>attendanceApproval.loginNames(),masterPeek:(people,site)=>salary.masterPeek(people,site)});
 registerSalaryTracker(app,{tracker:salaryTracker,requireSession});
+// HR Pulse › Dashboard › Payroll as HR Pulse's own page (owner, 14 Dec 2026): the reads of the Payroll Dashboard and of
+// the Salary Tracker again under one address, for HR Pulse's server, run as the person's own live Pulse-II sign-in.
+registerPayrollDashboardHr(app,{router:express.Router(),sessionOf:misSessionOfHrLogin,register:(router,requireSession)=>{
+ registerPayrollDashboard(router,{dashboard:payrollDashboard,requireSession});
+ registerSalaryTracker(router,{tracker:salaryTracker,requireSession});
+}});
 // Two-way with HR Pulse: a site move made here with an OTP is sent to HR Pulse at once (the outbox is made further down, with the HR connection).
 let hrSiteMoveOutbox=null;
 registerEmployeeSiteMoves(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),headLogins:oneDayOtpHeadLogins,afterMove:()=>hrSiteMoveOutbox?.flush()});

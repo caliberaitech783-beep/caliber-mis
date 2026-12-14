@@ -1831,3 +1831,7 @@ Owner (HR Pulse), 12 December 2026: a driver or operator passed by the Driver Tr
 - Salary Approval: at the Director's approval the system holds their salary (`TRIAL_REMARK`), released from the hold salary ledger with a Director's OTP like any other hold.
 - Approved by the Directors: the mark goes. Rejected: HR Pulse stops sending them, so they are off HR's list; saved cards keep them.
 - `test/hr-trial-ids.test.mjs` checks it.
+
+# HR Pulse › Dashboard › Payroll reads the Payroll Dashboard here (owner, 14 Dec 2026)
+
+Asked for the Dashboard in HR Pulse, not in Pulse-II ("you build it but i want in HR not in pulse II"), and asked how HR Pulse should get the salary figures, the owner chose a read-only connection in Pulse-II. `server/routes/payroll-dashboard-hr.mjs` puts the Payroll Dashboard's and the Salary Tracker's own GET routes again under `/api/integrations/hr/payroll-dashboard`, for HR Pulse's server: the shared key (`HR_SYNC_KEY`), then the Pulse login of the person working, run as that person's own live Pulse-II sign-in, so each login still sees only the sites whose salary it may see. Same handlers, same dashboard object and its kept readings (`registerPayrollDashboard` returns the dashboard it was given). Reads only: anything but a GET of those routes is not found. Nothing is added to Pulse-II's screens or menu, and the Payroll Dashboard page here is unchanged. A new Payroll Dashboard or Salary Tracker read is reachable from HR Pulse only if `payrollReadRoute` matches it. Checked by `test/payroll-dashboard-hr.test.mjs`.

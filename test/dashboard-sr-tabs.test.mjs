@@ -296,3 +296,13 @@ test('the totals cards are closed on every visit and drop down with Show totals;
  const css=read('log-book-dashboard-smart.css');
  assert.match(css,/\.erp-mis-dashboard:not\(\[data-printing\]\) \.lb-kpis\[data-open=false\]\{max-height:0/,'only the screen closes them, never the paper');
 });
+
+test('the Sr No strip stays pinned under the top bar while the page scrolls, one short row, never on paper (owner, 14 Dec 2026)',async()=>{
+ const view=await dashboard();
+ assert.match(view.html,/<div class="lb-sr-slot" data-print-hide=""><nav class="lb-sr-tabs" role="tablist"/,'the strip sits in a slot that keeps its height while it is pinned');
+ const css=read('log-book-dashboard-smart.css'),page=read('log-book-dashboard.jsx');
+ assert.match(css,/\.erp-mis-dashboard:not\(\[data-printing\]\) \.lb-sr-tabs\[data-stuck=true\]\{position:fixed;top:var\(--lb-sticky-top/,'pinned on screen only, just under the top bar');
+ assert.match(css,/\[data-stuck=true\] button:not\(\[aria-selected=true\]\) span\{position:absolute/,'pinned, only the open tab keeps its name');
+ assert.ok(page.includes("const box=slot.getBoundingClientRect(),stuck=box.top<pinned;"),'pinned once the strip\'s place has scrolled under the top bar');
+ assert.ok(page.includes('const chooseSr=next=>{backToStrip();'),'a tab chosen while pinned opens at the top of its report');
+});
