@@ -809,6 +809,8 @@ Owner, 3 Dec 2026: "ye sabhi mispunch, halfday and od ko present mark karna hai 
 
 # An unmatched OUT punch is present at every site
 
+**From 1 December 2026 this is replaced** (14 December 2026, asked by HR in HR Pulse, chosen "Make it MP"): a day with only an OUT punch is `MP`, not paid until HR corrects or decides it, exactly as an IN-only day, and a locked HR `A` over it stays `A`. `OUT_ONLY_MP_FROM` in `shared/final-roster.mjs`, the same date as in HR Pulse's `server/dat-rules.mjs`: change and release the two together. The rest of this section holds for dates up to 30 November 2026.
+
 Owner, 3 December 2026: a day whose only biometric punch is an unmatched OUT must be Present (`P`) wherever this case
 is found, at every site. This is not limited to November: it applies to every date. An unmatched IN still remains `MP`
 for HR to decide.
