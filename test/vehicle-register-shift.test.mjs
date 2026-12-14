@@ -6,6 +6,9 @@ import {operationsStepRecord} from '../server/services/operations-day-store.mjs'
 import {stepReport} from '../src/saved-report-steps-answer.mjs';
 import {resolveLogBookData} from '../server/routes/log-book.mjs';
 import {auditDay} from '../scripts/audit-vehicle-shifts.mjs';
+import {dayLogbookSheets} from '../src/day-logbook-export.mjs';
+import {buildXlsxSheetsWorkbook} from '../shared/report-xlsx.mjs';
+import readXlsxFile from 'read-excel-file/node';
 
 const date='2026-11-01',site='Jayant OC';
 const card=(id,code)=>({id,book_no:'VLB_M/1ST-NOV26/'+code+'/059',book_type:'vehicle',book_date:date,site,asset_id:id,
@@ -23,7 +26,7 @@ test('manual vehicle without a master retains its marked shift on save',async()=
  assert.equal(data.bookShiftCode,'S1');
 });
 test('live and stored VLB steps, filters and export rows use the same shift',()=>{
- for(const [code,name] of Object.entries({S1:'Shift A',S2:'Shift B',S3:'Shift C',D:'Shift Day',N:'Shift Night'})){
+ for(const [code,name] of Object.entries({S1:'Shift A',S2:'Shift B',S3:'Shift C',D:'Day',N:'Night'})){
   const row=card(1,code);
   for(const source of [row,operationsStepRecord(row),{...row,data:{...row.data,bookShiftCode:''}}]){
    const reading={all:normalise([source]),assets:[],shifts:[],cards:[]};
@@ -33,6 +36,28 @@ test('live and stored VLB steps, filters and export rows use the same shift',()=
   }
   assert.equal(row.data.shiftName,'');
  }
+});
+test('Excel shows Day and Night for two manual cards under the same S1 batch',async()=>{
+ const records=['day','night'].map((manualShift,i)=>{
+  const row=card(i+1,'S1');
+  row.book_no='VLB_M/7TH-NOV26/S1/'+(i?'106':'109');
+  Object.assign(row.data,{bookDate:'2026-11-07',manualShift,cardShift:'I',shiftName:i?'Shift A':''});
+  return operationsStepRecord(row);
+ });
+ const reading={all:normalise(records),assets:[],shifts:[],cards:[]};
+ const {report}=stepReport(reading,'vehicle',{});
+ const sheets=dayLogbookSheets({...report,date:'2026-11-07',site});
+ assert.deepEqual(sheets.map(s=>s.name),['Day','Night']);
+ const file=buildXlsxSheetsWorkbook('Vehicle Logbook Register',sheets);
+ const bytes=Buffer.from(await file.arrayBuffer());
+ for(const [i,shift] of ['Day','Night'].entries()){
+  const values=await readXlsxFile(bytes,{sheet:shift});
+  const row=values.find(r=>r.includes(records[i].book_no));
+  assert.equal(row[values.find(r=>r.includes('Shift')).indexOf('Shift')],shift);
+  assert.equal(stepReport(reading,'vehicle',{shift}).selected.length,1);
+ }
+ assert.equal(stepReport(reading,'vehicle',{shift:'S1'}).selected.length,0);
+ assert.equal(vehicleRegisterShift({manualShift:'day',cardShift:'night',bookShiftCode:'S1'}).conflict,true);
 });
 test('conflicts, unknown formats and wrong dates do not invent a shift',()=>{
  const row=card(1,'S1');
