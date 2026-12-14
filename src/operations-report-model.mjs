@@ -1,3 +1,4 @@
+import {vehicleRegisterShift} from '../shared/vehicle-register-shift.mjs';
 import {compactLogBookLabel,tripSerialNumber} from '../shared/log-book-labels.mjs';
 export function buildOperationReport(...args){const report=buildOperationReportData(...args);return {...report,columns:report.columns.map(compactLogBookLabel)};}
 import {operationalDate} from '../shared/operational-start.mjs';
@@ -28,7 +29,12 @@ export function duplicateLogbooks(group){
  if(!group.every(r=>r.kind==='equipment')||!newRulesApplyOn(group[0]?.bookDate))return group;
  return group.filter((r,i)=>group.some((other,j)=>i!==j&&elbCardsNeedDuplicateReview(r,other)));
 }
-export function normalise(records){return records.filter(r=>operationalDate(r.data?.bookDate)).map(r=>({...r.data,location:siteDisplayName(r.data.location),door:r.data.door||r.data.rigNo,employeeName:r.data.employeeName||r.data.operatorName,shiftName:shiftDisplayName(r.data.shiftName),id:r.id,book:r.book_no,kind:r.book_type,km:num(r.data.replacementKmr)??delta(r.data.openingKmr,r.data.closingKmr),hours:r.book_type==='dlb'?num(r.data.machineRunning):num(r.data.replacementHmr)??delta(r.data.openingHmr,r.data.closingHmr),remark:r.book_type==='equipment'?(String(r.data.remark??'').trim()?r.data.remark:r.data.statusReason):r.data.remark,tripsTotal:(r.book_type==='equipment'?num(r.data.fleetTrips):null)??num(r.data.completedTrips)??num(r.data.totalTrips)??(r.data.trips||[]).reduce((s,t)=>s+(num(t.completedTrips)??num(t.tripCount)??0),0)}));}
+function registerShift(row){
+ const name=row.data.shiftName;
+ if(row.book_type!=='vehicle'||(String(name??'').trim()&&!/^[-–—]+$/.test(String(name).trim())))return shiftDisplayName(name);
+ return vehicleRegisterShift(row.data,row.book_no).name;
+}
+export function normalise(records){return records.filter(r=>operationalDate(r.data?.bookDate)).map(r=>({...r.data,location:siteDisplayName(r.data.location),door:r.data.door||r.data.rigNo,employeeName:r.data.employeeName||r.data.operatorName,shiftName:registerShift(r),id:r.id,book:r.book_no,kind:r.book_type,km:num(r.data.replacementKmr)??delta(r.data.openingKmr,r.data.closingKmr),hours:r.book_type==='dlb'?num(r.data.machineRunning):num(r.data.replacementHmr)??delta(r.data.openingHmr,r.data.closingHmr),remark:r.book_type==='equipment'?(String(r.data.remark??'').trim()?r.data.remark:r.data.statusReason):r.data.remark,tripsTotal:(r.book_type==='equipment'?num(r.data.fleetTrips):null)??num(r.data.completedTrips)??num(r.data.totalTrips)??(r.data.trips||[]).reduce((s,t)=>s+(num(t.completedTrips)??num(t.tripCount)??0),0)}));}
 // LMV cards are read only for the LMV Logbook Register (owner, 24 Nov 2026: saved LMV cards showed in no report). Every
 // other report keeps the VLB and ELB cards it always counted.
 // Performers · Marks out of 100 keeps every kind of card its download carries. Today that download (parts=logbooks) carries

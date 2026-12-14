@@ -7,6 +7,7 @@ import {sendJsonInChunks} from '../services/chunked-json.mjs';
 import {readReportBreakdowns} from '../rules/report-pulse-breakdowns.mjs';
 import {visibleForEntry,attachTransferHistory,enterableAtSiteOnDate,assetForSiteOnDate} from '../../shared/equipment-transfer-history.mjs';
 import {isManualShift,manualShiftHours,manualShiftWindow} from '../../shared/manual-shift.mjs';
+import {vehicleRegisterShift} from '../../shared/vehicle-register-shift.mjs';
 import {reportLane,reportKey} from '../services/report-lane.mjs';
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {misPageAllowed} from '../../shared/mis-application-access.mjs';
@@ -314,6 +315,7 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
      Object.assign(data,{door:text(asset.door||asset.doorNo||equipmentDoorNumber(asset)),assetName:text(asset.equipmentName||asset.equipment||asset.name||asset.group),registration:text(asset.registration||asset.reg),employeeName:employee?text(employee.employee||employee.name||employee.login):'',caliberId:employee?employeeCode(employee):'',shiftName:text(shift?.shiftName||shift?.name||shift?.shift||(manualLmvShift==='day'?'Day':manualLmvShift==='night'?'Night':'')),masterShiftStart:text(shift?.startTime||shift?.start)});
  if(kind==='vehicle'){data.bookShiftCode=bookShiftCode(data.cardShift)||(optionalShift?bookShiftCode(input.bookShiftCode):'')||bookShiftCode(shift?.shiftCode)||bookShiftCode(data.shiftName);if(!data.bookShiftCode)fail('Select a marked Trip Card shift (I, II, III, Day or Night) for the book number.');}
  else data.bookShiftCode=(kind==='lmv'&&manualEntry?'':bookShiftCode(input.bookShiftCode))||bookShiftCode(data.cardShift)||bookShiftCode(shift?.shiftCode)||bookShiftCode(data.shiftName)||'';
+ if(kind==='vehicle'&&!data.shiftName)data.shiftName=vehicleRegisterShift(data,'',shift).name;
  // The strict shift rule (owner, 3 Dec 2026; shared/duty-shift.mjs), for every card whatever its route, by duty date
  // from 1 Dec 2026: VLB and ELB are Shift A, B or C of 8 hours, never Day, Night or 12 Hrs; an LMV is Day in a Shift A
  // batch, Night in a Shift C batch and not entered in a Shift B batch. A scanned LMV card has no Shift list, so it takes
