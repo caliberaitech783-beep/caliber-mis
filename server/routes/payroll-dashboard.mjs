@@ -300,4 +300,6 @@ export function registerPayrollDashboard(app,{dashboard,requireSession,isAdminis
  app.get('/api/payroll-dashboard/ot-difference/sites',requireSession,wrap(async(req,res)=>{res.json(await dashboard.otSites({user:user(req)}));}));
  app.get('/api/payroll-dashboard/ot-difference',requireSession,wrap(async(req,res)=>{res.json(await dashboard.otDifference({site:text(req.query.site),month:text(req.query.month),user:user(req)}));}));
  app.get('/api/payroll-dashboard/exceptions/site',requireSession,wrap(async(req,res)=>{res.json(await dashboard.exceptionsOf({site:text(req.query.site),month:text(req.query.month),group:text(req.query.group),user:user(req)}));}));
+ // The dashboard it was given, so the server can put the same one (and its kept readings) on HR Pulse's address too.
+ return dashboard;
 }
