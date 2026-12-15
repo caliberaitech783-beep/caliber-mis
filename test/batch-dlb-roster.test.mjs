@@ -87,11 +87,11 @@ test('an answer table made before DLB lets DLB in at the next start',async()=>{
  await db.close();
 });
 
-test('the batch page draws the DLB book and its optional line, and the close check never asks for DLB',()=>{
+test('the batch page draws the DLB book and its optional line, and the close check asks for DLB',()=>{
  const panel=readFileSync(new URL('../src/batch-fleet-coverage.jsx',import.meta.url),'utf8');
  assert.ok(panel.includes("['vlb','elb','lmv','dlb'].map("));
  assert.ok(panel.includes('coverage.optionalWarnings'));
  const stages=readFileSync(new URL('../server/rules/vlb-batch-stages.mjs',import.meta.url),'utf8');
- assert.ok(stages.includes("coverageBlockers(coverage,['vlb','elb','lmv'],stop)"));
+ assert.ok(stages.includes("coverageBlockers(coverage,['vlb','elb','lmv','dlb'],stop)"));
  assert.ok(stages.includes('dlbRecords:dlb'));
 });

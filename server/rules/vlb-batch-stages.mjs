@@ -28,7 +28,7 @@ import {multiDayBatches} from '../../shared/multi-day-batches.mjs';
 import {batchStagesFree as batchLocksPaused} from '../../shared/batch-modules-together.mjs';
 import {batchFleetCoverage} from '../../shared/batch-fleet-coverage.mjs';
 import {lmvExcludedFromBatch} from '../../shared/duty-shift.mjs';
-import {coverageStop,coverageBlockers} from '../../shared/batch-coverage-stop.mjs';
+import {coverageStop,dlbCoverageStop,coverageBlockers} from '../../shared/batch-coverage-stop.mjs';
 import {shiftCardGroups,shiftCardOrderStops,shiftCardOrderFrom,orderBlockers,orderIssue} from '../../shared/shift-card-order.mjs';
 import {machineRosterShown} from '../../shared/batch-roster-show.mjs';
 import {readBatchMachineAnswers} from './batch-machine-answers.mjs';
@@ -110,8 +110,8 @@ export async function machineCoverage(client,batch,{assets,vlbRecords,lmvRecords
  vlbRecords??=await activeVlbCards(client,batch);
  const includeLmv=!lmvExcludedFromBatch(batch);
  lmvRecords??=includeLmv?await batchLmvRecords(client,batch):[];
- // DLB roster (owner, 15 Dec 2026), only in a batch a drill shift starts in; it never stops a lock or a close.
- const includeDlb=batchDrillShifts(batch).length>0;
+ // DLB roster (owner, 15 Dec 2026), only in a batch a drill shift starts in; required from the DLB stop day.
+ const includeDlb=batchDrillShifts(batch).length>0,dlbRequired=includeDlb&&dlbCoverageStop(batch).active;
  dlbRecords??=includeDlb?await batchDlbRecords(client,batch):[];
  fleet??=batchStage(batch)==='vlb_open'?[]:elbFleetRows(await fleetRows(client,batch),assets,batch);
  elbRecords??=await batchElbRecords(client,batch);
@@ -121,8 +121,8 @@ export async function machineCoverage(client,batch,{assets,vlbRecords,lmvRecords
   let hours=null;try{hours=shift?fleetShiftHours(shift):null;}catch{hours=null;}
   pulse={rows:pulseRows.rows,window:shift&&hours?shiftWindow(batch.report_date,shift.startTime||shift.start,hours):null,readAt:mirrorReadAt(pulseRows.rows)};
  }
- const coverage=batchFleetCoverage({assets,site:batch.site,vlbRecords,lmvRecords,elbFleet:fleet,elbRecords,dlbRecords,includeLmv,includeDlb,answers:await readBatchMachineAnswers(client,batch),pulse});
- const stop=coverageStop(batch);
+ const coverage=batchFleetCoverage({assets,site:batch.site,vlbRecords,lmvRecords,elbFleet:fleet,elbRecords,dlbRecords,includeLmv,includeDlb,dlbRequired,answers:await readBatchMachineAnswers(client,batch),pulse});
+ const stop={...coverageStop(batch),dlb:dlbRequired};
  return {...coverage,mode:stop.active?'stop':'warning',stop};
 }
 async function machineRows(client,batch){
@@ -193,7 +193,8 @@ export async function stageDetails(client,batch,{assets,tripCardRecords,vlbCards
  return {twoStage:true,stage,stageWait:early?await early.stageWait:pageInputs.stageWait??await readBatchStageWait(client,batch),holds,machines,fleet,fleetProgress:progress,elbRecords:elb,dlbRecords:dlb,dlbShifts:batchDrillShifts(batch),elbTripCardRows,waitingScans,waitingScanMessage,fleetCoverage,
   lockBlockers:stage==='vlb_open'?[...lockBlockers({stage,records:vlb,holds,unresolved:snapshot.unresolved,waitingScans}),...coverageBlockers(coverage,['vlb'],stop)]:[],
   lmvLockBlockers:stage==='lmv_open'?[...(lmvWaiting?[lmvWaiting]:[]),...coverageBlockers(coverage,['lmv'],stop)]:[],
-  closeBlockers:stage==='elb_open'?[...closureBlockers({stage,fleet,holds,duplicates,waitingScans}),...coverageBlockers(coverage,['vlb','elb','lmv'],stop),...(cardOrderStops?orderBlockers(cardOrder):[])]:[],
+  dlbLockBlockers:stage==='dlb_open'?coverageBlockers(coverage,['dlb'],stop):[],
+  closeBlockers:stage==='elb_open'?[...closureBlockers({stage,fleet,holds,duplicates,waitingScans}),...coverageBlockers(coverage,['vlb','elb','lmv','dlb'],stop),...(cardOrderStops?orderBlockers(cardOrder):[])]:[],
   // Owner, 7 Dec 2026 (Sl. No. 7): the vehicles with two cards in this shift, for the user to mark first and second.
   shiftCardOrder:{groups:cardOrder,stops:cardOrderStops,from:shiftCardOrderFrom()},machineReport:report,statuses:FLEET_STATUSES};
 }
@@ -452,13 +453,21 @@ function batchDrillShifts(batch){
  return batchDrillPeriods(batch.shift,{site:batch.site});
 }
 
-export async function lockDlb(client,batch,actor,{assets}={}){
+export async function lockDlb(client,batch,actor,{assets,pulseRows}={}){
  if(!twoStageEnabled()||batchStage(batch)!=='dlb_open')fail('DLB must be open before it can be locked.',409);
  await requireStageTurn(client,batch);
- assets??=await equipmentAssets(client);
+ // From the DLB stop day every drill of the site needs an answer first (owner, 15 Dec 2026; shared/batch-coverage-stop.mjs).
+ // The Equipment master is read once, also when the drills are checked.
+ const dlbStop=batchDrillShifts(batch).length>0&&dlbCoverageStop(batch).active;
+ assets??=dlbStop?await batchVehicles(client,batch,await equipmentAssets(client)):await equipmentAssets(client);
+ if(dlbStop){
+  const coverage=await machineCoverage(client,batch,{assets:assets.map(asset=>({...asset})),pulseRows});
+  const blockers=coverageBlockers(coverage,['dlb'],coverage.stop);
+  if(blockers.length)fail(blockers.join(' '),409);
+ }
  const drills=assets.filter(asset=>isDrillMachine(asset)&&canonicalSiteName(asset.currentLocation||asset.site||asset.location)===canonicalSiteName(batch.site));
  const saved=await batchDlbRecords(client,batch);
- // DLB is optional (main, 27 Nov 2026); the audit names the drill shifts whose cards go in this batch (shared/drill-batch-shift.mjs).
+ // A DLB card is not needed (27 Nov 2026): a drill is answered by card, Pulse-1 or by hand; the audit names the drill shifts whose cards go in this batch (shared/drill-batch-shift.mjs).
  const periods=batchDrillShifts(batch);
  const locked=(await client.query("UPDATE mis_vlb_batches SET stage='elb_open',dlb_locked_at=NOW() WHERE id=$1 RETURNING *,book_date::text AS report_date",[batch.id])).rows[0];
  await auditVlbBatch(client,batch,actor,'dlb_locked',{cards:saved.length,siteDrills:drills.length,drillShifts:periods});
