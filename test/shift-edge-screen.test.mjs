@@ -41,7 +41,7 @@ test('one machine line accounts for the whole shift: both ends, the idle stops s
 });
 test('the tipper match table gives the figures of the proposal, the match factor in its colour and why there is none',async()=>{
  const {matchColumns}=await screen();
- assert.deepEqual(matchColumns().map(c=>c.key),['door','machineName','tipperCount','attached','trips','interval','haul','usualReturn','cycle','matchFactor','needed','verdict','supplyMin','operatorMin','queue','bdWait']);
+ assert.deepEqual(matchColumns().map(c=>c.key),['door','machineName','tipperCount','attached','trips','interval','haul','usualReturn','quickReturn','cycle','matchFactor','needed','verdict','supplyMin','operatorMin','queue','bdWait']);
  assert.deepEqual(matchColumns({dated:true}).map(c=>c.key).slice(0,3),['date','shift','door']);
  const by=key=>matchColumns().find(c=>c.key===key);
  const line={judged:true,attached:8,interval:3,cycle:27,matchFactor:0.89,needed:9,verdict:'Too few tippers',matchReason:''};

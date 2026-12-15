@@ -40,7 +40,8 @@ A tipper is due at its unloading + usual return + 5 minutes (`RETURN_ALLOWANCE`)
 | Figure | Rule |
 |---|---|
 | Loading interval | Median gap between two loadings when the machine was not idle; of the whole shift with fewer than 3 such gaps. |
-| Tipper cycle | Median loading-to-unloading + usual return. |
+| Fastest-quarter return | The return time a quarter of the machine's tipper returns in the shift were as quick as or quicker than; of the whole shift with fewer than 3 (owner, 16 Dec 2026: "Use the fastest quarter of returns for the match factor"). |
+| Tipper cycle | Median loading-to-unloading + fastest-quarter return. |
 | Tippers attached | Sum over its tippers of (timed loadings here ÷ the card's timed loadings in the shift) × (part of the machine's loading time the tipper was on the round). |
 | Match factor | Tippers attached × loading interval ÷ tipper cycle. Matched 0.95 to 1.10; amber to 0.85 / 1.25; red outside. |
 | Tippers needed | Tipper cycle ÷ loading interval, rounded. |
@@ -50,7 +51,7 @@ A tipper is due at its unloading + usual return + 5 minutes (`RETURN_ALLOWANCE`)
 
 No match factor with fewer than 10 timed loadings or while the VLB of the shift is open.
 
-**Known limit.** The usual return is a median of what happened. Where tippers queue the whole shift, the usual return is itself long, so the queue and the match factor read lower than the truth ("too many tippers" is under-reported). Using a queue-free return (for example the fastest quarter) would correct it; it changes rule 2 of the proposal, so it waits for the owner.
+**Why the fastest quarter.** The usual return is a median of what happened, so where tippers queue it is itself long and "too many tippers" was under-reported. The owner was told and ruled on 16 December 2026 that the match factor takes the fastest quarter of the returns. A tipper is still due at the usual (median) return + 5, and the queue is still measured against it, so the queue reads low where tippers queue the whole shift. Where every trip queues about equally, even the fastest quarter holds some queue.
 
 ## The build's calls (not the owner's words)
 
