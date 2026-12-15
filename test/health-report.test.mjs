@@ -275,3 +275,11 @@ test('the Speed Test previews the same report without sending messages or claimi
  assert.equal(queries.length,2);
  assert.ok(queries.every(sql=>/^SELECT/.test(sql.trim())));
 });
+
+test('A25 speed report is off unless MIS_HEALTH_REPORT=on (owner, 12 Dec 2026)',async()=>{
+ const {healthReportEnabled}=await import('../server/services/health-report.mjs');
+ assert.equal(healthReportEnabled({}),false);
+ assert.equal(healthReportEnabled({MIS_HEALTH_REPORT:''}),false);
+ assert.equal(healthReportEnabled({MIS_HEALTH_REPORT:'off'}),false);
+ assert.equal(healthReportEnabled({MIS_HEALTH_REPORT:'on'}),true);
+});
