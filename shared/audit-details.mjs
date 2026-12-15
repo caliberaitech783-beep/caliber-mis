@@ -61,7 +61,7 @@ const rule = (keep, {never = [], labels = {}, actions = {}} = {}) => Object.free
 });
 
 // The counts a saved Site Sheet vs Trip Card check keeps (SAVED_COUNTS of shared/site-sheet-saved.mjs).
-const SITE_SHEET_COUNTS = ['people', 'judged', 'notJudged', 'mismatches', 'open', 'card', 'noCard', 'away', 'uncounted', 'vtc', 'other',
+const SITE_SHEET_COUNTS = ['people', 'judged', 'notJudged', 'mismatches', 'open', 'card', 'noCard', 'away', 'uncounted', 'vtc', 'moreOt', 'lessOt', 'other',
  'corrections', 'cardsOk', 'cardsAttention', 'datesCompared', 'datesPending', 'cardsPassed', 'cardsRejected', 'otherPassed',
  'otherRejected', 'left', 'otherWaiting'];
 // The fields of an equipment alias and of its OTP request that are kept (publicAlias and publicAliasOtp of

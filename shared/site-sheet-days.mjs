@@ -23,9 +23,12 @@ export const DAY_KINDS=[
  {key:'away',label:'Sheet P, trip card at another site',short:'Sheet P, card at another site',tone:'purple'},
  {key:'uncounted',label:'Sheet P, trip card saved but not counted',short:'Sheet P, card not counted',tone:'pink'},
  {key:'vtc',label:'Sheet VTC, no VTC Training entry',short:'Sheet VTC, no VTC entry',tone:'brown'},
+ // Double duty (owner, 15 Dec 2026: "OT means double duty"): the sheet and the trip cards differ only in the OT of a day.
+ {key:'moreOt',label:'Sheet double duty, trip card one duty',short:'Sheet double duty, card one',tone:'cyan'},
+ {key:'lessOt',label:'Sheet one duty, trip card double duty',short:'Sheet one duty, card double',tone:'cyan'},
 ];
 // The kinds that are shown only where the check found one (a column of the Excel, a button on the screen).
-export const RARE_KINDS=['uncounted','vtc'];
+export const RARE_KINDS=['uncounted','vtc','moreOt','lessOt'];
 // The kinds with no trip card of their own, so no log book, batch or shift: shown only when every log book and batch is.
 const NO_CARD_KINDS=['noCard','vtc'];
 export const kindLabel=key=>DAY_KINDS.find(k=>k.key===key)?.label||'';
@@ -62,6 +65,8 @@ const ADVICE={
  away:'The sheet says P here; Pulse-II has the duty of this date at another site. Correct the sheet, or correct the site or the Caliber ID on that card.',
  uncounted:'A trip card of this date is saved, but attendance does not count it. Open Masters > Caliber ID Re-check: put the right person on the card, or correct the duplicate line in HR Pulse Employee Master, or save the shift. Not a missing card.',
  vtc:VTC_ADVICE,
+ moreOt:'The sheet says double duty; Pulse-II has one duty this date. Give the double duty (P + OT) with the Director OTP, or correct the sheet to P.',
+ lessOt:'The sheet says one duty; Pulse-II has two shifts this date. Remove the OT with the Director OTP, or correct the sheet to double duty.',
 };
 
 // The nearest dates before and after `date` with a duty at this site, with their shifts: a hint for a missing card.
@@ -95,8 +100,13 @@ export function sheetDayLines(result){
      const own=duties.filter(d=>d.shift===shift);
      lines.push({...base,...tags(own),kind:'card',date:c.date,shift,sheetSays:c.mark||'(blank)',pulseSays:'Duty in '+(shiftName(shift)||'a shift')+(joined(own,'doors')?' on '+joined(own,'doors'):''),books:joined(own,'books'),equipment:joined(own,'doors'),site:result.site,nearest:'',correction:ADVICE.card});
     }
+   }else if(c.state==='double'){
+    // One line for the date: the decision is the day's (P + OT, or P).
+    const duties=c.duties||[],shifts=uniq(duties.map(d=>d.shift));
+    lines.push({...base,...tags(duties),kind:c.way,date:c.date,shift:shifts[0]||UNKNOWN_SHIFT,shifts,sheetSays:c.mark,pulseSays:(c.way==='lessOt'?'Double duty: ':'One duty: ')+(shifts.map(shiftName).join(' + ')||'a shift'),
+     books:joined(duties,'books'),equipment:joined(duties,'doors'),site:result.site,nearest:'',correction:ADVICE[c.way]});
    }else if(c.state==='noDuty'){
-    lines.push({...base,logBooks:[],batches:[],kind:'noCard',date:c.date,shift:UNKNOWN_SHIFT,sheetSays:c.mark,pulseSays:'No duty saved',books:'',equipment:'',site:'',nearest:nearestShift(worked,c.date),correction:ADVICE.noCard});
+    lines.push({...base,logBooks:[],batches:[],kind:'noCard',date:c.date,shift:UNKNOWN_SHIFT,sheetSays:c.mark,pulseSays:'No duty saved',books:'',equipment:'',site:'',nearest:nearestShift(worked,c.date),correction:ADVICE.noCard,...(c.double?{double:true}:{})});
    }else if(c.state==='uncounted'){
     const cards=c.uncounted||[];
     for(const shift of uniq(cards.map(d=>d.shift)).length?uniq(cards.map(d=>d.shift)):[UNKNOWN_SHIFT]){
@@ -142,8 +152,9 @@ export function kindTotals(lines){
 }
 
 // One person day by day: the sheet's mark beside Pulse-II for every date of the sheet that is filled.
-const STATE_WORDS={duty:'Trip card present, sheet not P',noDuty:'Sheet P, no trip card',site:'Sheet P, trip card at another site',uncounted:'Sheet P, trip card saved but not counted',vtc:'Sheet VTC, no VTC Training entry',book:'Sheet P, belongs to another log book',skip:'Not compared',
+const STATE_WORDS={duty:'Trip card present, sheet not P',noDuty:'Sheet P, no trip card',site:'Sheet P, trip card at another site',uncounted:'Sheet P, trip card saved but not counted',vtc:'Sheet VTC, no VTC Training entry',double:'Double duty differs',book:'Sheet P, belongs to another log book',skip:'Not compared',
  '':'Same in both'};
+const DECIDED_WORDS={P:'A → P',POT:'P + OT (double duty)',A:'A',NOOT:'P (OT removed)'};
 // A duty of another log book on a date (only when the sheet was uploaded as one log book): "ELB card in Shift A".
 const otherSays=c=>uniq(c.other.flatMap(d=>d.logBooks)).join(' + ')+' card in '+uniq(c.other.map(d=>shiftName(d.shift))).join(' + ');
 // What Pulse-II holds on a date, in words. A VTC Training or OD entry (entry) is named as itself, never as a duty in Shift A.
@@ -158,7 +169,7 @@ export function personDays(row){
     :c.state==='book'?(row.byDesignation?'No trip card in any log book; the designation belongs to '+row.otherBooks:'No trip card; his trip cards are '+(row.otherBooks||'in another log book'))
     :c.pulse==='?'?'Date not locked yet':c.pulse?(c.state==='vtc'?'No VTC Training entry':'No duty'):'Not compared',
    books:joined(cards,'books'),equipment:joined(cards,'doors'),
-   state:c.state,result:c.state?STATE_WORDS[c.state]??'':!c.pulse?'Not compared':c.other?.length&&!own?'Trip card in another log book: not compared here'
+   state:c.state,result:c.state?STATE_WORDS[c.state]??'':c.decided?'Decided for the Final Attendance Roster: '+(DECIDED_WORDS[c.decided.decision]||c.decided.decision):!c.pulse?'Not compared':c.other?.length&&!own?'Trip card in another log book: not compared here'
     :c.kind==='present'&&!own?'Not judged: not a driver or operator'
     :c.kind==='vtc'&&!own?(row.elsewhere?'Not compared here: belongs to another log book':'Not judged: not a driver or operator'):STATE_WORDS['']};
  });

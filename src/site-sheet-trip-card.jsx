@@ -36,6 +36,8 @@ import {cardDecisionKey,checkCounts,checkVerdict,decisionWords,fixDecisionKey,li
 import {ChangeBar,ChangesMade,DoneMoneyLine,MoneyLine,OtpChangeDialog,lineMoneyWords,sheetChangesApi} from './site-sheet-otp-change.jsx';
 import {CORRECTION_OTP_NAME} from '../shared/roster-correction.mjs';
 import {sheetAnswerAfterChange} from '../shared/site-sheet-otp-change.mjs';
+import {decisionChoices,decisionDefault,decisionLabel} from '../shared/roster-sheet-decision.mjs';
+import {employeeNumber} from '../shared/hr-employee-master.mjs';
 import {applySheetFixes,dutyLinesOf,fixNeedsRead,idCandidates,summaryLines} from '../shared/site-sheet-fix.mjs';
 import {FixesMade,GiveIdDialog,SummaryDrill,SummaryTable,sheetFixesApi} from './site-sheet-summary.jsx';
 import {AskBox} from './site-sheet-ask.jsx';
@@ -44,7 +46,7 @@ import './site-sheet-trip-card.css';
 
 const many=(n,one,more=one+'s')=>n+' '+(n===1?one:more);
 const TONE=Object.fromEntries(DAY_KINDS.map(k=>[k.key,k.tone]));
-const STATE_TONE={duty:'blue',noDuty:'orange',site:'purple',uncounted:'pink',vtc:'brown',book:'teal',skip:'grey'};
+const STATE_TONE={duty:'blue',noDuty:'orange',site:'purple',uncounted:'pink',vtc:'brown',double:'cyan',book:'teal',skip:'grey'};
 const TONE_COLOUR={blue:'#1d5fd1',orange:'#d46a00',purple:'#6a3fa0',pink:'#c2185b',brown:'#7a4a21'};
 // day: one whole date opened from the summary (every shift of it).
 const noPick={kind:'',date:'',shift:'',box:'',all:false,person:'',others:false,day:''};
@@ -58,7 +60,9 @@ const lineKey=l=>[l.row,l.date,l.shift,l.kind].join('|');
 const blankTab=()=>({file:{busy:false,name:'',sheet:null,error:'',numbered:null},run:{busy:false,error:'',done:null},pick:noPick,filter:{by:'dates',from:'',to:'',batch:''}});
 // The sheet of a tab as the corrections kept with its saved check read it (shared/site-sheet-fix.mjs).
 const sheetOfTab=tab=>applySheetFixes(tab.file.sheet,tab.run.done?.fixes);
-const viewOfTab=(tab,book)=>tab.run.done?.data&&tab.file.sheet?siteSheetView({sheet:sheetOfTab(tab),data:tab.run.done.data,site:tab.run.done.site,...selectionOf(tab.filter),sheetBook:sheetBookOf(book)}):null;
+// made: the live changes and decisions of the site read on screen; its decisions (15 Dec 2026) count only for a tab of that site.
+const decidedOf=(made,site)=>made?.site&&made.site===site?Object.fromEntries((made.list||[]).filter(c=>c.decision&&c.where==='here'&&c.number).map(c=>[c.number+'|'+c.date,c])):{};
+const viewOfTab=(tab,book,made)=>tab.run.done?.data&&tab.file.sheet?siteSheetView({sheet:sheetOfTab(tab),data:tab.run.done.data,site:tab.run.done.site,...selectionOf(tab.filter),sheetBook:sheetBookOf(book),decided:decidedOf(made,tab.run.done.site)}):null;
 
 export default function SiteSheetTripCard({session,ReportSection}){
  const [sites,setSites]=useState({list:null,error:''}),[site,setSite]=useState('');
@@ -146,11 +150,13 @@ export default function SiteSheetTripCard({session,ReportSection}){
   await loadSaved();
  };
  // Each tab's result is worked out from what that tab read; only its own batch and dates work it out again.
- const vlb=useMemo(()=>viewOfTab(tabs.VLB,'VLB'),[tabs.VLB.run.done?.data,tabs.VLB.file.sheet,tabs.VLB.filter,tabs.VLB.run.done?.fixes]);
- const elb=useMemo(()=>viewOfTab(tabs.ELB,'ELB'),[tabs.ELB.run.done?.data,tabs.ELB.file.sheet,tabs.ELB.filter,tabs.ELB.run.done?.fixes]);
- const lmv=useMemo(()=>viewOfTab(tabs.LMV,'LMV'),[tabs.LMV.run.done?.data,tabs.LMV.file.sheet,tabs.LMV.filter,tabs.LMV.run.done?.fixes]);
- const dlb=useMemo(()=>viewOfTab(tabs.DLB,'DLB'),[tabs.DLB.run.done?.data,tabs.DLB.file.sheet,tabs.DLB.filter,tabs.DLB.run.done?.fixes]);
- const all=useMemo(()=>viewOfTab(tabs.ALL,'ALL'),[tabs.ALL.run.done?.data,tabs.ALL.file.sheet,tabs.ALL.filter,tabs.ALL.run.done?.fixes]);
+ // made: the live changes of this site and dates (read below); declared here because the views read its decisions.
+ const [made,setMade]=useState({list:[],money:false,error:'',ticked:{},site:''});
+ const vlb=useMemo(()=>viewOfTab(tabs.VLB,'VLB',made),[tabs.VLB.run.done?.data,tabs.VLB.file.sheet,tabs.VLB.filter,tabs.VLB.run.done?.fixes,made.list,made.site]);
+ const elb=useMemo(()=>viewOfTab(tabs.ELB,'ELB',made),[tabs.ELB.run.done?.data,tabs.ELB.file.sheet,tabs.ELB.filter,tabs.ELB.run.done?.fixes,made.list,made.site]);
+ const lmv=useMemo(()=>viewOfTab(tabs.LMV,'LMV',made),[tabs.LMV.run.done?.data,tabs.LMV.file.sheet,tabs.LMV.filter,tabs.LMV.run.done?.fixes,made.list,made.site]);
+ const dlb=useMemo(()=>viewOfTab(tabs.DLB,'DLB',made),[tabs.DLB.run.done?.data,tabs.DLB.file.sheet,tabs.DLB.filter,tabs.DLB.run.done?.fixes,made.list,made.site]);
+ const all=useMemo(()=>viewOfTab(tabs.ALL,'ALL',made),[tabs.ALL.run.done?.data,tabs.ALL.file.sheet,tabs.ALL.filter,tabs.ALL.run.done?.fixes,made.list,made.site]);
  const views={VLB:vlb,ELB:elb,LMV:lmv,DLB:dlb,ALL:all},view=views[book];
  const anyBusy=Object.values(tabs).some(t=>t.file.busy||t.run.busy),anyResult=Object.values(views).some(Boolean);
  const sheet=file.sheet,ready=Boolean(sheet&&site&&!run.busy);
@@ -202,15 +208,18 @@ export default function SiteSheetTripCard({session,ReportSection}){
  // (src/site-sheet-otp-change.jsx). ticked: {book|lineSortKey: true}; made: the live changes of this site and dates.
  // changed: {text, reading} said after an OTP change (reading: Pulse-II is still being read again). madeTurn: reads the
  // list of changes again at once after a change taken back. rereads: {tab: the number of its latest read after a change}.
- const [ticked,setTicked]=useState({}),[change,setChange]=useState(null),[made,setMade]=useState({list:[],money:false,error:'',ticked:{}}),[changed,setChanged]=useState(null);
+ // Owner, 15 Dec 2026: each line is decided (A → P, P + OT, A, remove OT) for the Final Attendance Roster only; chosen:
+ // {book|lineSortKey: decision}, else what the sheet says (decisionDefault).
+ const [ticked,setTicked]=useState({}),[change,setChange]=useState(null),[changed,setChanged]=useState(null),[chosen,setChosen]=useState({});
  const [madeTurn,setMadeTurn]=useState(0),rereads=useRef({});
  const tickKey=line=>book+'|'+lineSortKey(line);
- const tickedLines=useMemo(()=>lines.filter(l=>ticked[book+'|'+lineSortKey(l)]),[lines,ticked,book]);
+ const decisionOf=line=>chosen[tickKey(line)]||decisionDefault(line);
+ const tickedLines=useMemo(()=>lines.filter(l=>ticked[book+'|'+lineSortKey(l)]).map(l=>({...l,decision:chosen[book+'|'+lineSortKey(l)]||decisionDefault(l)})),[lines,ticked,book,chosen]);
  const doneSite=run.done?.site||'',rangeFrom=data?.range.from||'',rangeTo=data?.range.to||'';
  useEffect(()=>{
-  if(!doneSite||!rangeFrom)return setMade({list:[],money:false,error:'',ticked:{}});
+  if(!doneSite||!rangeFrom)return setMade({list:[],money:false,error:'',ticked:{},site:''});
   let live=true;
-  sheetChangesApi.list(session,{site:doneSite,from:rangeFrom,to:rangeTo}).then(read=>live&&setMade({list:read.list,money:read.money,error:'',ticked:{}}),e=>live&&setMade({list:[],money:false,error:e.message,ticked:{}}));
+  sheetChangesApi.list(session,{site:doneSite,from:rangeFrom,to:rangeTo}).then(read=>live&&setMade({list:read.list,money:read.money,error:'',ticked:{},site:doneSite}),e=>live&&setMade({list:[],money:false,error:e.message,ticked:{},site:''}));
   return()=>{live=false;};
  },[data,doneSite,rangeFrom,rangeTo,session.token,madeTurn]);
  // Tentative loss and profit (owner, 6 Dec 2026): the per-day rates of the sheet's people, given only to a login that
@@ -232,6 +241,20 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const afterChange=async answer=>{
   const key=book,held=tabs[key],to=change?.to,sent=to==='P'||to==='A'?change.lines||tickedLines:[];
   setChange(null);setTicked({});
+  // A decision for the Final Attendance Roster (15 Dec 2026) changes nothing Pulse-II reads here: the decided lines leave the
+  // steps at once (they are put in the list of changes until it is read again), and the saved check is counted again.
+  if(to==='decide'||(to==='back'&&change?.changes?.every(c=>c.decision))){
+   const told=Array.isArray(answer.resultSentTo)?answer.resultSentTo.length:0,pdf=told?' The result PDF (English and Hindi) is sent to '+many(told,'person','people')+' on the MIS Telegram bot.':'';
+   if(to==='decide'){
+    const site=held.run.done.site,now=new Date().toISOString();
+    const stand=(change.lines||tickedLines).map(l=>({id:'new-'+lineSortKey(l),site,date:l.date,shift:'',employeeId:l.id,employeeName:l.pulseName||l.name||'',number:employeeNumber(l.id),decision:l.decision,kind:l.kind,where:'here',sheetSays:l.sheetSays,remark:l.remark||'',by:'',otpFrom:answer.otpFrom,at:now}));
+    setMade(m=>m.site===site?{...m,list:[...m.list.filter(c=>!stand.some(s=>s.number===c.number&&s.date===c.date&&c.where==='here')),...stand]}:m);
+   }
+   setChanged({text:[answer.decided&&many(answer.decided,'line')+' decided for the Final Attendance Roster',answer.back&&answer.back+' taken back'].filter(Boolean).join(' · ')+' with the OTP of '+answer.otpFrom+'. Only the Final Attendance Roster changes; the trip cards stay as they are.'+pdf,reading:false});
+   setChosen({});setMadeTurn(n=>n+1);
+   patch(key,t=>t.run.done?{run:{...t.run,done:{...t.run.done,recount:Date.now()}}}:{});
+   return;
+  }
   // The result (one PDF, English then Hindi) goes to everyone on the MIS Telegram bot; the line says to how many.
   const told=Array.isArray(answer.resultSentTo)?answer.resultSentTo.length:0;
   const said=[answer.present&&answer.present+' made Present',answer.absent&&answer.absent+' made Absent',answer.back&&answer.back+' taken back'].filter(Boolean).join(' · ')+' with the OTP of '+answer.otpFrom+'.';
@@ -294,7 +317,7 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const grid=useMemo(()=>dateShiftGrid(dayShiftRows(shown),{sumKeys:DAY_SUM_KEYS}),[shown]);
  // "Sheet VTC, no VTC Training entry" (owner, 6 Dec 2026: V in a site sheet is VTC) is shown only when the check found
  // such a day, so a sheet with no V reads as before.
- const kindsShown=useMemo(()=>DAY_KINDS.filter(k=>k.key!=='vtc'||totals.vtc?.lines>0),[totals]);
+ const kindsShown=useMemo(()=>DAY_KINDS.filter(k=>!['vtc','moreOt','lessOt'].includes(k.key)||totals[k.key]?.lines>0),[totals]);
  const others=useMemo(()=>otherBookRows(result),[result]),misplaced=useMemo(()=>wrongTab(result),[result]);
  const boxes=pick.kind?[]:DAY_KINDS.filter(k=>totals[k.key]?.lines>0).map(k=>({key:k.key,className:'ssc-'+k.tone,label:k.label}));
  const dayColumns=[{key:'total',label:'Day total',value:s=>s.total}];
@@ -326,6 +349,11 @@ export default function SiteSheetTripCard({session,ReportSection}){
  const exported=dateShiftExport(grid,{count:r=>r.total,countLabel:'people',boxes,shiftLabel:shiftName,dayColumns});
  // A box is one date and shift: those two columns show only when every date is open.
  const step3Columns=[{key:'pick',label:'Tick',value:()=>'',render:r=><input type="checkbox" aria-label={'Tick '+r.id+' '+r.dateLabel} checked={Boolean(ticked[tickKey(r)])} onClick={event=>event.stopPropagation()} onChange={event=>setTicked(all=>{const next={...all};if(event.target.checked)next[tickKey(r)]=true;else delete next[tickKey(r)];return next;})}/>},
+  // Owner, 15 Dec 2026: "give power here whether to make that A to P or give double duty". Choosing ticks the line.
+  {key:'decision',label:'Decision',value:r=>decisionChoices(r.kind).length?decisionLabel(decisionOf(r)):'',render:r=>decisionChoices(r.kind).length
+   ?<select className="ssc-decision" aria-label={'Decision for '+r.id+' '+r.dateLabel} value={decisionOf(r)} onClick={event=>event.stopPropagation()} onChange={event=>{const value=event.target.value;setChosen(all=>({...all,[tickKey(r)]:value}));setTicked(all=>({...all,[tickKey(r)]:true}));}}>
+     {decisionChoices(r.kind).map(choice=><option key={choice} value={choice}>{decisionLabel(choice)}</option>)}</select>
+   :<span className="ssc-ask-hint">{r.kind==='vtc'?'Put right in VTC Training':'—'}</span>},
   ...(pick.all?[col('dateLabel','Date'),col('shiftLabel','Shift')]:pick.day?[col('shiftLabel','Shift')]:[]),...(pick.box||pick.kind?[]:[col('kindLabel','Mismatch')]),col('id','EMP. ID'),col('name','Name in sheet'),col('pulseName','Name in Pulse-II'),col('designation','Designation'),
   col('sheetSays','Sheet says'),col('pulseSays','Pulse-II says'),...(rates?[{key:'money',label:'Tentative amount',value:r=>lineMoneyWords(r,rates)}]:[]),...(listed.some(l=>l.nearest)?[col('nearest','Nearest shift worked here')]:[]),...(listed.some(l=>l.books)?[col('books','Trip cards / log books')]:[]),
   // A line of a saved check is ticked once it is corrected; the tick stays when the sheet is compared again.
@@ -438,7 +466,8 @@ export default function SiteSheetTripCard({session,ReportSection}){
    {opened?<ReportSection key={'ssc-people-'+book+'-'+done.name+'-'+pick.kind+'-'+where+'-'+pick.box} title={'Step 3 · '+result.site+' · '+name+' · '+where+' · '+(pick.box?kindLabel(pick.box):way)+' · people'} category="site-sheet-trip-card-people" description={many(listed.length,'line')+' · '+many(new Set(listed.map(l=>l.id)).size,'person','people')+' · Press a line for that person day by day. Tick lines and press Make Present or Make Absent under this step to change them in Pulse-II with the OTP of '+CORRECTION_OTP_NAME+'.'+(advice.length===1?' Correction: '+advice[0]:'')} rows={listed} columns={step3Columns} rowKey={r=>r.key} rowClassName={r=>'ssc-row-'+TONE[r.kind]+(r.tick?' ssc-row-sorted':'')+(String(pick.person)===String(r.row)?' report-row-picked':'')} onRowClick={r=>setPick(p=>({...p,person:String(r.row)}))} recordDateFilter={false} emptyMessage="Nobody in this box."/>
     :lines.length?<p className="ssc-notice">Press a box in the date by shift table to see its people, then a person for his days.</p>:null}
    {rates&&<MoneyLine lines={lines} rates={rates}/>}
-   {opened&&<ChangeBar rates={rates} ticked={tickedLines} shown={listed.length} onTickShown={()=>setTicked(all=>({...all,...Object.fromEntries(listed.map(l=>[tickKey(l),true]))}))} onClear={()=>setTicked({})} onAsk={to=>setChange({to})}/>}
+   {opened&&<ChangeBar rates={rates} ticked={tickedLines} shown={listed.length} onTickShown={()=>setTicked(all=>({...all,...Object.fromEntries(listed.map(l=>[tickKey(l),true]))}))} onClear={()=>setTicked({})} onAsk={to=>setChange({to})}
+    onSet={decision=>setChosen(all=>({...all,...Object.fromEntries(tickedLines.filter(l=>decisionChoices(l.kind).includes(decision)).map(l=>[tickKey(l),decision]))}))}/>}
    {person&&<ReportSection key={'ssc-person-'+book+'-'+done.name+'-'+person.row} title={'Step 4 · '+(person.name||person.id)+' · '+person.id+' · day by day'} category="site-sheet-trip-card-person" description={(person.designation||'')+' · Row '+person.row+' of the '+name+' sheet · every date of the sheet, the mark beside Pulse-II.'} rows={days} columns={step4Columns} rowKey={r=>r.id} rowClassName={r=>STATE_TONE[r.state]?'ssc-row-'+STATE_TONE[r.state]:''} recordDateFilter={false}/>}
    {made.error&&<p className="asc-error" role="alert">The changes made with the Director OTP could not be read: {made.error}</p>}
    {made.money&&made.list.length>0&&<DoneMoneyLine changes={made.list}/>}
