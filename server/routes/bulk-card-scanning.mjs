@@ -429,8 +429,8 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   for(let from=0;found.length<need;from+=1000){
    const {rows}=await pool.query(`SELECT b.id,b.expected_context->>'location' AS location FROM mis_scan_batches b WHERE ${ENTRY_LIST_FILTER} ORDER BY b.created_at DESC,b.id DESC LIMIT 1000 OFFSET $4`,[...filterArgs,from]);
    const open=rows.filter(row=>!row.location||siteAllowed(req.logBookScope,row.location)).map(row=>row.id);
-   for(let i=0;i<open.length&&found.length<need;i+=150){
-    const part=open.slice(i,i+150),allowed=new Set(await allowedScanBatches(pool,req.logBookScope,login,part));
+   for(let i=0;i<open.length&&found.length<need;i+=500){
+    const part=open.slice(i,i+500),allowed=new Set(await allowedScanBatches(pool,req.logBookScope,login,part));
     for(const id of part)if(allowed.has(id))found.push(id);
    }
    if(rows.length<1000)break;
