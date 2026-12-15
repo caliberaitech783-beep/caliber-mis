@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {machineShifts} from '../shared/loading-machine-report.mjs';
 import {normalise} from '../src/operations-report-model.mjs';
-import {edgeLines,rankEdgeShift,edgeTotals,edgeSites,edgeSlots,edgeRanking,moveSuggestions,matchTone,matchVerdict,tripIndex,toneOf,EDGE_ALLOWANCE,RETURN_ALLOWANCE,MIN_MATCH_LOADINGS} from '../shared/shift-edge-report.mjs';
+import {edgeLines,rankEdgeShift,edgeTotals,edgeSites,edgeSlots,edgeRanking,moveSuggestions,matchTone,matchVerdict,fastestQuarter,tripIndex,toneOf,EDGE_ALLOWANCE,RETURN_ALLOWANCE,MIN_MATCH_LOADINGS} from '../shared/shift-edge-report.mjs';
 
 const hm=m=>{const n=((m%1440)+1440)%1440;return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');};
 const at=clock=>Number(clock.slice(0,2))*60+Number(clock.slice(3));
@@ -230,4 +230,21 @@ test('totals add up the account and count the tipper matches',()=>{
  assert.equal(t.avgMatch,Math.round((m('M1').matchFactor+m('M2').matchFactor)/2*100)/100);
  const a=edgeTotals(lines.filter(l=>l.site==='Site A'&&l.shift==='Shift I'));
  assert.deepEqual([a.few,a.matched,a.many,a.noMatch],[3,1,0,0]);
+});
+
+// Owner, 16 Dec 2026: "Use the fastest quarter of returns for the match factor".
+test('the tipper cycle of the match factor takes the fastest quarter of the returns, so queueing tippers do not hide themselves',()=>{
+ assert.deepEqual([[8,8,8,16,16,16,16,16],[20,12,9,30],[7],[]].map(fastestQuarter),[8,9,7,null]);
+ // Q1: three tippers on a 12-minute round (4 out, 8 back) till 08:00; then a fourth joins and each waits its turn, so the
+ // round is 16 minutes and the tippers come back 12 minutes after unloading: 4 of them in the queue.
+ const early=k=>every(hm(at('05:00')+k*4),'07:59',12),late=k=>every(hm(at('08:00')+k*4),'12:58',16);
+ const cards=normalise([...[0,1,2].map(k=>vlb(51+k,'Q1',[...early(k),...late(k)],{haul:4,site:'Site Q'})),vlb(54,'Q1',late(3),{haul:4,site:'Site Q'})]);
+ const [q1]=edgeLines(machineShifts(cards,{assets:[]}),{records:cards});
+ // The middle return is 12 (most trips queued); a quarter of the returns took 8, which is the run without a queue.
+ assert.deepEqual([q1.usualReturn,q1.quickReturn,q1.interval,q1.haul,q1.cycle,q1.needed],[12,8,4,4,12,3]);
+ assert.deepEqual([q1.tipperCount,q1.attached,q1.matchFactor,q1.verdict],[4,3.5,1.18,'Too many tippers']);
+ // With the middle return the cycle would be 16 and the same machine would read 0.89, "too few tippers".
+ // A tipper is still due at the usual return + 5, and the queue is still measured against it.
+ assert.equal(q1.queue,0);
+ for(const l of [...lines,...linesM].filter(l=>l.judged&&l.cycle!==null)){assert.ok(l.quickReturn<=l.usualReturn,l.door);assert.equal(l.cycle,round(l.haul+l.quickReturn),l.door);}
 });

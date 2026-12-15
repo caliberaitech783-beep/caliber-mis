@@ -12,7 +12,8 @@
 //                        to most machines of the shift is its own line
 //   breakdown, exception: breakdown in Pulse and approved exception time, taken out of all of the above first
 // and the tipper match of the proposal: usual return, loading interval, tipper cycle, tippers attached, match factor,
-// tippers needed, tipper queue and tippers waiting for a machine in breakdown.
+// tippers needed, tipper queue and tippers waiting for a machine in breakdown. The tipper cycle of the match factor takes
+// the fastest quarter of the returns, not the middle one (owner, 16 Dec 2026), so tippers that queue do not hide themselves.
 // The shift timing is the one Loading Equipment-wise Report (Chart) already reads for the shift: the Shift Master start
 // saved on its cards and their shift hours (shared/loading-machine-report.mjs, `axis`), so a 04:00 to 12:00 shift is
 // judged against 04:00 and 12:00.
@@ -51,6 +52,10 @@ const text=v=>String(v??'').trim();
 const round1=n=>Math.round((n+Number.EPSILON)*10)/10;
 const overlap=(spans,from,to)=>{let m=0;for(const p of spans)m+=Math.max(0,Math.min(to,p.to)-Math.max(from,p.from));return m;};
 const median=values=>{const s=[...values].sort((a,b)=>a-b);return !s.length?null:s.length%2?s[(s.length-1)/2]:(s[s.length/2-1]+s[s.length/2])/2;};
+// The fastest quarter of a set of times: the time a quarter of them were as quick as, or quicker than (owner, 16 Dec 2026:
+// "Use the fastest quarter of returns for the match factor"). A tipper that queued at the machine took longer than this,
+// so the queue does not stretch the tipper cycle the match factor is worked out with.
+export const fastestQuarter=values=>{const s=[...values].sort((a,b)=>a-b);return s.length?s[Math.ceil(s.length/4)-1]:null;};
 const returnsOf=entry=>(entry.lines||[]).map(l=>l.to?.waited).filter(v=>Number.isFinite(v)&&v>0);
 export const toneOf=minutes=>minutes>EDGE_ALLOWANCE?'red':minutes>0?'orange':'green';
 
@@ -100,7 +105,7 @@ export const matchTone=factor=>factor===null||factor===undefined?'none':factor>=
 export const matchVerdict=factor=>factor===null||factor===undefined?'':factor<MATCHED[0]?'Too few tippers':factor>MATCHED[1]?'Too many tippers':'Matched';
 const NOT_JUDGED={earlyStart:null,lateStart:null,earlyStop:null,lost:null,noTipper:null,stopDue:null,counted:null,bdOut:null,exceptionOut:null,lostTrips:null,splitKnown:false,dueClock:'',dueDoor:'',
  shiftMinutes:null,loading:null,idleShort:null,idleDue:null,idleUnknown:null,idleCommon:null,bd:null,exception:null,operatorMin:null,supplyMin:null,avoidable:null,queue:null,bdWait:null,idleStops:null,
- interval:null,haul:null,cycle:null,attached:null,matchFactor:null,needed:null,verdict:'',matchReason:'',tipperCount:null,stops:[],tippers:[],segments:[]};
+ interval:null,haul:null,quickReturn:null,cycle:null,attached:null,matchFactor:null,needed:null,verdict:'',matchReason:'',tipperCount:null,stops:[],tippers:[],segments:[]};
 
 // One line per machine shift. `entries`: machineShifts() of the download; `records`: its cards (for the tipper due back and
 // the operators); `rules`: its approved exception times.
@@ -118,7 +123,7 @@ export function edgeLines(entries,{records=[],rules=[]}={}){
    returns.push(...returnsOf(e));if(e.axis?.known)quick.push(...quickGaps(e,hardOf(e,periods).out));
    for(const l of e.lines||[]){const c=cards.get(l.to.recordId)||{n:0,lo:l.to.off,hi:l.to.off};c.n++;c.lo=Math.min(c.lo,l.to.off);c.hi=Math.max(c.hi,l.to.off);cards.set(l.to.recordId,c);}
   }
-  facts.set(key,{periods,cards,usual:median(returns),interval:median(quick),common:rankShift(group,rules).common.map(c=>({from:c.from,to:c.to}))});
+  facts.set(key,{periods,cards,usual:median(returns),quick:fastestQuarter(returns),interval:median(quick),common:rankShift(group,rules).common.map(c=>({from:c.from,to:c.to}))});
  }
  return list.map(e=>{
   const timed=(e.lines||[]).length,known=Boolean(e.axis?.known),operators=operatorsOf(e,cardById),slot=facts.get(e.slotKey);
@@ -133,7 +138,7 @@ export function edgeLines(entries,{records=[],rules=[]}={}){
   // What is left of [from, to] after breakdown and exception time, with the minutes of each taken out. A minute in both counts as breakdown.
   const left=(from,to)=>{if(to<=from)return {minutes:0,bd:0,exception:0};const all=overlap(out,from,to),bd=overlap(down,from,to);return {minutes:Math.max(0,to-from-all),bd,exception:all-bd};};
   const late=left(0,clamp(first)),stop=left(clamp(last),S);
-  const own=returnsOf(e),usual=own.length>=MIN_RETURNS?median(own):slot.usual;
+  const own=returnsOf(e),usual=own.length>=MIN_RETURNS?median(own):slot.usual,quickReturn=own.length>=MIN_RETURNS?fastestQuarter(own):slot.quick;
   // The tipper due back first after the last loading: of the tippers this machine loaded that were not loaded again in
   // the shift, the earliest unloading + usual return + allowance. Until then the machine had no tipper to load.
   let due=null,dueDoor='';
@@ -176,7 +181,9 @@ export function edgeLines(entries,{records=[],rules=[]}={}){
   // ---- Tipper match (the proposal's figures) ----
   const interval=quick.length>=MIN_RETURNS?median(quick):slot.interval;
   const haul=median(e.lines.map(l=>trips.get(l.to.recordId+'-'+l.to.row)?.haul).filter(v=>Number.isFinite(v)));
-  const cycle=haul!==null&&usual!==null?haul+usual:null;
+  // The tipper cycle of the match factor: the usual loading-to-unloading time + the fastest-quarter return. The usual
+  // return (the middle one) stays the rule for when a tipper is due and for the queue.
+  const cycle=haul!==null&&quickReturn!==null?haul+quickReturn:null;
   // Queue: a tipper that came back later than its usual return + allowance while the machine went on loading others.
   // The minutes of that wait inside a breakdown of the machine are "waiting for machine in BD"; the minutes inside an
   // idle stop, an exception time or before the first loading are neither (the idle stop already holds them).
@@ -213,7 +220,7 @@ export function edgeLines(entries,{records=[],rules=[]}={}){
   const stopDue=stop.minutes-noTipper,operatorMin=late.minutes+stopDue+idleDue,supplyMin=noTipper+idleShort;
   return {...head,judged:true,reason:'',earlyStart:round1(Math.max(0,-first)),lateStart:round1(late.minutes),earlyStop:round1(stop.minutes),afterEnd:round1(Math.max(0,last-S)),lost:round1(lost),
    noTipper:round1(noTipper),stopDue:round1(stopDue),counted:round1(lost-noTipper),bdOut:round1(late.bd+stop.bd),exceptionOut:round1(late.exception+stop.exception),
-   splitKnown:stop.minutes>0?due!==null:true,dueClock:due!==null&&due<S?clock(due):'',dueDoor:due!==null&&due<S?dueDoor:'',usualReturn:usual===null?null:round1(usual),
+   splitKnown:stop.minutes>0?due!==null:true,dueClock:due!==null&&due<S?clock(due):'',dueDoor:due!==null&&due<S?dueDoor:'',usualReturn:usual===null?null:round1(usual),quickReturn:quickReturn===null?null:round1(quickReturn),
    tripsPerHour:rate===null?null:round1(rate),lostTrips:rate===null?null:round1(lost*rate/60),
    shiftMinutes:round1(S),loading:round1(loading),idleShort:round1(idleShort),idleDue:round1(idleDue),idleUnknown:round1(idleUnknown),idleCommon:round1(idleCommon),bd:round1(bd),exception:round1(exception),
    operatorMin:round1(operatorMin),supplyMin:round1(supplyMin),avoidable:round1(operatorMin+supplyMin+idleUnknown),idleStops:idleSpans.length,
