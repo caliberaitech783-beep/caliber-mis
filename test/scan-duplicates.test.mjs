@@ -8,7 +8,7 @@ import {registerBulkCardScanning,SCAN_SCHEMA} from '../server/routes/bulk-card-s
 import {drawCard} from './scan-card-fixture.mjs';
 import {fingerprintScanImage} from '../server/services/scan-fingerprint.mjs';
 import {transferScanGroups,summarizeUploadExtraction} from '../src/scan-upload-pipeline.mjs';
-import {applyContentDuplicate,findContentDuplicate,contentIdentityCertain,contentDuplicateMessage,backfillScanFingerprints,listDuplicateCards} from '../server/services/scan-duplicates.mjs';
+import {preloadDuplicateChecks,findEarlierImageDuplicate,applyContentDuplicate,findContentDuplicate,contentIdentityCertain,contentDuplicateMessage,backfillScanFingerprints,listDuplicateCards} from '../server/services/scan-duplicates.mjs';
 
 process.env.VLB_TWO_STAGE_BATCHES='0';
 
@@ -190,4 +190,28 @@ test('fingerprints are computed for older cards so earlier entries can be matche
  assert.equal(rows[withImage].version,expected.version);assert.equal(rows[withImage].up,expected.up);
  assert.equal(rows[withoutImage].version,0);assert.match(rows[withoutImage].error,/blob missing/);
  assert.equal(await backfillScanFingerprints(pool,{log:{log(){},error(){}}}),0,'nothing left to do');
+});
+
+test('grouped image checks match individual checks for ties, rejected cards and deleted entries',async t=>{
+ const {db,entry}=await harness(t);
+ const a=await entry(shift1,'Earlier'),b=await entry(shift2,'Current');
+ const insert=async(batch,ordinal,hash,status)=>{
+  const id='00000000-0000-4000-8000-'+String(ordinal).padStart(12,'0');
+  return (await db.query(`INSERT INTO mis_scan_cards(id,batch_id,ordinal,filename,image,image_hash,status,created_at)
+   VALUES($1,$2,$3,'test.png',$4,$5,$6,'2026-12-01 06:00:00+00') RETURNING *`,[id,batch.id,ordinal,Buffer.from('test'),hash,status])).rows[0];
+ };
+ await insert(a,1,'same','review');
+ await insert(a,2,'ignored','rejected');
+ const rows=[await insert(b,3,'same','review'),await insert(b,4,'ignored','review'),await insert(b,5,'unique','review')];
+ await insert(a,6,'unique','review');
+ async function verify(expected){
+  const group=await preloadDuplicateChecks(db,b,rows);
+  for(const [index,row] of rows.entries()){
+   const result=await group.image(row);
+   assert.equal(result,expected[index]);assert.equal(result,Boolean(await findEarlierImageDuplicate(db,row)));
+  }
+ }
+ await verify([true,false,false]);
+ await db.query(`UPDATE mis_scan_batches SET expected_context=expected_context||'{"deletedScanEntry":true}'::jsonb WHERE id=$1`,[a.id]);
+ await verify([false,false,false]);
 });

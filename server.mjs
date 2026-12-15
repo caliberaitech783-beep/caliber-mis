@@ -202,7 +202,10 @@ import {registerOemEmailAdmin} from './server/routes/oem-email-admin.mjs';
 import {requireUserSessionView,isSessionViewOnlyUser,canForceCloseUserSessions,canMessageUsers} from './shared/user-session-access.mjs';
 import {bdAgeingReportHandler} from './shared/bd-ageing-report.mjs';
 import {backupDiagnostic,deliveryDiagnostic,diagnosticState,formatBytes,runDiagnostics} from './server/services/system-diagnostics.mjs';
+import {workflowAction,workflowSamples} from './shared/mis-workflow-targets.mjs';
+import {requestMetrics,timingHeader} from './server/services/mis-workflow-performance.mjs';
 import {createPerformanceMonitor,performanceDiagnostic,trackPoolClients,normalizeRoutePath} from './server/services/performance-monitor.mjs';
+import {installWorkPriority} from './server/services/mis-priority.mjs';
 import {createReadLane,readLaneMax} from './server/services/read-lane.mjs';
 import {HOUSEKEEPING_CATEGORIES,housekeepingCategory,purgeRequestError} from './server/rules/data-housekeeping.mjs';
 import {PURGEABLE_TABLES,deadRowShare,diskState,sharePercent,tableLabel} from './server/rules/storage-management.mjs';
@@ -289,17 +292,23 @@ app.use(compression({
     return compression.filter(req,res);
   }
 }));
+const workflowTimings=workflowSamples({onSlow:sample=>console.warn(JSON.stringify({event:'mis_speed_limit',...sample}))});
 const slowRequestThresholdMs=Math.max(250,Number(process.env.SLOW_REQUEST_THRESHOLD_MS||1000));
 app.use((req,res,next)=>{
   const startedAt=process.hrtime.bigint();req.requestStartedNs=startedAt;
+  if(/^\/api\/(?:scan-|vlb-|log-books|elb-|lmv-|dlb-)/.test(req.path))req.misMetrics=requestMetrics();
   // 'close' also fires for requests the browser abandoned, so none stay "running".
+  if(req.misMetrics||req.path==='/api/dashboard'){
+    const action=workflowAction(req.method,req.path,req.query);
+    if(action)res.once('close',()=>workflowTimings.record(action,Number(process.hrtime.bigint()-startedAt)/1e6,!res.writableFinished||res.statusCode>=500,req.misMetrics));
+  }
   if(req.path.startsWith('/api/')){const finish=performanceMonitor.beginRequest(req.method,req.path);res.on('close',()=>finish(res.statusCode));}
   const originalEnd=res.end;
   res.end=function(...args){
     const durationMs=Number(process.hrtime.bigint()-startedAt)/1e6;
-    if(!res.headersSent)res.setHeader('Server-Timing',`app;dur=${durationMs.toFixed(1)}`);
+    if(!res.headersSent)res.setHeader('Server-Timing',timingHeader(durationMs,req.misMetrics));
     if(req.path.startsWith('/api/')&&durationMs>=slowRequestThresholdMs){
-      console.warn(JSON.stringify({event:'slow_http_request',method:req.method,path:req.path,status:res.statusCode,durationMs:Number(durationMs.toFixed(1)),databasePool:{total:pool?.totalCount??0,idle:pool?.idleCount??0,waiting:pool?.waitingCount??0}}));
+      console.warn(JSON.stringify({event:'slow_http_request',metrics:req.misMetrics,method:req.method,path:req.path,status:res.statusCode,durationMs:Number(durationMs.toFixed(1)),databasePool:{total:pool?.totalCount??0,idle:pool?.idleCount??0,waiting:pool?.waitingCount??0}}));
     }
     return originalEnd.apply(this,args);
   };
@@ -407,7 +416,8 @@ const databasePool=new Pool({
   ...databasePoolSettings()
 });
 // Before the row-security wrapper takes hold of connect, so every checkout is counted.
-const poolClients=trackPoolClients(databasePool,{requestLabel:()=>{const req=currentRequest();return req?`${req.method} ${normalizeRoutePath(req.originalUrl||req.path)}`:'';}});
+const workPriorityQueue=process.env.MIS_WORK_PRIORITY==='off'?null:installWorkPriority(databasePool,{request:currentRequest});
+const poolClients=trackPoolClients(databasePool,{metrics:()=>currentRequest()?.misMetrics,requestLabel:()=>{const req=currentRequest();return req?`${req.method} ${normalizeRoutePath(req.originalUrl||req.path)}`:'';}});
 const pool=rowSecurityPool(databasePool,{enabled:process.env.MIS_RLS_ENABLED==='true',resolveScope:req=>req.logBookScope||logBookScope(req.securitySession||req.session)});
 // Owner rule (15 Nov 2026): a sign-in that refused its location cannot use Pulse-II.
 const signInLocationGuard=createSignInLocationGuard(pool);
@@ -8454,7 +8464,7 @@ const healthReporter=createHealthReporter({pool,telegram:telegramOutboxSender(po
 const speedAlarm=createSpeedAlarm({monitor:performanceMonitor,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),recipients:()=>healthReportLogins(pool)});
 app.get('/api/diagnostics/speed-test',requireSession,requireMisAdministrator,async(req,res,next)=>{
  try{
-  res.set('Cache-Control','no-store').json({...await healthReporter.preview(),speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats(),readLane:readLane.status(),vlbSideReads:sideReadStatus(),vlbPageReuse:pageReuseStatus()});
+  res.set('Cache-Control','no-store').json({...await healthReporter.preview(),speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats(),readLane:readLane.status(),workPriority:workPriorityQueue?.status(),vlbSideReads:sideReadStatus(),vlbPageReuse:pageReuseStatus()});
  }catch(error){next(error);}
 });
 registerAutomationCentre(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram,exchangeFilingWatch});
@@ -8475,7 +8485,7 @@ const speedFix=registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity:spe
 if(isLiveSlot())speedFix.start();
 // The Speed report: one India day's hourly figures of the five site actions (shared/speed-report.mjs colours them).
 app.get('/api/speed-report',requireSession,requireMisAdministrator,async(req,res)=>{
-  try{res.set('Cache-Control','no-store').json({date:String(req.query.date),hours:await speedHistory.day(String(req.query.date||''))});}
+  try{res.set('Cache-Control','no-store').json({date:String(req.query.date),hours:await speedHistory.day(String(req.query.date||'')),recent:workflowTimings.snapshot()});}
   catch(error){res.status(error.status||500).json({error:error.status?error.message:'The speed report could not be read.'});}
 });
 const pulseTripVerification=registerTripVerification(app,{pool,pulse:pulseMasterSync,requireSession,requireAdministrator,getSiteScope:logBookScope,enabled:false});
@@ -9294,6 +9304,7 @@ async function initializeDatabase(){
     if(process.env.HR_SYNC_SCHEDULE!=='0'&&process.env.HR_DAY_WATCH!=='0')hrDayWatch.startTimer();
     await pulseBreakdownMirror?.start();
     await logBooks.initialize();
+    await logBooks.initializeBatchPages().catch(error=>console.warn('Batch page initialization deferred',error.code||error.name));
     await initializeRowSecurity(pool,{enabled:process.env.MIS_RLS_ENABLED==='true'});
     await bulkScanning.start();
     await scanBackup.start();

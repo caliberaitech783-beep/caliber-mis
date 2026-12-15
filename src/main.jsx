@@ -209,6 +209,7 @@ import {readApiJson} from "./api-response.mjs";
 import {fetchWithTransientRetry,isNetworkFailure,isTransientStatus} from "./api-transient-retry.mjs";
 import {requestWriteConnectionMessage,requestWriteOutcomeConfirmed} from "./request-write-recovery.mjs";
 import {requestsVisibleToMisWorkspace, requestsVisibleToDashboard} from "../shared/mis-request-visibility.mjs";
+import './mis-workflow-timing.mjs';
 import {adaptiveRefreshInterval, mobileTablePageSize} from "./mobile-performance.mjs";
 import {startVisiblePoll} from "./visible-poll.mjs";
 import VerificationTimeField from "./verification-time-field.jsx";

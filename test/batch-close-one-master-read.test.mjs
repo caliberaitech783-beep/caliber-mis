@@ -24,7 +24,7 @@ test('Lock DLB and Lock LMV use the machine list they are given and read it them
 
 test('Close batch reads the Equipment master once and gives each step its own copy',()=>{
  const route=readFileSync(new URL('../server/routes/vlb-batches.mjs',import.meta.url),'utf8');
- const close=route.slice(route.indexOf("app.post('/api/vlb-batches/:id/close'"),route.indexOf("tellHr();res.json(await actionAnswer(req));}));",route.indexOf("app.post('/api/vlb-batches/:id/close'")));
+ const close=route.slice(route.indexOf("app.post('/api/vlb-batches/:id/close'"),route.indexOf("res.json(await actionAnswer(req));}));",route.indexOf("app.post('/api/vlb-batches/:id/close'")));
  assert.equal(close.split('equipmentAssets(client)').length-1,1,'one read in the transaction');
  assert.match(close,/const assets=\(\)=>master\?\.map\(asset=>\(\{\.\.\.asset\}\)\);/,'a copy per step');
  for(const step of ['lockVlb(client,batch,req.batchActor.login,{assets:assets(),pulseRows})','lockLmv(client,batch,req.batchActor.login,{assets:assets(),pulseRows})','lockDlb(client,batch,req.batchActor.login,{assets:assets()})','assertCloseAllowed(client,batch,{assets:assets(),pulseRows})'])assert.ok(close.includes(step),step);

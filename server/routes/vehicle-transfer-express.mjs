@@ -137,6 +137,28 @@ export function registerVehicleTransferExpress(app,{pool,requireSession,accessCo
 }
 
 // Pending transfer for an asset, shown on the batch holds panel.
+// One lookup for the entire hold list. The newest transfer and OTP have the
+// same ordering and public fields as the per-asset view.
+export async function pendingTransfersFor(client,ids){
+ const result=new Map();
+ if(!ids.length)return result;
+ const {rows}=await client.query(`WITH pending AS (
+   SELECT DISTINCT ON (record_data->>'equipmentMasterId') id,record_data
+   FROM master_records WHERE master_name='Vehicle transfers'
+   AND record_data->>'equipmentMasterId'=ANY($1::text[]) AND record_data->>'status'=ANY($2::text[])
+   ORDER BY record_data->>'equipmentMasterId',id DESC)
+   SELECT p.*,o.id AS otp_id,o.expires_at,o.sent_to,o.channels,o.status AS otp_status
+   FROM pending p LEFT JOIN LATERAL (
+    SELECT id,expires_at,sent_to,channels,status FROM mis_vehicle_transfer_otps
+    WHERE transfer_id=p.id ORDER BY requested_at DESC LIMIT 1
+   ) o ON true`,[ids.map(String),PENDING]);
+ for(const row of rows){
+  const data=row.record_data;
+  result.set(String(data.equipmentMasterId),{id:row.id,transferNo:data.transferNo,status:vehicleTransferStatus(data),source:data.source,destination:data.destination,
+   otp:row.otp_id==null?null:{id:row.otp_id,expiresAt:row.expires_at,sentTo:row.sent_to,channels:row.channels,status:row.otp_status}});
+ }
+ return result;
+}
 export async function pendingTransferFor(client,assetId){
  const {rows}=await client.query(`SELECT id,record_data FROM master_records WHERE master_name='Vehicle transfers' AND record_data->>'equipmentMasterId'=$1 AND record_data->>'status'=ANY($2::text[]) ORDER BY id DESC LIMIT 1`,[String(assetId),PENDING]);
  if(!rows[0])return null;

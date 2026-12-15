@@ -92,9 +92,9 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
  </td></tr>;
  const lockedSite=!entryMode&&!twoStageList&&!actor?.admin&&openBatch&&!openBatch.restricted?openBatch.site:'';
  useEffect(()=>{if(lockedSite)setSelection(current=>({...current,site:options?.sites?.find(site=>canonicalSiteName(site)===canonicalSiteName(lockedSite))||displaySiteName(lockedSite)}));},[lockedSite,options]);
- const read=async(url,{signal,method='GET',body}={})=>{
+ const read=async(url,{signal,method='GET',body,background=false}={})=>{
   if(entryMode==='scan')url+=(url.includes('?')?'&':'?')+'scan=1';
-  const response=await fetch(url,{method,signal,cache:'no-store',headers:{Authorization:'Bearer '+session.token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+  const response=await fetch(url,{method,signal,cache:'no-store',headers:{Authorization:'Bearer '+session.token,'Content-Type':'application/json',...(background?{'X-MIS-Background':'1'}:{})},...(body?{body:JSON.stringify(body)}:{})});
   const data=await response.json();if(!response.ok)throw Error(data.error||'Could not read VLB batches.');return data;
  };
  const rememberedSiteResolved=useRef(false);
@@ -119,16 +119,17 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
  // A refresh that arrives while a read is in flight asks once more when that read ends.
  const listLoad=useRef(null);
  useEffect(()=>{const controller=new AbortController();let pending=false,again=false,failed=false;
-  const load=()=>{if(pending){again=true;return}pending=true;
-   return read(entryMode?'/api/vlb-batches?view=entry-picker':'/api/vlb-batches?list='+({open:'open',close:'closed',edit:'all'}[batchTab]||'all'),{signal:controller.signal}).then(data=>{if(controller.signal.aborted)return;setBatches(data.batches);setOpenBatchStatuses(data.openBatchStatuses||[]);setOpenBatch(data.openBatch);setTwoStageList(Boolean(data.twoStage));setActor(data.actor);setBatchStatusReady(true);if(failed){failed=false;setError('')}}).catch(e=>{if(!controller.signal.aborted){failed=true;setBatchStatusReady(false);setError(e.message)}}).finally(()=>{pending=false;if(again&&!controller.signal.aborted){again=false;void load()}});
+  const load=(background=false)=>{if(pending){again=true;return}pending=true;
+   return read(entryMode?'/api/vlb-batches?view=entry-picker':'/api/vlb-batches?list='+({open:'open',close:'closed',edit:'all'}[batchTab]||'all'),{signal:controller.signal,background}).then(data=>{if(controller.signal.aborted)return;background=true;setBatches(data.batches);setOpenBatchStatuses(data.openBatchStatuses||[]);setOpenBatch(data.openBatch);setTwoStageList(Boolean(data.twoStage));setActor(data.actor);setBatchStatusReady(true);if(failed){failed=false;setError('')}}).catch(e=>{if(!controller.signal.aborted){failed=true;setBatchStatusReady(false);setError(e.message)}}).finally(()=>{pending=false;if(again&&!controller.signal.aborted){again=false;void load()}});
   };
   listLoad.current=load;
   if(!entryMode){setBatches([]);setBatchStatusReady(false);}
   // A board left open in a background tab stops asking; it catches up when shown again.
-  void load();const timer=setInterval(()=>{if(!entryMode&&document.visibilityState!=='hidden')void load()},15000);
-  return()=>{controller.abort();clearInterval(timer);if(listLoad.current===load)listLoad.current=null};
+  // The visible board tick below also refreshes this list. One timer is enough.
+  void load();
+  return()=>{controller.abort();if(listLoad.current===load)listLoad.current=null};
  },[session.token,entryMode,batchTab]);
- useEffect(()=>{if(refresh)void listLoad.current?.()},[refresh]);
+ useEffect(()=>{if(refresh)void listLoad.current?.(polling.current);polling.current=false},[refresh]);
  // A report entry action already chose a batch. Restore its site only after
  // both authorized lists arrive, then let the normal picker fetch its details.
  useEffect(()=>{
@@ -153,7 +154,7 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
  },[entryMode,entryKind,options,batchStatusReady,batches,session.login,session.name]);
  // The 10 s board refresh (list, open batch, preview) runs only while the tab is visible,
  // and once at the moment it becomes visible again.
- useEffect(()=>{const tick=()=>{if(document.visibilityState!=='hidden')setRefresh(n=>n+1)};const timer=setInterval(tick,10000);document.addEventListener('visibilitychange',tick);return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',tick)}},[]);
+ useEffect(()=>{const tick=()=>{if(document.visibilityState!=='hidden'){polling.current=true;setRefresh(n=>n+1)}};const timer=setInterval(tick,10000);document.addEventListener('visibilitychange',tick);return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',tick)}},[]);
  // The board re-reads the open batch every 10 s. It sends the last ETag it saw, and a
  // 304 keeps the batch on screen as it is instead of downloading every record again.
  // The Manual and Scan pickers draw neither the batch details nor the unbatched preview,
@@ -163,11 +164,13 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
  const [batchSiteByTab,setBatchSiteByTab]=useState({});
  // Click-a-heading sorting for the site batch list and open batches across sites.
  const [batchSort,setBatchSort]=useState({key:'',direction:'asc'}),[openSort,setOpenSort]=useState({key:'',direction:'asc'});
+ const [closeNotice,setCloseNotice]=useState('');
+ const polling=useRef(false);
  const nextSort=key=>current=>({key,direction:current.key===key&&current.direction==='asc'?'desc':'asc'});
  const changeBatchSort=key=>setBatchSort(nextSort(key)),changeOpenSort=key=>setOpenSort(nextSort(key));
  const readDetail=async(id,signal)=>{
   const cached=detailCache.current.id===id?detailCache.current:null;
-  const response=await fetch('/api/vlb-batches/'+id,{method:'GET',signal,cache:'no-store',headers:{Authorization:'Bearer '+session.token,...(cached?.etag?{'If-None-Match':cached.etag}:{})}});
+  const response=await fetch('/api/vlb-batches/'+id,{method:'GET',signal,cache:'no-store',headers:{Authorization:'Bearer '+session.token,'X-MIS-Audit':'board',...(signal?{'X-MIS-Background':'1'}:{}),...(cached?.etag?{'If-None-Match':cached.etag}:{})}});
   if(response.status===304&&cached?.data)return cached.data;
   const data=await response.json();if(!response.ok)throw Error(data.error||'Could not read VLB batches.');
   detailCache.current={id,etag:response.headers.get('etag')||'',data};return data;
@@ -198,8 +201,8 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
   if(!shifts.some(s=>s.code===selection.shift))setSelection(current=>({...current,shift:shifts[0]?.code||''}));
  },[options,selection.site,selection.date,selection.shift]);
  const change=(key,value)=>{requestKey.current=crypto.randomUUID();setPreview(null);setViewed(null);setShowApproval(false);++detailRequest.current;setDetailLoading(false);setSelection(current=>({...current,[key]:value,...(key==="site"||key==="date"?{workOrderId:""}:{})}));if(entryMode&&key==='site'){try{sessionStorage.removeItem('vlb-entry-handoff:'+String(session.login||session.name||''))}catch{}autoOpenedEntryBatch.current='';onSelected?.(null)}};
- const clearView=()=>{++detailRequest.current;setDetailLoading(false);setViewed(null);setShowApproval(false)};
- const view=async(batch,open=false)=>{const id=++detailRequest.current;setDetailLoading(true);setError('');try{const result=await readDetail(batch.id);if(id===detailRequest.current){setViewed(result);setShowApproval(Boolean(open&&!entryMode&&result.closed_at&&actor?.mis));if(open&&(entryMode||!result.closed_at))onSelected?.(result)}}catch(e){if(id===detailRequest.current){if(entryMode&&autoOpenedEntryBatch.current===batch.id)autoOpenedEntryBatch.current='';setError(e.message)}}finally{if(id===detailRequest.current)setDetailLoading(false)}};
+ const clearView=()=>{setCloseNotice('');++detailRequest.current;setDetailLoading(false);setViewed(null);setShowApproval(false)};
+ const view=async(batch,open=false)=>{setCloseNotice('');const clickedAt=performance.now(),id=++detailRequest.current;setDetailLoading(true);setError('');try{const result=await readDetail(batch.id);if(id===detailRequest.current){setViewed(result);globalThis.misRecordPaint?.(open?'Open batch':'View report',clickedAt);setShowApproval(Boolean(open&&!entryMode&&result.closed_at&&actor?.mis));if(open&&(entryMode||!result.closed_at))onSelected?.(result)}}catch(e){if(id===detailRequest.current){if(entryMode&&autoOpenedEntryBatch.current===batch.id)autoOpenedEntryBatch.current='';setError(e.message)}}finally{if(id===detailRequest.current)setDetailLoading(false)}};
  const entryMatching=entryMode?openVlbEntryBatches(batches,selection.site,entryKind):[];
  useEffect(()=>{
   if(!entryMode||!selection.site||!batchStatusReady)return;
@@ -227,7 +230,26 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
   ++detailRequest.current;setDetailLoading(false);setViewed(batch);requestKey.current=crypto.randomUUID();setOpenBatch(batch.closed_at?null:batch);setRefresh(n=>n+1);if(!batch.closed_at)onSelected?.(batch);
  }catch(e){setError(e.message);setRefresh(n=>n+1)}finally{setBusy(false)}};
  const close=async(target)=>{const closing=target?.id?target:openBatch;if(!closing)return;setBusy(true);setError('');try{
-  const batch=await read('/api/vlb-batches/'+closing.id+'/close',{method:'POST'});
+  setCloseNotice('');
+  const clickedAt=performance.now();
+  const batch=await read('/api/vlb-batches/'+closing.id+'/close',{method:'POST',body:{response:'receipt'}});
+  if(batch.committed&&batch.id===closing.id&&batch.closed_at){
+   // The commit is authoritative. Never leave the previous writable board active.
+   const generation=++detailRequest.current;
+   setViewed(null);setShowApproval(false);setSelectedCard(null);
+   setOpenBatch(current=>current?.id===batch.id?null:current);
+   setBatches(rows=>rows.map(row=>row.id===batch.id?{...row,...batch}:row));
+   setCloseNotice((closing.name||'Batch')+' closed.');
+   globalThis.misRecordPaint?.('Close batch',clickedAt);
+   setRefresh(n=>n+1);
+   setDetailLoading(false);
+   void readDetail(batch.id).then(data=>{
+    if(generation===detailRequest.current)setViewed(data);
+   }).catch(()=>{
+    if(generation===detailRequest.current)setCloseNotice('Batch closed. Reopen the report to refresh its details.');
+   }).finally(()=>{if(generation===detailRequest.current)setDetailLoading(false)});
+   return;
+  }
   ++detailRequest.current;setDetailLoading(false);setViewed(batch);setOpenBatch(current=>current?.id===batch.id?null:current);setRefresh(n=>n+1);
  }catch(e){setError(e.message);setRefresh(n=>n+1)}finally{setBusy(false)}};
  const lockStage=async kind=>{if(!viewed)return;setBusy(true);setError('');try{
@@ -245,7 +267,16 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
  }catch(e){setError(e.message);setRefresh(n=>n+1)}finally{setBusy(false)}};
  const remove=batch=>setRecovery({batch,operation:'delete'});
  const erase=batch=>setRecovery({batch,operation:'erase'});
- const changed=async batch=>{if(batch){++detailRequest.current;setViewed(batch);setOpenBatch(batch.closed_at?null:batch);if(!batch.closed_at)onSelected?.(batch)}setRefresh(n=>n+1)};
+ const changed=async batch=>{
+  if(!batch){setRefresh(n=>n+1);return}
+  // Reopen already returned a complete board. Refresh the picker only.
+  // Discard the closed ETag and let the next visible tick verify the board.
+  ++detailRequest.current;
+  detailCache.current={id:batch.id,data:batch,etag:''};
+  setViewed(batch);setOpenBatch(batch.closed_at?null:batch);
+  if(!batch.closed_at)onSelected?.(batch);
+  void listLoad.current?.();
+ };
  const records=viewed?.records||preview?.records||[],manual=records.filter(r=>vlbRecordSource(r)==='VLB Manual').length;
  const lmvOpen=stage==='lmv_open'&&!viewed?.stageWait;
  // The main list shows the LMV cards while LMV is open; while locking is paused it keeps the VLB cards and the LMV cards are listed below.
@@ -274,7 +305,8 @@ export default function VlbCreateBatch({session,onExit,ReportSection,onManual,on
  const visibleBatches=batches.filter(b=>(batchTab==='edit'||(batchTab==='close'?Boolean(b.closed_at):!b.closed_at))
   &&(!batchSite||canonicalSiteName(b.site)===batchSite)
   &&(!search||[b.name,b.site,displaySiteName(b.site),b.report_date,b.shift,b.closed_at?'locked':'open'].join(' ').toLowerCase().includes(search)));
- if(entryMode)return <section className="logbook-page vlb-create-batch vlb-entry-batch-picker">{onExit&&<StepBackButton onBack={onExit} label={entryKind==="lmv"?"Back to LMV":entryKind==="equipment"?"Back to ELB":"Back to VLB"}/>}{error&&<p className="logbook-message error" role="alert">{error}</p>}<section className="logbook-section vlb-batch-setup"><div className="vlb-batch-fields"><label>Site name<select value={selection.site} disabled={busy||!options} onChange={event=>change('site',event.target.value)}><option value="">Select site</option>{(options?.sites||[]).map(site=><option key={site}>{site}</option>)}</select></label></div>{selection.site&&entryMatching.length>0&&<div className="vlb-batch-notice" role="dialog" aria-label="Select batch"><strong>Batch{entryMatching.length===1?'':'es'} for {selection.site}</strong><div className="vlb-batch-actions">{entryMatching.map(batch=><button key={batch.id} type="button" disabled={busy||detailLoading} onClick={()=>view(batch,true)}>Add cards · {batch.name}{' · '+stageLabel(batch.stage,batch)}</button>)}</div></div>}{selection.site&&!batchStatusReady&&!error&&<p role="status">Loading batches for {selection.site}…</p>}{selection.site&&batchStatusReady&&!entryMatching.length&&<p>{entryKind==='lmv'?'No existing Vehicle Log Book batch is open for LMV entry at this site.':'No batch is available for this site. Create the batch from Create Batch first.'}</p>}</section></section>
+ if(entryMode)return <section className="logbook-page vlb-create-batch vlb-entry-batch-picker">{onExit&&<StepBackButton onBack={onExit} label={entryKind==="lmv"?"Back to LMV":entryKind==="equipment"?"Back to ELB":"Back to VLB"}/>}{closeNotice&&<p role="status">{closeNotice}</p>}
+  {error&&<p className="logbook-message error" role="alert">{error}</p>}<section className="logbook-section vlb-batch-setup"><div className="vlb-batch-fields"><label>Site name<select value={selection.site} disabled={busy||!options} onChange={event=>change('site',event.target.value)}><option value="">Select site</option>{(options?.sites||[]).map(site=><option key={site}>{site}</option>)}</select></label></div>{selection.site&&entryMatching.length>0&&<div className="vlb-batch-notice" role="dialog" aria-label="Select batch"><strong>Batch{entryMatching.length===1?'':'es'} for {selection.site}</strong><div className="vlb-batch-actions">{entryMatching.map(batch=><button key={batch.id} type="button" disabled={busy||detailLoading} onClick={()=>view(batch,true)}>Add cards · {batch.name}{' · '+stageLabel(batch.stage,batch)}</button>)}</div></div>}{selection.site&&!batchStatusReady&&!error&&<p role="status">Loading batches for {selection.site}…</p>}{selection.site&&batchStatusReady&&!entryMatching.length&&<p>{entryKind==='lmv'?'No existing Vehicle Log Book batch is open for LMV entry at this site.':'No batch is available for this site. Create the batch from Create Batch first.'}</p>}</section></section>
  return <section className="logbook-page vlb-create-batch"><header className="logbook-page-header"><div><h1>{entryMode?"Select VLB batch":"Create Batch"}</h1><p>Combine all saved VLB Manual and VLB Scan cards for one site, date and shift.</p></div>{onExit&&<StepBackButton onBack={onExit} label={entryKind==="lmv"?"Back to LMV":entryKind==="equipment"?"Back to ELB":"Back to VLB"}/>}</header>
   <section className="logbook-section vlb-batch-setup"><div className="vlb-batch-fields"><label>Site name<SmartSelect value={selection.site} disabled={busy||!options||Boolean(lockedSite)} onChange={e=>change('site',e.target.value)}><option value="">Select site</option>{(options?.sites||[]).map(site=><option key={site}>{site}</option>)}</SmartSelect></label><label>Report date<input type="date" min="2026-11-01" value={selection.date} disabled={busy} onChange={e=>change('date',e.target.value)}/></label><label>Shift<SmartSelect value={selection.shift} disabled={busy||!selection.site} onChange={e=>change('shift',e.target.value)}><option value="">Select shift</option>{shifts.map(s=><option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</SmartSelect></label><label>Work Contract<SmartSelect value={selection.workOrderId||""} disabled={busy||!contracts.length} onChange={e=>change("workOrderId",e.target.value)}><option value="">{contracts.length?"Select work contract":"No active contracts"}</option>{contracts.map(row=><option key={row.id} value={row.id}>{row.number}</option>)}</SmartSelect></label></div>
    <div className="vlb-batch-actions"><button type="button" disabled={busy||loading||detailLoading||!batchStatusReady||actor?.canCreate===false||!selection.site||!selection.date||!selection.shift||!preview||Boolean(preview?.siteOpenBatch)||Boolean(preview?.previousShift)||Boolean(preview?.hrGate)||Boolean(!twoStageList&&openBatch&&!actor?.admin)||Boolean(preview?.existingBatch)} onClick={create}>Create Batch</button><button type="button" disabled={busy||loading} onClick={()=>{clearView();setRefresh(n=>n+1)}}>Refresh saved entries</button></div>

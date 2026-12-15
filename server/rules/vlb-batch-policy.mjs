@@ -151,7 +151,19 @@ export async function syncVlbBatchRecord(client,record,actor,{relock=true}={}){
  if(record.book_type!=='vehicle')return;
  const before=(await client.query('SELECT snapshot FROM mis_vlb_batch_entries WHERE logbook_id=$1',[record.id])).rows[0]?.snapshot;
  const batch=await assertVlbBatchWrite(client,record.data,actor,record.id,{adding:!before});if(!batch)return;
- await client.query('INSERT INTO mis_vlb_batch_entries(batch_id,logbook_id,snapshot) VALUES($1,$2,$3::jsonb) ON CONFLICT(logbook_id) DO UPDATE SET snapshot=EXCLUDED.snapshot',[batch.id,record.id,JSON.stringify(record)]);
+ return writeBatchEntry(client,batch,record,actor,before,relock);
+}
+// Only insertLogBook may use this path, immediately after INSERT on the same
+// transaction client that acquired the site/day/shift lock. A fresh id cannot
+// already have a snapshot. A collision must roll back, never update another row.
+export async function attachNewVlbRecord(client,batch,record,actor,{relock=true}={}){
+ const data=record.data;
+ if(!batch||record.book_type!=='vehicle'||canonicalSiteName(batch.site)!==canonicalSiteName(data.location)||batch.report_date!==data.bookDate||batch.shift!==vlbRecordShift(data))batchFail('The inserted card does not match its locked batch.');
+ return writeBatchEntry(client,batch,record,actor,null,relock,true);
+}
+async function writeBatchEntry(client,batch,record,actor,before,relock,fresh=false){
+ const conflict=fresh?'':' ON CONFLICT(logbook_id) DO UPDATE SET snapshot=EXCLUDED.snapshot';
+ await client.query('INSERT INTO mis_vlb_batch_entries(batch_id,logbook_id,snapshot) VALUES($1,$2,$3::jsonb)'+conflict,[batch.id,record.id,JSON.stringify(record)]);
  await auditVlbBatch(client,batch,actor,before?'card_updated':'card_added',{logbookId:record.id,before:before||null,after:record});
  // A card saved after Lock VLB updates the batch's machine trips; while locking is paused a changed card does too.
  const afterLock=batch.closed_at||batch.stage==='elb_open'||batchLocksPaused()&&batch.stage==='lmv_open';

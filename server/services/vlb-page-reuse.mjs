@@ -49,12 +49,15 @@ export const PAGE_MARK_SQL=`SELECT
  ${rowsMark('mis_vlb_approval_otps','o')} AS otps`;
 
 // The change mark of one batch, read on the page's own connection (outside any transaction).
-export async function readPageMark(db,batch){
+export async function readPageMark(db,batch,inputs){
  const sites=[...new Set([batch.site,...siteSqlSpellings([batch.site])])];
  const marks=(await db.query(PAGE_MARK_SQL,[batch.id,batch.report_date,sites])).rows[0];
- const waiting=await readWaitingScans(db,{site:batch.site,date:batch.report_date,shift:batch.shift});
+ // A closed board never shows waiting scans. Reopening changes the batch
+ // row and restores the live check before any open page can be reused.
+ const waiting=batch.closed_at?[]:await readWaitingScans(db,{site:batch.site,date:batch.report_date,shift:batch.shift});
  const stageWait=await readBatchStageWait(db,batch);
  const zeroTrips=await readVlbZeroTripEntries(db,batch);
+ if(inputs)Object.assign(inputs,{waiting,stageWait,zeroTrips});
  return createHash('sha256').update(JSON.stringify([batch,marks,waiting,stageWait,zeroTrips])).digest('base64url');
 }
 

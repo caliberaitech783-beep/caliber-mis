@@ -307,7 +307,16 @@ export async function preloadDuplicateChecks(client,batch,cards,{lap=()=>{}}={})
  const kind=batch.kind,ids=new Set(cards.map(card=>card.id));
  const numbers=[...new Set(cards.map(card=>cardNumberKey(kind==='vehicle'?card.draft?.aFormNo:card.draft?.jobCardNo)).filter(Boolean))];
  const dates=[...new Set([batch.expected_context?.bookDate,...cards.map(card=>card.draft?.bookDate)].filter(date=>/^\d{4}-\d{2}-\d{2}$/.test(date||'')))];
- const imageDuplicates=new Set(ids.size?(await activeBookReader(client).query(`SELECT current.id FROM mis_scan_cards current WHERE current.id=ANY($1::uuid[]) AND EXISTS(SELECT 1 FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c')} AND c.image_hash=current.image_hash AND c.id<>current.id AND c.status NOT IN('rejected') AND (c.status<>'posted' OR (l.id IS NOT NULL AND l.deleted_at IS NULL)) AND (c.created_at<current.created_at OR (c.created_at=current.created_at AND c.id<current.id)))`,[[...ids]])).rows.map(row=>row.id):[]);lap('duplicate-image');
+ // A negative indexed probe rules out every earlier image without loading
+ // book visibility rules. A possible match still requires the full live check
+ // below. The probe returns only a boolean, never another entry's identity.
+ const possible=ids.size&&(await client.query(`SELECT EXISTS(
+  SELECT 1 FROM mis_scan_cards current
+   JOIN LATERAL (SELECT 1 FROM mis_scan_cards c WHERE c.image_hash=current.image_hash
+    AND c.status<>'rejected' AND (c.created_at,c.id)<(current.created_at,current.id) LIMIT 1) hit ON true
+   WHERE current.id=ANY($1::uuid[])
+ ) AS found`,[[...ids]])).rows[0]?.found;
+ const imageDuplicates=new Set(possible!==false&&ids.size?(await activeBookReader(client).query(`SELECT current.id FROM mis_scan_cards current WHERE current.id=ANY($1::uuid[]) AND EXISTS(SELECT 1 FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c')} AND c.image_hash=current.image_hash AND c.id<>current.id AND c.status NOT IN('rejected') AND (c.status<>'posted' OR (l.id IS NOT NULL AND l.deleted_at IS NULL)) AND (c.created_at<current.created_at OR (c.created_at=current.created_at AND c.id<current.id)))`,[[...ids]])).rows.map(row=>row.id):[]);lap('duplicate-image');
  let siblings=[],savedRows=[],batches=[];
  if(numbers.length){
   batches=await sameDayBatches(client,batch);lap('duplicate-batches');

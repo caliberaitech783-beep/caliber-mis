@@ -1,3 +1,4 @@
+import {observeCheckout} from './mis-workflow-performance.mjs';
 /**
  * Performance monitor: measures why the app feels slow, in memory only.
  *
@@ -48,7 +49,7 @@ const MAX_HOLDERS = 300;
  * through pool.connect (pool.query uses it too), so wrapping that one method
  * sees them all. requestLabel returns the current request's name, or ''.
  */
-export function trackPoolClients(pool, {requestLabel = () => '', now = () => Date.now()} = {}) {
+export function trackPoolClients(pool, {metrics=()=>null,requestLabel = () => '', now = () => Date.now()} = {}) {
   const held = new Map();
   const holders = new Map();
   let nextId = 1;
@@ -56,30 +57,32 @@ export function trackPoolClients(pool, {requestLabel = () => '', now = () => Dat
   const label = () => {
     try { return requestLabel() || jobContext.getStore() || 'Background work'; } catch { return 'Background work'; }
   };
-  const checkedOut = (client, who, askedAt) => {
+  const checkedOut = (client, who, askedAt, counters) => {
     const id = nextId++, since = now();
     held.set(id, {who, since});
     let stats = holders.get(who);
     if (!stats && holders.size < MAX_HOLDERS) { stats = {who, checkouts: 0, heldMs: 0, maxHeldMs: 0, maxWaitMs: 0}; holders.set(who, stats); }
     if (stats) { stats.checkouts += 1; stats.maxWaitMs = Math.max(stats.maxWaitMs, since - askedAt); }
     // The pool gives the client a fresh release on every checkout, so this wraps one checkout only.
+    const restore=observeCheckout(client,counters,since-askedAt);
     const release = client.release;
     client.release = function (...args) {
       if (held.delete(id) && stats) { const ms = now() - since; stats.heldMs += ms; stats.maxHeldMs = Math.max(stats.maxHeldMs, ms); }
+      restore();
       client.release = release;
       return release.apply(this, args);
     };
   };
   pool.connect = function (callback) {
-    const who = label(), askedAt = now();
+    const who = label(), askedAt = now(), counters=metrics();
     if (typeof callback === 'function') {
       return connect((error, client, done) => {
         if (error || !client) return callback(error, client, done);
-        checkedOut(client, who, askedAt);
+        checkedOut(client, who, askedAt, counters);
         return callback(error, client, (...args) => client.release(...args));
       });
     }
-    return connect().then((client) => { checkedOut(client, who, askedAt); return client; });
+    return connect().then((client) => { checkedOut(client, who, askedAt, counters); return client; });
   };
   return {
     snapshot() {

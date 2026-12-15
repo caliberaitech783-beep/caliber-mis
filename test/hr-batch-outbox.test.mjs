@@ -154,7 +154,7 @@ test('every minute the waiting batches are sent, and Sync all masters shows them
 test('Close batch and Reopen write the line, the server sends it, and the screen shows what waits',()=>{
  const read=name=>readFileSync(new URL(name,import.meta.url),'utf8').replace(/\r\n/g,'\n');
  const route=read('../server/routes/vlb-batches.mjs');
- assert.ok(route.includes("await batchEvents()?.queueClosed(client,closed,{actor:req.batchActor.login,lmvRecords:batchLmvRecords});\n });tellHr();res.json(await actionAnswer(req));}));"));
+ assert.ok(route.includes("await batchEvents()?.queueClosed(client,closed,{actor:req.batchActor.login,lmvRecords:batchLmvRecords});\n  return closed;\n });tellHr();"));
  assert.ok(route.includes('await batchEvents()?.queueReopened(client,batch,{actor:req.batchActor.login});'));
  assert.ok(route.includes('await batchEvents()?.ensure().catch(()=>{});'),'a table that cannot be made never stops the batch routes');
  assert.equal(route.split('tellHr()').length-1,3,'after the close and after both reopen routes');

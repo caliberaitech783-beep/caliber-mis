@@ -1,4 +1,4 @@
-// SPEED GATE (owner, 12 Dec 2026). The sites scan about 3,500 cards a day. The five actions they use all day must stay
+// SPEED GATE (owner, 12 Dec 2026). The sites scan about 3,500 cards a day. The seven actions they use all day must stay
 // inside the owner's limits (95 of 100 within): open scan batch 3 s, scan batch list 2 s, open VLB batch 3 s, card
 // auto-save 3 s, close batch 10 s. Speed slipped back again and again because
 //   - a read looked at every record ever kept, not the day's, so it got slower each day (12 Dec 2026: the "cards still
@@ -7,7 +7,7 @@
 //     save 3 s slower).
 // This test runs on every pull request and before every release of server code (the full test suite), so a change
 // that does either is refused before it reaches the sites. It builds the same shift twice, once with 10 days of
-// history and once with 40 (saved cards, unsaved scans left behind, closed batches, at ten sites), runs the five
+// history and once with 40 (saved cards, unsaved scans left behind, closed batches, at ten sites), runs the seven
 // actions on each, and checks for every action:
 //   1. the statements sent are the same with 40 days of history as with 10;
 //   2. the card rows the database reads do not grow with the history (the database's own row counters, the same on
@@ -32,8 +32,8 @@ import {LOG_BOOK_SCHEMA,registerLogBooks} from '../server/routes/log-book.mjs';
 // for a minute after it ends.
 process.env.MIS_SCAN_FINGERPRINT_WORKERS??='0';
 
-// Statements per action as measured on 12 Dec 2026, with a little room.
-const BUDGET={'scan batch list':6,'open scan batch':20,'open VLB batch':40,'card auto-save':60,'close batch':85};
+// Statement ceilings for the 15 Dec workflow, with room for master refreshes.
+const BUDGET={'scan batch list':6,'open scan batch':20,'open VLB batch':36,'card auto-save':45,'close batch':55,'view report':24,'scan progress':8};
 // Rows read may differ a little between the two histories, never by much.
 const ROW_SLACK=1.25,ROW_FLOOR=400;
 // Unsaved scans left behind per site and day, and saved copies of each of the shift's two saved cards.
@@ -45,7 +45,7 @@ const CARDS=6,DAY='2026-12-19',SITE='Sasti OC',OTHER_SITES=9,SHORT_DAYS=10,LONG_
 const MASTER_READ=/^\s*SELECT id,master_name,record_data FROM master_records WHERE master_name=ANY\(\$1::text\[\]\) ORDER BY id\s*$/;
 const CARD_TABLES=['mis_scan_cards','mis_log_books','mis_vlb_batch_entries'];
 
-async function shift(historyDays){
+async function shift(historyDays,{benchmark,CARDS=6}={}){
  const previous=process.env.VLB_TWO_STAGE_BATCHES;delete process.env.VLB_TWO_STAGE_BATCHES;
  const db=new PGlite();
  await db.exec(`CREATE TABLE master_records(id BIGINT PRIMARY KEY,master_name TEXT,record_data JSONB);
@@ -70,7 +70,7 @@ async function shift(historyDays){
  const numberOf=image=>Number(Buffer.from(image).toString('latin1').match(/card(\d+)$/)?.[1]??0);
  const ocr={recognize:async image=>({text:cardText(numberOf(image)),confidence:91}),close(){}};
  const requireSession=(req,res,next)=>{req.session={login:'test-admin',role:'super',permissions:{adminLevel:'admin'}};next();};
- registerLogBooks(app,{pool,requireSession,requireAdministrator:(req,res,next)=>next(),getSiteScope:async()=>({sites:null})});
+ const books=registerLogBooks(app,{pool,requireSession,requireAdministrator:(req,res,next)=>next(),getSiteScope:async()=>({sites:null})});
  const service=registerBulkCardScanning(app,{pool,requireSession,requireAdministrator:(req,res,next)=>next(),ocr,localDrafts:true,getSiteScope:async()=>({sites:null}),readHours:async()=>({breakdownHours:1,availabilityHours:6,idleHours:2})});
  await service.start();
  app.use((e,req,res,next)=>res.status(e.status||500).json({error:e.message}));
@@ -78,8 +78,8 @@ async function shift(historyDays){
  const base='http://127.0.0.1:'+server.address().port;
  // A new connection for every call: building the history can outlast the server's 5 s keep-alive on a busy runner,
  // and a reused connection the server has just closed fails the call.
- const call=async(path,method='GET',body)=>{const r=await fetch(base+path,{method,headers:{'Content-Type':'application/json',Connection:'close'},...(body?{body:JSON.stringify(body)}:{})});const text=await r.text();let data;try{data=JSON.parse(text);}catch{data=text;}return {status:r.status,data};};
- const close=async()=>{await service.stop();server.closeAllConnections();server.close();await db.close();if(previous===undefined)delete process.env.VLB_TWO_STAGE_BATCHES;else process.env.VLB_TWO_STAGE_BATCHES=previous;};
+ const call=async(path,method='GET',body,headers={})=>{const r=await fetch(base+path,{method,headers:{'Content-Type':'application/json',Connection:'close',...headers},...(body?{body:JSON.stringify(body)}:{})});const text=await r.text();let data;try{data=JSON.parse(text);}catch{data=text;}return {status:r.status,data};};
+ const close=async()=>{books.stopBatchRetention?.();await service.stop();server.closeAllConnections();server.close();await db.close();if(previous===undefined)delete process.env.VLB_TWO_STAGE_BATCHES;else process.env.VLB_TWO_STAGE_BATCHES=previous;};
  try{
   const context={bookDate:DAY,location:SITE,cardShift:'I'};
   await prepareVlbFixture(db,context);
@@ -124,13 +124,39 @@ async function shift(historyDays){
    assert.ok(elb.status<300,'ELB: '+JSON.stringify(elb.data).slice(0,400));
    const unlock=await call(B+'/unlock-vlb','POST',{reason:'speed gate: measure the whole close chain'});assert.equal(unlock.status,200,'unlock: '+JSON.stringify(unlock.data).slice(0,400));
   };
-  return [
+  if(benchmark)return await benchmark({books,call,B,entryId,cards,db,readyToClose,start(){log=[]},stop(name){if(name&&process.env.BENCH_SQL===name)console.error(log.map(({q})=>q.replace(/\s+/g,' ').slice(0,105)).join('\n'));const n=log.length;log=null;return n}});
+  const actions=[
    await measure('scan batch list','/api/scan-batches'),
    await measure('open scan batch','/api/scan-batches/'+entryId),
    await measure('open VLB batch','/api/vlb-batches/'+vlbBatch),
-   await measure('card auto-save','/api/scan-cards/'+third.id+'/auto-save','POST',{revision:third.revision}),
-   await readyToClose().then(()=>measure('close batch',B+'/close','POST',{})),
+   await measure('card auto-save','/api/scan-cards/'+third.id+'/auto-save','POST',{revision:third.revision,deferArchive:true}),
+   await measure('view report',B+'?view=report').then(async result=>{
+    const board=(await call(B)).data;
+    for(const field of ['records','zeroTripEntries','stage'])assert.deepEqual(result.answer[field],board[field],field);
+    return result;
+   }),
+   await measure('scan progress','/api/scan-batches/'+entryId+'?progress=1&afterSave=1'),
+   await readyToClose().then(()=>measure('close batch',B+'/close','POST',{response:'receipt'})),
   ];
+  const [,,initial,saved,report,progress,closed]=actions.map(a=>a.answer);
+  assert.equal(initial.records.length,2);
+  assert.equal(report.records.length,3,'the report sees the save even while the old board is cached');
+  assert.equal(report.zeroTripEntries.length,initial.zeroTripEntries.length);
+  assert.ok(report.records.some(row=>String(row.id)===String(saved.record.id)));
+  assert.equal(progress.cards.find(c=>c.id===third.id).revision,saved.postedRevision);
+  assert.ok(closed.committed&&closed.closed_at&&!closed.records);
+  const finalReport=(await call(B+'?view=report')).data,full=(await call(B)).data;
+  const compact=(await call(B,'GET',undefined,{'X-MIS-Audit':'board'})).data;
+  const again=(await call(B)).data;
+  assert.deepEqual(compact.records,full.records);
+  assert.deepEqual(again.audit,full.audit,'compact reads cannot replace full history');
+  assert.ok(full.audit.some(event=>event.action==='card_added'&&event.detail.after?.data));
+  const expected=structuredClone(full.audit);
+  for(const event of expected)if(event.action==='card_added'&&!event.detail.before)delete event.detail.after.data;
+  assert.deepEqual(compact.audit,expected);
+  assert.equal(full.records.length,CARDS);
+  for(const field of ['records','zeroTripEntries','machineReport','stage'])assert.deepEqual(finalReport[field],full[field],field);
+  return actions;
  }finally{await close();}
 }
 
@@ -160,13 +186,16 @@ async function addHistory(db,{historyDays,entryId,vlbBatch}){
  await db.exec('ANALYZE');
 }
 
-test('speed gate: the five site actions do not read more as the history grows, and stay within their statement budget',{timeout:240000},async()=>{
+if(process.env.MIS_LOCAL_BENCH==='1'){
+ const {run}=await import('../scripts/mis-local-benchmark.mjs');
+ await run(shift);
+}else test('speed gate: the seven site actions do not read more as the history grows, and stay within their statement budget',{timeout:240000},async()=>{
  const short=await shift(SHORT_DAYS),long=await shift(LONG_DAYS);
  const problems=[];
  for(const [i,action] of long.entries()){
   const before=short[i];
   assert.equal(action.status,before.status,`${action.name}: answered ${before.status} with ${SHORT_DAYS} days of history and ${action.status} with ${LONG_DAYS} (${JSON.stringify(action.answer).slice(0,300)})`);
-  assert.ok(action.status<500,`${action.name} failed: ${JSON.stringify(action.answer).slice(0,300)}`);
+  assert.ok(action.status===200,`${action.name} failed: ${JSON.stringify(action.answer).slice(0,300)}`);
   const counted=list=>list.filter(x=>!MASTER_READ.test(x));
   if(counted(action.sql).length!==counted(before.sql).length){
    const shape=list=>counted(list).map(x=>x.replace(/\s+/g,' ').slice(0,160)),was=shape(before.sql),now=shape(action.sql);

@@ -309,7 +309,7 @@ export function registerCardCorrection(app,{pool,protect}){
     }
     if(!requestCorrectionReviewAllowed(reviewDate))fail('Request correction is available for current cards dated 2 December 2026 onward.');
    }
-   const row=(await activeBookReader(client).query("SELECT id,book_no,book_type,site,data,revision FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL FOR UPDATE",[id])).rows[0];
+   const row=(await activeBookReader(client).query("SELECT id,book_no,book_type,site,data,revision,to_regclass('data_revisions') IS NOT NULL AS has_revisions FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL FOR UPDATE",[id])).rows[0];
    if(!row||!CORRECTION_METERS[row.book_type])fail('That saved log book card was not found.',404);
    const kind=row.book_type;
    requireLogBookSite(req.logBookScope,row.site);
@@ -340,7 +340,7 @@ export function registerCardCorrection(app,{pool,protect}){
    // Pulse is asked again about a scanned VLB card whose trips were corrected (server/routes/pulse-trip-verification.mjs).
    if(kind==='vehicle'&&touched.rows&&saved.data?.scanCardId&&await tableReady(client,'mis_pulse_trip_verifications')){const {enqueueTripVerification}=await import('./pulse-trip-verification.mjs');await enqueueTripVerification(client,saved);}
    // Scan cards waiting for review are checked again on their next read (scanCheckWorld in bulk-card-scanning.mjs).
-   if(await tableReady(client,'data_revisions'))await client.query("INSERT INTO data_revisions(revision_key,revision) VALUES('saved-card-corrections',2) ON CONFLICT(revision_key) DO UPDATE SET revision=data_revisions.revision+1");
+   if(row.has_revisions)await client.query("INSERT INTO data_revisions(revision_key,revision) VALUES('saved-card-corrections',2) ON CONFLICT(revision_key) DO UPDATE SET revision=data_revisions.revision+1");
    await client.query('COMMIT');
    req.audit={eventType:'Log book',module:'Card correction',action:'Correct a saved card',targetType:'Log book',targetReference:row.book_no,details:{book:CORRECTION_BOOKS[kind],site:row.site,date:clean(next.bookDate,10),reason,source:evidence,changes:done.map(change=>({field:change.field,before:change.before,after:change.after}))}};
    res.json(saved);
