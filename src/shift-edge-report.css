@@ -1,4 +1,4 @@
-/* Shift Start & End Loss (owner, 15 Dec 2026; dashboard Sr 12). The tables, the strip and the date by shift boxes use the
+/* Shift Loss & Tipper Match (owner, 15 Dec 2026; dashboard Sr 12). The tables, the strip and the date by shift boxes use the
    Loading (Chart) styles; only the colour of a late start / early stop figure and of the three shift boxes is set here. */
 .se-min{display:inline-block;min-width:34px;padding:2px 9px;border-radius:6px;font-weight:750;text-align:center;white-space:nowrap}
 .se-min.se-red{background:#8f1d1d;color:#fff}
@@ -7,5 +7,19 @@
 .se-report .se-late{background:#8f1d1d;border-color:#6f1414;color:#fff}
 .se-report .se-stop{background:#c2570c;border-color:#9a4408;color:#fff}
 .se-report .se-ok{background:#16803c;border-color:#0f632d;color:#fff}
+.se-report .se-few{background:#1d4f8f;border-color:#163d6f;color:#fff}
+.se-report .se-many{background:#6b2a8f;border-color:#52206e;color:#fff}
+.se-verdict{font-weight:700}.se-verdict.se-red{color:#8f1d1d}.se-verdict.se-orange{color:#8a5200}.se-verdict.se-green{color:#12521f}
 .se-report .se-by{margin:0 0 8px}
-@media print{.se-min,.se-report :is(.se-late,.se-stop,.se-ok){-webkit-print-color-adjust:exact;print-color-adjust:exact}.se-report .se-by{display:none}}
+/* The shift of one machine as one bar. */
+.se-bar-wrap{margin:4px 0 10px}
+.se-bar{display:flex;height:34px;border:1px solid #5b6470;border-radius:6px;overflow:hidden;background:#fff}
+.se-seg{display:block;height:100%;min-width:0}
+.se-seg-load{background:#2e9e4f}.se-seg-late{background:#8f1d1d}.se-seg-stopdue{background:#c2261f}.se-seg-stopno{background:#b9c0c9}
+.se-seg-short{background:#8a94a3}.se-seg-due{background:#e8731a}.se-seg-unknown{background:#e9d38a}.se-seg-common{background:#3f7fd1}
+.se-seg-bd{background:#111}.se-seg-exception{background:#7a4fc0}
+.se-bar-ends{display:flex;justify-content:space-between;font-size:12px;font-weight:650;color:#3a424d}
+.se-legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0 0;font-size:12.5px}
+.se-legend span{display:inline-flex;align-items:center;gap:5px}
+.se-legend i{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid #5b6470}
+@media print{.se-min,.se-seg,.se-legend i,.se-report :is(.se-late,.se-stop,.se-ok,.se-few,.se-many){-webkit-print-color-adjust:exact;print-color-adjust:exact}.se-report .se-by{display:none}}

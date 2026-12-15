@@ -39,7 +39,7 @@ const OPERATIONS_LOGBOOKS_ONLY=new Set(['timing','loading','shift-chart','marks'
 // Shift Chart (All Machines) (owner, 9 Dec 2026) is worked out in the browser only, from the same download as Loading
 // (Chart): dates longer than the browser keeps are refused with a line, they are never asked of the server step by step.
 // Performers · Marks out of 100 (owner, 10 Dec 2026) is worked out the same way, from the same download, and so is
-// Shift Start & End Loss (owner, 15 Dec 2026).
+// Shift Loss & Tipper Match (owner, 15 Dec 2026).
 const BROWSER_ONLY=new Set(['shift-chart','marks','shift-edge']);
 // The reading of a step report that works its steps out in the browser (owner, 6 Dec 2026: "do the same old way for
 // loading chart also and all the connected report"): the step records of the dates (VLB, ELB, LMV and DLB cards cut down

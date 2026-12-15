@@ -125,15 +125,15 @@ test('all operational reports use shared controls with full filtered data, prese
       assert.equal(nodes(tree,ShiftChartReport).length,0);assert.equal(nodes(tree,ReportSection).length,0,'marks: no table of the old kind');
       continue;
     }
-    // Shift Start & End Loss (owner, 15 Dec 2026; dashboard Sr 12): worked out in the browser from the same download as
+    // Shift Loss & Tipper Match (owner, 15 Dec 2026; dashboard Sr 12): worked out in the browser from the same download as
     // Loading (Chart), with the Pulse breakdowns and the approved exception times. It asks the server nothing more.
     if(id==='shift-edge'){
       const [screen]=nodes(tree,ShiftEdgeReport);
-      assert.ok(screen,'shift start & end loss draws its screen');
-      assert.equal(screen.props.records.length,selected.length,'shift start & end loss: every card of the filters');
-      assert.deepEqual(Object.keys(screen.props).sort(),['ReportSection','assets','batches','dataReady','filters','fleet','period','pulseBreakdowns','pulseBreakdownsError','records','tripExceptions'],'shift start & end loss: the cards, the masters, the Pulse breakdowns and the exception times of the download');
-      assert.deepEqual(screen.props.tripExceptions,[]);assert.equal(screen.props.token,undefined,'shift start & end loss: no request of its own');
-      assert.equal(nodes(tree,ShiftChartReport).length,0);assert.equal(nodes(tree,PerformanceMarksReport).length,0);assert.equal(nodes(tree,ReportSection).length,0,'shift start & end loss: no table of the old kind');
+      assert.ok(screen,'shift loss & tipper match draws its screen');
+      assert.equal(screen.props.records.length,selected.length,'shift loss & tipper match: every card of the filters');
+      assert.deepEqual(Object.keys(screen.props).sort(),['ReportSection','assets','batches','dataReady','filters','fleet','period','pulseBreakdowns','pulseBreakdownsError','records','tripExceptions'],'shift loss & tipper match: the cards, the masters, the Pulse breakdowns and the exception times of the download');
+      assert.deepEqual(screen.props.tripExceptions,[]);assert.equal(screen.props.token,undefined,'shift loss & tipper match: no request of its own');
+      assert.equal(nodes(tree,ShiftChartReport).length,0);assert.equal(nodes(tree,PerformanceMarksReport).length,0);assert.equal(nodes(tree,ReportSection).length,0,'shift loss & tipper match: no table of the old kind');
       continue;
     }
     if(hasReportSteps(id)){
