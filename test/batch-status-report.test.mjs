@@ -86,10 +86,30 @@ test('sites are ranked by the share of due shifts locked and rated green, orange
  assert.deepEqual(rankSites([site('D',0,28),site('A',3,28),site('C',0,28),site('B',14,28),site('E',6,56)]).map(s=>s.site+s.rank),['B1','A2','E2','C4','D4'],'equal shares hold the same rank, and the next rank skips');
 });
 
+// Owner, 16 Dec 2026: "total number of batches ... 16 into 3 because 16 days are complete", "how many batches till date
+// has been completed", "balance batches"; asked whether today counts whole from midnight: "Count 16 days".
+test('total batches / shifts is every shift of every day up to today, completed is the locked ones and balance the rest',()=>{
+ const site=report=>report.sites.find(s=>s.site===displaySiteName('Sasti'));
+ const early=site(buildBatchStatusReport({...input,now:at('02','01:30').getTime()}));
+ assert.deepEqual([early.totalDays,early.totalBatches,early.completed,early.balanceBatches,early.due],[2,6,1,5,3],'at 01:30 on the 2nd both days count whole: 2 days x 3, though no shift of the 2nd has ended');
+ assert.equal(early.percentDone,17,'Done is Completed out of Total');
+ const month=buildBatchStatusReport({...input,to:'2026-11-16',now:at('16','01:30').getTime()}),sasti=site(month),jayant=month.sites.find(s=>s.site===displaySiteName('Jayant'));
+ assert.deepEqual([sasti.totalDays,sasti.totalBatches,sasti.completed,sasti.balanceBatches],[16,48,1,47],'16 days x 3 = 48');
+ assert.deepEqual([jayant.totalDays,jayant.totalBatches,jayant.completed,jayant.balanceBatches],[15,45,0,45],'a site is counted from the date of its first batch');
+ assert.deepEqual([month.total.totalBatches,month.total.completed,month.total.balanceBatches,month.total.percentDone],[93,1,92,1]);
+ const ahead=site(buildBatchStatusReport({...input,to:'2026-11-05',now:at('02','14:00').getTime()}));
+ assert.equal(ahead.totalBatches,6,'a date after today is not counted');
+ const dayNight=buildBatchStatusReport({from:'2026-11-01',to:'2026-11-04',now:at('04','10:00').getTime(),siteStarts:[{site:'Sasti',firstDate:'2026-11-01'}],
+  shifts:[{id:'d',site:'Sasti',shiftCode:'D',startTime:'06:00',endTime:'18:00'},{id:'n',site:'Sasti',shiftCode:'N',startTime:'18:00',endTime:'06:00'}],batches:[],events:[],lmvBooks:[]}).sites[0];
+ assert.deepEqual([dayNight.totalDays,dayNight.totalBatches],[4,8],'a day / night site has two shifts a day');
+ const share=(name,locked,totalBatches,due)=>({site:name,locked,totalBatches,due});
+ assert.deepEqual(rankSites([share('A',5,48,10),share('B',6,48,30)]).map(s=>s.site+s.rank),['B1','A2'],'ranked by Completed out of Total, not out of shifts due');
+});
+
 test('the summary lines follow the table',()=>{
  const report=buildBatchStatusReport(input),lines=sitesInsights(report.sites,report.total);
- assert.equal(lines[0],'8 of 9 shifts are not yet locked. Most of them: Batch not created (6).');
- assert.equal(lines[1],`Rank 1: ${displaySiteName('Sasti')}, 17% of due shifts locked. Last (rank 2): ${displaySiteName('Jayant')}, 0%.`);
+ assert.equal(lines[0],'1 of 9 batches / shifts completed (locked), 8 balance. Of the 9 shifts already over, 8 are not yet locked. Most of them: Batch not created (6).');
+ assert.equal(lines[1],`Rank 1: ${displaySiteName('Sasti')}, 17% of total batches / shifts completed. Last (rank 2): ${displaySiteName('Jayant')}, 0%.`);
  assert.equal(shiftsInsight(report.shifts.filter(r=>r.site===displaySiteName('Sasti'))),'1 of 6 shifts locked. 3 shifts have no batch yet. Locked shifts took 8 hours on average after shift end; 0 took more than 24 hours.');
  assert.deepEqual(sitesInsights([],report.total),[]);
 });

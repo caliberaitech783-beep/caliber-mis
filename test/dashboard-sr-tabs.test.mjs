@@ -25,7 +25,7 @@ async function dashboard({sr=1,opened=[1],data=cards,ReportSection=()=>null,sess
   openSmartPrint:()=>{},TableSmartPrint,misPageAllowed,isMisAdministrator,scanImageExtensionForType:()=>'.jpg',OPERATIONAL_START:'2026-11-01',sitesLowToHigh:rows=>rows||[],
   BatchStatusReport:stub('batch'),ManpowerReports:stub('manpower'),RecentActivityPanel:stub('recent'),
   useRecentActivity:options=>{calls.recent=options;return {recent:null,error:''};},windowLabel:hours=>`Last ${hours} hours`};
- const api=new Function(...Object.keys(environment),await compile('log-book-dashboard.jsx')+';return {LogBookDashboard,DASHBOARD_PANELS,ALL_PANELS,panelShown,nextPanelToOpen,PANEL_OPEN_WAIT_MS,recheckAllowed,defaultDashboardRange,initialLogbookRange,followTopDates,panelDates,datesKey,monthToDate}')(...Object.values(environment));
+ const api=new Function(...Object.keys(environment),await compile('log-book-dashboard.jsx')+';return {LogBookDashboard,DASHBOARD_PANELS,ALL_PANELS,panelShown,nextPanelToOpen,PANEL_OPEN_WAIT_MS,recheckAllowed,defaultDashboardRange,initialLogbookRange,batchStatusDates,followTopDates,panelDates,datesKey,monthToDate}')(...Object.values(environment));
  const html=renderToStaticMarkup(api.LogBookDashboard({session,ReportSection,goto}));
  assert.equal(cursor,states.length,'every state of the screen was set by the test');
  const plain=text=>text.replace(/<[^>]+>/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
@@ -102,6 +102,9 @@ test('the dashboard opens on yesterday and the ten days before it, never before 
  assert.deepEqual(Object.keys(opening),['from','to','location','shift']);
  assert.equal((Date.parse(opening.to)-Date.parse(opening.from))/86400000<=10,true);
  assert.deepEqual(api.monthToDate('2026-12-03'),{from:'2026-12-01',to:'2026-12-03'},'Month to date stays a button');
+ // Owner, 16 Dec 2026: Sr 1 · Batch Status counts the month so far ("16 into 3 because 16 days are complete").
+ assert.deepEqual(api.batchStatusDates({from:'2026-12-05',to:'2026-12-15'},'2026-12-16'),{from:'2026-12-01',to:'2026-12-16'},'on the opening dates: the 1st to today, 16 days');
+ assert.deepEqual(api.batchStatusDates({from:'2026-12-01',to:'2026-12-10'},'2026-12-16'),{from:'2026-12-01',to:'2026-12-10'},'dates chosen at the top are followed');
 });
 
 test('every Sr No opens on the top dates, and one on screen takes new top dates at once',async()=>{
@@ -129,7 +132,7 @@ test('every Sr No opens on the top dates, and one on screen takes new top dates 
  assert.notEqual(datesKey(dates),datesKey(old),'a report starts again when its dates change');
  const screen=read('log-book-dashboard.jsx');
  assert.ok(screen.includes('useEffect(()=>{setSrDates(kept=>followTopDates(kept,sr,applied));},[sr,applied.from,applied.to]);'));
- assert.ok(screen.includes('<BatchStatusReport key={datesKey(datesOf(1))} session={session} ReportSection={ReportSection} embedded paused={!shown(1)} initialFrom={datesOf(1).from} initialTo={datesOf(1).to}/>'));
+ assert.ok(screen.includes('<BatchStatusReport key={datesKey(batchStatusDates(datesOf(1)))} session={session} ReportSection={ReportSection} embedded paused={!shown(1)} initialFrom={batchStatusDates(datesOf(1)).from} initialTo={batchStatusDates(datesOf(1)).to}/>'));
  for(const [sr,report] of [[2,'timing'],[4,'loading']])assert.ok(screen.includes('<OperationsReports key={datesKey(datesOf('+sr+'))} session={session} reportId="'+report+'" ReportSection={ReportSection} initialFrom={datesOf('+sr+').from} initialTo={datesOf('+sr+').to}/>'));
  assert.ok(screen.includes('<ManpowerReports key={datesKey(datesOf(3))} session={session} reportId="ot" ReportSection={ReportSection} embedded initialFrom={datesOf(3).from} initialTo={datesOf(3).to}/>'));
  // The three report screens open on the dates they are given, and on the month so far elsewhere.
@@ -277,7 +280,7 @@ test('Working now of Batch Status stops while the dashboard shows another Sr No'
  assert.match(report,/export default function BatchStatusReport\(\{session,ReportSection,embedded=false,paused=false,initialFrom='',initialTo=''\}\)\{/,'the Reports page never pauses it');
  assert.match(report,/if\(!reportShown\)\{setLive\(null\);setLiveError\(''\);return;\}\n\s+if\(paused\)return;\n\s+const c=new AbortController\(\);\n\s+const stop=startVisiblePoll\(/,'paused: no reading every minute, and the last figures stay');
  assert.match(report,/return\(\)=>\{c\.abort\(\);stop\(\);\};\n \},\[reportShown,session\.token,paused\]\);/,'it reads again when its tab comes back');
- assert.match(screen,/<BatchStatusReport key=\{datesKey\(datesOf\(1\)\)\} session=\{session\} ReportSection=\{ReportSection\} embedded paused=\{!shown\(1\)\} initialFrom=\{datesOf\(1\)\.from\} initialTo=\{datesOf\(1\)\.to\}\/>/);
+ assert.match(screen,/<BatchStatusReport key=\{datesKey\(batchStatusDates\(datesOf\(1\)\)\)\} session=\{session\} ReportSection=\{ReportSection\} embedded paused=\{!shown\(1\)\} initialFrom=\{batchStatusDates\(datesOf\(1\)\)\.from\} initialTo=\{batchStatusDates\(datesOf\(1\)\)\.to\}\/>/);
 });
 
 // Owner, 12 Dec 2026: the Speed report every 2 hours sits first in Sr 1, above the last 6, 12 and 24 hours, for MIS administrators only.

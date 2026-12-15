@@ -50,6 +50,8 @@ export function buildWorkingNow({now=Date.now(),actions=[],names={}}){
 // (the same batches as Batches locked on the dashboard), and how long ago the site last locked a batch. A site that
 // keeps saving but locks nothing shows 0 here while Working now and Last action stay busy.
 // rows: [{site, h6, h12, h24, last_at}], one per spelling of a site, from mis_vlb_batches.closed_at.
+// A batch named with its shift: "<batch name> / Shift B".
+export const lastBatchLabel=(name,shift)=>{const code=bookShiftCode(shift)||shift||'',label=SHIFT_LABELS[code]||code;return [String(name||'').trim(),label].filter(Boolean).join(' / ');};
 export function buildRecentLocks({now=Date.now(),rows=[]}){
  const sites={};
  for(const row of rows){
@@ -57,7 +59,11 @@ export function buildRecentLocks({now=Date.now(),rows=[]}){
   const site=sites[key]||(sites[key]={...Object.fromEntries(RECENT_WINDOWS.map(hours=>['h'+hours,0])),lastAt:null});
   for(const hours of RECENT_WINDOWS)site['h'+hours]+=Number(row['h'+hours]||0);
   const at=ms(row.last_at);
-  if(at!==null&&!Number.isNaN(at)&&(site.lastAt===null||at>site.lastAt))site.lastAt=at;
+  if(at!==null&&!Number.isNaN(at)&&(site.lastAt===null||at>site.lastAt)){
+   site.lastAt=at;
+   // The batch of that lock, named with its shift (owner, 16 Dec 2026: "both headings and batch name").
+   if(row.last_name!==undefined)site.lastBatch=lastBatchLabel(row.last_name,row.last_shift);
+  }
  }
  for(const site of Object.values(sites)){
   site.minutesAgo=site.lastAt===null?null:minutesAgo(now,site.lastAt);
@@ -73,6 +79,8 @@ export function siteLockCells(live,siteKey){
  for(const hours of RECENT_WINDOWS)cells['locked'+hours]=list.reduce((n,site)=>n+(site['h'+hours]||0),0);
  const latest=list.map(site=>site.minutesAgo).filter(minutes=>minutes!==null&&minutes!==undefined);
  cells.lastLockMinutes=latest.length?Math.min(...latest):null;
+ const last=list.filter(site=>site.minutesAgo===cells.lastLockMinutes&&site.lastBatch)[0];
+ if(last)cells.lastLockBatch=last.lastBatch;
  return cells;
 }
 export const lastLockLabel=minutes=>minutes===null||minutes===undefined?'—':minutes<1?'just now':durationLabel(minutes)+' ago';
