@@ -91,7 +91,7 @@ function SitesDialog({rows,applied,setSelection,choose}){
 // hidden, not removed, while another Sr No is shown, so its figures and the step reached in it stay.
 // 18 Nov 2026 (owner): the site comparison is gone, Batch Status & Turnaround sits in Sr 1 under the last 24 hours,
 // the loading report is named "(Chart)", and the two attendance reports have their own Sr Nos; numbered again 1 to 6.
-export const DASHBOARD_PANELS=[{sr:1,name:'Completed in 6, 12 and 24 hours · Batch Status & Turnaround'},{sr:2,name:'Trip Timing & Gap'},{sr:3,name:'OT & Multiple Duties'},{sr:4,name:'Loading Equipment-wise (Chart)'},{sr:5,name:'Attendance Month-wise'},{sr:6,name:'Attendance Shift-wise'},{sr:7,name:'Shift Chart (All Machines) · AI commentary'},{sr:9,name:'Drivers from Other Sites'},{sr:10,name:'Performers · Marks out of 100'}];
+export const DASHBOARD_PANELS=[{sr:1,name:'Completed in 6, 12 and 24 hours · Batch Status & Turnaround'},{sr:2,name:'Trip Timing & Gap'},{sr:3,name:'OT & Multiple Duties'},{sr:4,name:'Loading Equipment-wise (Chart)'},{sr:5,name:'Attendance Month-wise'},{sr:6,name:'Attendance Shift-wise'},{sr:7,name:'Shift Chart (All Machines) · AI commentary'},{sr:9,name:'Drivers from Other Sites'},{sr:10,name:'Performers · Marks out of 100'},{sr:12,name:'Shift Start & End Loss'}];
 // All: every Sr No on one page, as the dashboard was before, for a look at everything or a print of the whole dashboard.
 export const ALL_PANELS='all';
 export const panelShown=(chosen,sr)=>chosen===ALL_PANELS||chosen===sr;
@@ -215,7 +215,7 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
  </section>
   {/* Below the cards and the Sr No strip: the rest of Sr 1 under the last 24 hours (the Caliber ID re-check, then
       Batch Status & Turnaround), Sr 2 Trip Timing & Gap, Sr 3 OT & Multiple Duties, Sr 4 the Loading Equipment-wise Report (Chart), Sr 5 Attendance
-      Month-wise, Sr 6 Attendance Shift-wise, Sr 7 Shift Chart (All Machines), Sr 9 Drivers from Other Sites and Sr 10 Performers · Marks out of 100. Each report keeps its own dates. A report is put on the page the first time
+      Month-wise, Sr 6 Attendance Shift-wise, Sr 7 Shift Chart (All Machines), Sr 9 Drivers from Other Sites, Sr 10 Performers · Marks out of 100 and Sr 12 Shift Start & End Loss. Each report keeps its own dates. A report is put on the page the first time
       its Sr No is opened. */}
   <div className="lb-reports" aria-label="Reports on the dashboard">
    {ReportSection&&<SrPanel sr={1} chosen={sr} opened={opened}>
@@ -234,5 +234,9 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
        top 200 bad performers of a category with marks out of 100. He named number 9 for this report too; Drivers from Other Sites reached main
        first that evening and holds Sr 9, so this report took the next free number, and he ruled "keep it sr 10". Renumber only on his word. */}
    {ReportSection&&<SrPanel sr={10} chosen={sr} opened={opened}><Suspense fallback={<p role="status" className="lb-muted">Loading Performers · Marks out of 100…</p>}><OperationsReports key={datesKey(datesOf(10))} session={session} reportId="marks" ReportSection={ReportSection} initialFrom={datesOf(10).from} initialTo={datesOf(10).to}/></Suspense></SrPanel>}
+   {/* Sr 12 (owner, 15 Dec 2026: "make an in-depth report in serial number 12 or whichever is the serial number left on the dashboard"; he named 12,
+       Sr 8 and Sr 11 are not in use): late start, early start and early stop of every loading machine against its shift timing, with the
+       operator-wise, machine-wise and shift-wise rankings. Renumber only on his word. */}
+   {ReportSection&&<SrPanel sr={12} chosen={sr} opened={opened}><Suspense fallback={<p role="status" className="lb-muted">Loading Shift Start &amp; End Loss…</p>}><OperationsReports key={datesKey(datesOf(12))} session={session} reportId="shift-edge" ReportSection={ReportSection} initialFrom={datesOf(12).from} initialTo={datesOf(12).to}/></Suspense></SrPanel>}
   </div></div>
 }

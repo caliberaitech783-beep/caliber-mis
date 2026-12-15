@@ -1,0 +1,11 @@
+/* Shift Start & End Loss (owner, 15 Dec 2026; dashboard Sr 12). The tables, the strip and the date by shift boxes use the
+   Loading (Chart) styles; only the colour of a late start / early stop figure and of the three shift boxes is set here. */
+.se-min{display:inline-block;min-width:34px;padding:2px 9px;border-radius:6px;font-weight:750;text-align:center;white-space:nowrap}
+.se-min.se-red{background:#8f1d1d;color:#fff}
+.se-min.se-orange{background:#fbe3b4;color:#5c3a00}
+.se-min.se-green{background:#d3efd8;color:#12521f}
+.se-report .se-late{background:#8f1d1d;border-color:#6f1414;color:#fff}
+.se-report .se-stop{background:#c2570c;border-color:#9a4408;color:#fff}
+.se-report .se-ok{background:#16803c;border-color:#0f632d;color:#fff}
+.se-report .se-by{margin:0 0 8px}
+@media print{.se-min,.se-report :is(.se-late,.se-stop,.se-ok){-webkit-print-color-adjust:exact;print-color-adjust:exact}.se-report .se-by{display:none}}
