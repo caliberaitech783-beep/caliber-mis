@@ -48,7 +48,7 @@ export function pageFork(pool,{extra=2,pages=sideReadPages()}={}){
 // Runs fn on its own connection when fork allows it, else on the given client. A promise started early that is never
 // awaited (an earlier step failed) must not end the process: its failure is noted here and thrown where it is awaited.
 export function sideRead(fork,client,fn){
- const promise=fork?.(fn)??fn(client);
+ const promise=Promise.resolve(fork?.(fn)??fn(client));
  promise.catch(()=>{});
  return promise;
 }

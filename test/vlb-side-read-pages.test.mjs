@@ -5,7 +5,7 @@
 // 3. One page still runs at most two side reads at once, as before.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pageFork,sideReadPages,sideReadStatus} from '../server/services/vlb-page-steps.mjs';
+import {sideRead,pageFork,sideReadPages,sideReadStatus} from '../server/services/vlb-page-steps.mjs';
 
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const realPool=()=>{let open=0,most=0;const pool={waitingCount:0,options:{max:10},connect:async()=>{open++;most=Math.max(most,open);let done=false;return {release(){if(!done){done=true;open--;}}};},stats:()=>({open,most})};return pool;};
@@ -48,4 +48,16 @@ test('MIS_VLB_SIDE_READ_PAGES=0: no page reads side by side',()=>{
  const fork=pageFork(realPool(),{pages:0});
  assert.equal(fork(async()=>'x'),null);
  assert.equal(sideReadStatus().forkingPages,0);
+});
+
+test('closed batch waiting scans can return an empty list on a busy pool',async()=>{
+ const pool=realPool(),client={};
+ pool.waitingCount=1;
+ const fork=pageFork(pool,{pages:1});
+ const result=sideRead(fork,client,db=>{assert.equal(db,client);return [];});
+ assert.ok(result instanceof Promise);
+ assert.deepEqual(await result,[]);
+ assert.equal(pool.stats().most,0);
+ const failure=new Error('read failed');
+ await assert.rejects(sideRead(fork,client,()=>Promise.reject(failure)),failure);
 });
