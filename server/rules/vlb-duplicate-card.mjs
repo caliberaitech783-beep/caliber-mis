@@ -17,7 +17,11 @@ export const DUPLICATE_REASON_MAX=300;
 // Repeated cards for the same driver retain the manual override and scan guard.
 export async function findOtherVlbCards(client,data,recordId=null){
  const shift=vlbRecordShift(data);if(!shift||!data?.bookDate||data?.assetId===undefined||data?.assetId===null||data?.assetId==='')return [];
- const {rows}=await activeBookReader(client).query(`SELECT id,book_no,data FROM mis_log_books WHERE book_type='vehicle' AND deleted_at IS NULL AND book_date=$1 AND asset_id::text=$2::text AND ($3::bigint IS NULL OR id<>$3::bigint) ORDER BY id`,[data.bookDate,String(data.assetId),recordId===null||recordId===undefined?null:String(recordId)]);
+ // The vehicle is compared as the number it is: asset_id::text = ... could not use an index, and under the site wall it
+ // also asked the wall for every card of the date first (server/services/log-book-vehicle-index.mjs). Only the plain
+ // written form of a number is one, exactly as the text comparison answered: anything else matched no card.
+ const assetId=String(data.assetId);if(!/^(0|[1-9]\d{0,17})$/.test(assetId))return [];
+ const {rows}=await activeBookReader(client).query(`SELECT id,book_no,data FROM mis_log_books WHERE book_type='vehicle' AND deleted_at IS NULL AND book_date=$1 AND asset_id=$2::bigint AND ($3::bigint IS NULL OR id<>$3::bigint) ORDER BY id`,[data.bookDate,assetId,recordId===null||recordId===undefined?null:String(recordId)]);
  const site=canonicalSiteName(data.location);
  return rows.filter(row=>canonicalSiteName(row.data?.location)===site&&vlbRecordShift(row.data)===shift).map(row=>({id:String(row.id),bookNo:row.book_no,additional:Boolean(text(row.data?.duplicateReason)),data:row.data}));
 }
