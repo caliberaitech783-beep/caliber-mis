@@ -27,11 +27,20 @@ test('Close batch reads the Equipment master once and gives each step its own co
  const close=route.slice(route.indexOf("app.post('/api/vlb-batches/:id/close'"),route.indexOf("res.json(await actionAnswer(req));}));",route.indexOf("app.post('/api/vlb-batches/:id/close'")));
  assert.equal(close.split('equipmentAssets(client)').length-1,1,'one read in the transaction');
  assert.match(close,/const assets=\(\)=>master\?\.map\(asset=>\(\{\.\.\.asset\}\)\);/,'a copy per step');
- for(const step of ['lockVlb(client,batch,req.batchActor.login,{assets:assets(),pulseRows})','lockLmv(client,batch,req.batchActor.login,{assets:assets(),pulseRows})','lockDlb(client,batch,req.batchActor.login,{assets:assets(),pulseRows})','assertCloseAllowed(client,batch,{assets:assets(),pulseRows})'])assert.ok(close.includes(step),step);
+ for(const step of ['lockVlb(client,batch,req.batchActor.login,{assets:assets(),pulseRows})','lockLmv(client,batch,req.batchActor.login,{assets:assets(),pulseRows})','lockDlb(client,batch,req.batchActor.login,{assets:assets(),pulseRows,closing:true})','assertCloseAllowed(client,batch,{assets:assets(),pulseRows})'])assert.ok(close.includes(step),step);
 });
 
 test('auto-save reads the scan entry once inside its transaction',()=>{
  const route=readFileSync(new URL('../server/routes/bulk-card-scanning.mjs',import.meta.url),'utf8');
  assert.ok(route.includes('batch=await getBatch(c,initial.batch_id);const card=await getCard(c,initial.id,true,{image:false,batch});'));
  assert.ok(route.includes('requireCardDate(row,batch&&String(batch.id)===String(row.batch_id)?batch:await getBatch(client,row.batch_id));'),'only the same entry is reused');
+});
+
+// 16 Dec 2026: from the DLB stop day Lock DLB checks every drill. Inside Close batch that check is left to the close check
+// that follows in the same transaction (closeBlockers with 'dlb'), so the close reads the machine coverage once.
+test('inside Close batch, Lock DLB leaves the drill check to the close check that follows',()=>{
+ const rules=readFileSync(new URL('../server/rules/vlb-batch-stages.mjs',import.meta.url),'utf8');
+ assert.match(rules,/export async function lockDlb\(client,batch,actor,\{assets,pulseRows,closing=false\}=\{\}\)\{/);
+ assert.match(rules,/const dlbStop=!closing&&batchDrillShifts\(batch\)\.length>0&&dlbCoverageStop\(batch\)\.active;/);
+ assert.match(rules,/closeBlockers:stage==='elb_open'\?\[[^\n]*coverageBlockers\(coverage,\['vlb','elb','lmv','dlb'\],stop\)/);
 });

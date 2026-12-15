@@ -453,12 +453,15 @@ function batchDrillShifts(batch){
  return batchDrillPeriods(batch.shift,{site:batch.site});
 }
 
-export async function lockDlb(client,batch,actor,{assets,pulseRows}={}){
+// closing: Close batch runs this step itself and then assertCloseAllowed, in the same transaction, whose close check asks
+// the same DLB answers (closeBlockers with 'dlb'). The check here is then left to it, so a close does not read the
+// machine coverage twice (16 Dec 2026: the speed gate's close went from 55 to 57 statements once the DLB stop began).
+export async function lockDlb(client,batch,actor,{assets,pulseRows,closing=false}={}){
  if(!twoStageEnabled()||batchStage(batch)!=='dlb_open')fail('DLB must be open before it can be locked.',409);
  await requireStageTurn(client,batch);
  // From the DLB stop day every drill of the site needs an answer first (owner, 15 Dec 2026; shared/batch-coverage-stop.mjs).
  // The Equipment master is read once, also when the drills are checked.
- const dlbStop=batchDrillShifts(batch).length>0&&dlbCoverageStop(batch).active;
+ const dlbStop=!closing&&batchDrillShifts(batch).length>0&&dlbCoverageStop(batch).active;
  assets??=dlbStop?await batchVehicles(client,batch,await equipmentAssets(client)):await equipmentAssets(client);
  if(dlbStop){
   const coverage=await machineCoverage(client,batch,{assets:assets.map(asset=>({...asset})),pulseRows});
