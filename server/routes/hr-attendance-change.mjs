@@ -24,6 +24,7 @@ import {sheetResultRecord,sheetResultFileName,sheetResultCaption} from '../../sh
 import {hpcRate,monthDaysOf} from '../../shared/salary-calc.mjs';
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {SHEET_MAX_PEOPLE} from '../../shared/attendance-sheet-check.mjs';
+import {DECISION_CHOICES,SHEET_DECISIONS_SCHEMA,decisionDayChange,decisionOps,decisionOtpText,isSheetDecision} from '../../shared/roster-sheet-decision.mjs';
 import {sanctionResultLogins,correctionResultRecord,correctionResultFileName,correctionResultCaption} from '../../shared/sanction-results.mjs';
 import {buildCorrectionResultPdf,buildSheetChangeResultPdf} from '../services/pay-list-pdf.mjs';
 
@@ -47,7 +48,17 @@ export const HR_ATTENDANCE_CHANGE_SCHEMA=`
   attempts INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'sent',requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),used_at TIMESTAMPTZ,used_by TEXT);
  CREATE INDEX IF NOT EXISTS mis_site_sheet_otp_changes_site ON mis_site_sheet_otp_changes(site_key,requested_at DESC);
  CREATE INDEX IF NOT EXISTS mis_hr_attendance_changes_day ON mis_hr_attendance_changes(book_date,site_key);
- CREATE INDEX IF NOT EXISTS mis_hr_attendance_changes_duty ON mis_hr_attendance_changes(site_key,book_date,shift,person,requested_at DESC);`;
+ CREATE INDEX IF NOT EXISTS mis_hr_attendance_changes_duty ON mis_hr_attendance_changes(site_key,book_date,shift,person,requested_at DESC);
+ ${SHEET_DECISIONS_SCHEMA}`;
+// The live decisions of a site and dates for the Final Attendance Roster (shared/roster-sheet-decision.mjs decidedDay).
+// A database that has no such table yet has none.
+export async function readSheetDecisions(db,{siteKey:key,from,to}){
+ if(!(await db.query('SELECT to_regclass($1) IS NOT NULL AS has',['mis_roster_sheet_decisions'])).rows[0]?.has)return [];
+ return (await db.query(`SELECT id::text AS id,employee_number AS number,book_date::text AS date,decision,kind,where_is AS "where",sheet_says AS "sheetSays",remark,reason,
+   COALESCE(NULLIF(requested_name,''),requested_by) AS name,requested_by AS by,sent_to,decided_at AS at FROM mis_roster_sheet_decisions
+  WHERE replaced_at IS NULL AND site_key=$1 AND book_date BETWEEN $2::date AND $3::date`,[key,from,to])).rows
+  .map(({sent_to,...row})=>({...row,otpFrom:otpPeopleNames(sent_to)||CORRECTION_OTP_NAME}));
+}
 
 const EMPLOYEE_LISTS=['Employee master','ERP Employee master','C-Dir Employee master','Users & employees'];
 const fail=(status,message)=>Object.assign(new Error(message),{status});
@@ -295,9 +306,45 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   return [...new Set((Array.isArray(list)?list:[]).map(lower).filter(Boolean))];
  }
  async function sheetOps(db,{site,items}){
-  const here=siteKey(site),last=today?today():indiaToday(now()),ops=[],seen=new Set(),people=new Map();
+  const here=siteKey(site),last=today?today():indiaToday(now()),ops=[],seen=new Set(),people=new Map(),days=new Map();
   const personFor=async change=>people.get(change.person)||people.set(change.person,await personOf(db,change)).get(change.person);
   for(const item of items){
+   // A decision for the Final Attendance Roster taken back (15 Dec 2026). A purple line's two decisions go back together.
+   if(item?.decisionId!==undefined){
+    if(!/^[0-9a-f-]{36}$/i.test(String(item.decisionId)))throw fail(400,'This decision could not be found. Open the list again.');
+    const row=(await db.query(`SELECT d.*,d.book_date::text AS date FROM mis_roster_sheet_decisions d WHERE d.id=$1 AND d.sheet_site_key=$2 AND d.replaced_at IS NULL`,[item.decisionId,here])).rows[0];
+    if(!row)throw fail(409,'A decision chosen is no longer live. Open the list again.');
+    const pair=(await db.query(`SELECT d.*,d.book_date::text AS date FROM mis_roster_sheet_decisions d WHERE d.batch_id=$1 AND d.id<>$2 AND d.employee_number=$3 AND d.book_date=$4::date AND d.replaced_at IS NULL`,
+     [row.batch_id,row.id,row.employee_number,row.date])).rows;
+    for(const one of [row,...pair]){
+     const id='undo|'+one.id;
+     if(seen.has(id))continue;
+     seen.add(id);
+     ops.push({mark:'undo-decision',decisionId:one.id,decision:one.decision,where:one.where_is,kind:one.kind,siteKey:one.site_key,site:one.site,date:one.date,shift:'',person:one.employee_number,employeeId:one.employee_id,name:one.employee_name||'',sheetSays:one.sheet_says||''});
+    }
+    continue;
+   }
+   if(item?.decision!==undefined){
+    const date=text(item?.date),employee=clean(item?.employeeId,60),at=`${employee||'?'} · ${realDate(date)?dmy(date):'?'}`;
+    if(!realDate(date)||date<HR_CHANGE_FROM||date>last)throw fail(400,at+': the date cannot be decided (trip card attendance runs from 01-11-2026 up to today).');
+    if(!personToken(employee))throw fail(400,'A ticked line has no EMP. ID.');
+    if(!isSheetDecision(item.decision))throw fail(400,at+': choose A → P, P + OT, A or remove OT.');
+    if(!DECISION_CHOICES[item.kind])throw fail(400,at+': this line is not decided here.');
+    const plan=decisionOps({kind:item.kind,site:clean(item.awaySite,120)},item.decision);
+    if(plan.error)throw fail(400,at+': '+plan.error);
+    const person=await personFor({person:personToken(employee),employee}),who=`${person.name||person.employeeId} (${person.employeeId}) · ${dmy(date)}`;
+    // One decision a person and date: two shifts of one day ticked with the same decision are one line.
+    const day=personToken(employee)+'|'+date,held=days.get(day);
+    if(held){if(held!==item.decision)throw fail(400,who+': two lines of this day are ticked with different decisions.');continue;}
+    days.set(day,item.decision);
+    for(const step of plan.ops){
+     const away=step.where==='away',place=away?step.site:site,key=siteKey(place);
+     if(away&&(!key||key===here))throw fail(400,at+': the duty is at more than one other site, or its site is not known. Correct it on the trip card.');
+     ops.push({mark:'decide',decision:step.decision,where:step.where,kind:item.kind,siteKey:key,site:siteLabel(place),date,shift:'',person:personToken(employee),employeeId:person.employeeId,name:person.name,
+      sheetSays:clean(item.sheetSays,20),remark:clean(item.remark,300)});
+    }
+    continue;
+   }
    if(item?.changeId!==undefined){
     if(!/^[0-9a-f-]{36}$/i.test(String(item.changeId)))throw fail(400,'This change could not be found. Open the list again.');
     const row=(await db.query(`SELECT c.*,c.book_date::text AS date,b.ops AS batch_ops FROM mis_hr_attendance_changes c JOIN mis_site_sheet_otp_changes b ON b.id=c.batch_id
@@ -361,7 +408,8 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
  }
  // The lines of the OTP message and of the answer: a purple line is one line (present here, the other site not counted;
  // taken back: the other site counted again).
- const sheetLines=ops=>sheetOpLines(ops).map(({op,other,alone})=>({date:op.date,employee:`${op.employeeId} ${op.name||''}`.trim(),mark:op.mark,kind:op.kind||'',site:alone?op.site:other?.site||''}));
+ const sheetLines=ops=>sheetOpLines(ops).map(({op,other,alone})=>({date:op.date,employee:`${op.employeeId} ${op.name||''}`.trim(),mark:op.mark,kind:op.kind||'',site:alone?op.site:other?.site||'',
+  decision:op.decision||'',sheetSays:op.sheetSays||''}));
  async function sheetRequest({site,items,reason,scope=null,actor,actorName}){
   const place=clean(site,120),why=clean(reason,500),by=lower(actor);
   if(!siteKey(place))throw fail(400,'Select the site.');
@@ -377,9 +425,21 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   if(waiting&&resendTooSoon(waiting.requested_at,{now:now()}))throw fail(429,`An OTP was sent to ${CORRECTION_OTP_NAME} less than a minute ago. Wait before asking again.`);
   const id=randomUUID(),otp=generateOtp(),requestedName=clean(actorName,80)||by,lines=sheetLines(ops);
   // The Directors are told the tentative loss and profit with the OTP (a line taken back is not counted).
-  const priced=ops.filter(op=>op.where!=='away'&&op.mark!=='card').map(op=>({id:op.person,date:op.date,kind:op.kind}));
-  const money=priced.length?sheetChangeMoney(priced,await dayRates(pool,priced.map(p=>p.id),[...new Set(priced.map(p=>p.date.slice(0,7)))]),value=>String(value)):null;
-  const delivery=await deliverOtp({logins:[...CORRECTION_OTP_LOGINS],message:sheetChangeOtpText({site:label,requestedBy:requestedName,reason:why,otp,lines,money}),otp,eventKey:'site-sheet-change-otp:'+id});
+  const decisions=ops.some(op=>op.mark==='decide'||op.mark==='undo-decision');
+  const priced=ops.filter(op=>op.where!=='away'&&op.mark!=='card'&&op.mark!=='undo-decision').map(op=>({id:op.person,date:op.date,kind:op.kind,decision:op.decision}));
+  const rates=priced.length?await dayRates(pool,priced.map(p=>p.id),[...new Set(priced.map(p=>p.date.slice(0,7)))]):{};
+  let message;
+  if(decisions){
+   // A decision for the Final Attendance Roster (15 Dec 2026): P = 1 day, P + OT = 2 days, at the person's own day rate.
+   const money={loss:0,profit:0};
+   for(const p of priced){const rate=rates[p.id]?.[p.date.slice(0,7)]||0,days=isSheetDecision(p.decision)?decisionDayChange(p.kind,p.decision):0;if(days>0)money.loss+=rate*days;else money.profit-=rate*days;}
+   const shown=lines.filter(l=>l.mark==='decide'),back=lines.length-shown.length;
+   message=decisionOtpText({site:label,requestedBy:requestedName,reason:why,otp,lines:shown,back,money:priced.length?money:null,minutes:CORRECTION_OTP_MINUTES});
+  }else{
+   const money=priced.length?sheetChangeMoney(priced,rates,value=>String(value)):null;
+   message=sheetChangeOtpText({site:label,requestedBy:requestedName,reason:why,otp,lines,money});
+  }
+  const delivery=await deliverOtp({logins:[...CORRECTION_OTP_LOGINS],message,otp,eventKey:'site-sheet-change-otp:'+id});
   if(!delivery?.sentTo?.length)throw fail(409,(CORRECTION_OTP_NAME+' have no Telegram or mobile registered. '+(delivery?.failures||[]).join(' ')).trim());
   if(waiting)await pool.query("UPDATE mis_site_sheet_otp_changes SET status='cancelled' WHERE id=$1 AND status='sent'",[waiting.id]);
   const expires=correctionExpiresAt(now());
@@ -407,6 +467,20 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
    const byName=row.requested_name||row.requested_by;
    for(const op of row.ops){
     const duty=[op.siteKey,op.date,op.shift,op.person],label=`${op.name||op.employeeId} (${op.employeeId}) · ${dmy(op.date)}`;
+    // A decision for the Final Attendance Roster only (15 Dec 2026): nothing of the trip cards or the register is written.
+    if(op.mark==='undo-decision'){
+     const gone=await client.query('UPDATE mis_roster_sheet_decisions SET replaced_at=$2,replaced_by=$3 WHERE id=$1 AND replaced_at IS NULL',[op.decisionId,at,row.id]);
+     if(!gone.rowCount){await client.query('ROLLBACK');throw fail(409,label+': this decision is no longer live. Nothing was changed; open the list again.');}
+     continue;
+    }
+    if(op.mark==='decide'){
+     const made=randomUUID();
+     await client.query('UPDATE mis_roster_sheet_decisions SET replaced_at=$4,replaced_by=$5 WHERE site_key=$1 AND book_date=$2::date AND employee_number=$3 AND replaced_at IS NULL',[op.siteKey,op.date,op.person,at,made]);
+     await client.query(`INSERT INTO mis_roster_sheet_decisions(id,site_key,site,sheet_site_key,book_date,employee_number,employee_id,employee_name,decision,kind,where_is,sheet_says,remark,reason,batch_id,requested_by,requested_name,sent_to,decided_by,decided_at)
+      VALUES($1,$2,$3,$4,$5::date,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+      [made,op.siteKey,op.site,row.site_key,op.date,op.person,op.employeeId,op.name||'',op.decision,op.kind||'',op.where||'here',op.sheetSays||'',op.remark||'',row.reason,row.id,row.requested_by,byName,row.sent_to||[],who,at]);
+     continue;
+    }
     if(op.mark==='card'){
      const live=await client.query(`UPDATE mis_hr_attendance_changes SET replaced_at=$5,replaced_by=$6 WHERE ${DUTY} AND status='used' AND replaced_at IS NULL AND mark=ANY($7::text[]) RETURNING id`,[...duty,at,row.id,HR_PRESENCE]);
      if(!live.rowCount){await client.query('ROLLBACK');throw fail(409,label+': this change is no longer live. Nothing was changed; open the list again.');}
@@ -442,7 +516,7 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
    const sent=await sendPdf({logins,buffer:await buildSheetPdf(record),filename:sheetResultFileName(record),caption:sheetResultCaption(record),eventKey:'site-sheet-change-result:'+row.id});
    resultSentTo=Array.isArray(sent)?sent:[];
   }catch(error){log('Site sheet change result not sent:',error?.message||error);}
-  return {id:row.id,site:row.site,reason:row.reason,present:count('present'),absent:count('absent'),back:count('card'),otpFrom:otpPeopleNames(row.sent_to)||CORRECTION_OTP_NAME,resultSentTo};
+  return {id:row.id,site:row.site,reason:row.reason,present:count('present'),absent:count('absent'),decided:count('decide'),back:count('card')+count('undo-decision'),otpFrom:otpPeopleNames(row.sent_to)||CORRECTION_OTP_NAME,resultSentTo};
  }
  // The live changes made from this screen for a site and dates (a purple line shows both of its changes), each with the
  // colour of the line it was made from (kind) and whether it is the duty at the other site (where 'away').
@@ -464,8 +538,17 @@ export function createHrAttendanceChange({pool,approvers=async()=>[],deliverOtp=
   const duty=i=>[rows[i].person,rows[i].date,rows[i].shift].join('|'),sides=new Map();
   changes.forEach((change,i)=>{if(change.kind==='away')sides.set(duty(i),(sides.get(duty(i))||new Set()).add(change.where));});
   const listed=changes.map((change,i)=>change.kind==='away'?{...change,paired:sides.get(duty(i)).size===2}:change);
-  const rates=await dayRates(pool,rows.map(r=>r.person),[...new Set(rows.map(r=>r.date.slice(0,7)))]);
-  return {money:true,changes:listed.map((change,i)=>({...change,rate:rates[rows[i].person]?.[change.date.slice(0,7)]||0}))};
+  // The decisions for the Final Attendance Roster made from this site's sheet (15 Dec 2026), with a purple line's day made A
+  // at the other site. decided: the days of this site's people as decided, for the comparison (a decided day agrees).
+  const made=await hasTable(pool,'mis_roster_sheet_decisions')?(await pool.query(`SELECT id::text AS id,site,site_key,employee_number AS person,employee_id,employee_name,book_date::text AS date,decision,kind,where_is,sheet_says,remark,reason,
+    COALESCE(NULLIF(requested_name,''),requested_by) AS by,sent_to,decided_at FROM mis_roster_sheet_decisions
+   WHERE sheet_site_key=$1 AND book_date BETWEEN $2::date AND $3::date AND replaced_at IS NULL ORDER BY book_date,employee_id,decided_at LIMIT 4001`,[here,from,to])).rows:[];
+  const decided=made.map(r=>({id:r.id,site:r.site,date:r.date,shift:'',employeeId:r.employee_id,employeeName:r.employee_name||'',number:r.person,decision:r.decision,kind:r.kind,where:r.where_is,sheetSays:r.sheet_says,remark:r.remark,
+   reason:r.reason,by:r.by,otpFrom:otpPeopleNames(r.sent_to)||CORRECTION_OTP_NAME,at:r.decided_at}));
+  const pairs=new Set(decided.filter(d=>d.where==='away').map(d=>d.number+'|'+d.date));
+  const rates=await dayRates(pool,[...rows.map(r=>r.person),...made.map(r=>r.person)],[...new Set([...rows,...made].map(r=>r.date.slice(0,7)))]);
+  return {money:true,changes:[...listed.map((change,i)=>({...change,rate:rates[rows[i].person]?.[change.date.slice(0,7)]||0})),
+   ...decided.map(d=>({...d,...(d.kind==='away'?{paired:d.where==='away'||pairs.has(d.number+'|'+d.date)}:{}),rate:rates[d.number]?.[d.date.slice(0,7)]||0}))]};
  }
  return {sheetRequest,sheetVerify,sheetList,sheetRates,request,verify,cancel,list,absences:range=>readHrAbsences(pool,range),times:range=>readHrTimes(pool,range)};
 }

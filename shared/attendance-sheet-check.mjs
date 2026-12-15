@@ -22,6 +22,10 @@ import {TRAINING_SOURCE,OD_SOURCE,VTC_TRAINING_REASON,OD_REASON} from './vtc-tra
 export const SHEET_MAX_PEOPLE=5000;
 // The colours of the Excel given back (ARGB). One colour per kind of mismatch; the key is written at the top of the sheet.
 export const SHEET_FILLS={id:'FFFF9E9E',name:'FFFFE066',site:'FFD9B8FF',noDuty:'FFFFC78A',uncounted:'FFF7A8CB',duty:'FF9EC9FF',skip:'FFD9D9D9'};
+// Double duty in the sheet (owner, 15 Dec 2026: "i only need present absent and OT means double duty"): a day of two
+// shifts. Its two ways have one colour, written in the key only when the check found such a day.
+export const DOUBLE_FILL='FF8FD3DB';
+export const DOUBLE_LEGEND=['double','TEAL-BLUE on a date = double duty differs: the sheet says double duty (OT, PP, P/P, P+P, DD or 2) and Pulse-II has one duty that date, or the sheet says one duty (P) and Pulse-II has two shifts. Decide P + OT or P on Site Sheet vs Trip Card with the Director OTP.'];
 export const SHEET_LEGEND=[
  ['id','RED on EMP. ID = ID mismatch: the ID is not in Pulse-II Employee Master, cannot be read, is written twice in the sheet, or HR marks the person LEFT.'],
  ['name','YELLOW on NAME = name mismatch: the name in the sheet differs from Pulse-II. The Pulse-II name is in the column "Name in Pulse-II"; the column "Name mismatch" says which kind: another name, fuller name, or spelling.'],
@@ -46,6 +50,8 @@ export const CORRECTION_KINDS={
  'name-other':'Name differs: another name','name-fuller':'Name differs: fuller name on one side','name-spelling':'Name differs: spelling or initials',
  'site':'Held at another site','no-duty':'P in the sheet, no duty in Pulse-II','card-not-counted':'P in the sheet, trip card saved but not counted','duty':'Not P in the sheet, duty in Pulse-II',
  'other-site':'Duty at another site','vtc-no-entry':'VTC in the sheet, no VTC Training entry in Pulse-II','mark':'Mark not understood','blank':'Blank mark','no-column':'Date missing in the sheet','not-in-sheet':'In Pulse-II, not in the sheet',
+ // Double duty (owner, 15 Dec 2026): last, so the kinds before keep their place.
+ 'double-one':'Double duty in the sheet, one duty in Pulse-II','one-double':'One duty in the sheet, double duty in Pulse-II',
 };
 
 const text=value=>value===null||value===undefined?'':String(value).trim();
@@ -115,10 +121,14 @@ export const monthWords=month=>monthLength(month)?MONTH_NAMES[Number(month.slice
 // What a mark says: present, absent, vtc (V: on VTC training that date; owner, 6 Dec 2026: "yes v is vtc"), leave (a paid
 // leave, weekly off or holiday), none ("-": not on the roll that day), blank, or unknown.
 const LEAVE=new Set(['PL','CL','SL','EL','ML','L','LWP','WO','W/O','WOF','OFF','H','PH','HO','CO','C/O']);
+// Double duty, two shifts in one day (owner, 15 Dec 2026: "OT means double duty"). Read: OT, PP, P/P, P+P, P+OT, POT,
+// DD and 2. A double duty is a present day too (markKind 'present'); P2 stays one present day.
+const DOUBLE=new Set(['OT','PP','P/P','P+P','P+OT','POT','DD','2']);
+export const isDoubleMark=mark=>DOUBLE.has(text(mark).toUpperCase().replace(/\s+/g,''));
 export function markKind(mark){
  const m=text(mark).toUpperCase().replace(/\s+/g,'');
  if(!m)return 'blank';
- if(/^P\d?$/.test(m)||m==='PP'||m==='HD'||m==='HP'||m==='P/2')return 'present';
+ if(/^P\d?$/.test(m)||DOUBLE.has(m)||m==='HD'||m==='HP'||m==='P/2')return 'present';
  if(m==='A'||m==='AB'||m==='ABS')return 'absent';
  if(m==='V'||m==='VTC')return 'vtc';
  if(LEAVE.has(m))return 'leave';
@@ -270,6 +280,13 @@ const writtenAsId=value=>/^(?:CMPL|CMLL)[\s/-]*\d/i.test(text(value));
 export const lineNumber=line=>(writtenAsId(line?.employeeId)?employeeNumber(line.employeeId):'')||employeeNumber(line?.caliberCode);
 const lineId=(line,number)=>writtenAsId(line?.employeeId)?text(line.employeeId).toUpperCase():text(line?.caliberCode).toUpperCase()||number;
 const shiftLetter=code=>({S1:'A',S2:'B',S3:'C',D:'Day',N:'Night'})[code]||text(code);
+// How many duties a day has, for double duty: its shifts. A 12-hour Day / Night card over a Shift A / B / C card is the same
+// work (as the Final Attendance Roster counts OT), so the larger of the two counts is taken; a line with no shift is one.
+function dutyShifts(lines){
+ const letters=new Set(lines.map(l=>shiftLetter(l.shift)).filter(Boolean));
+ const abc=[...letters].filter(s=>/^[ABC]$/.test(s)).length,dn=[...letters].filter(s=>s==='Day'||s==='Night').length;
+ return Math.max(abc,dn,lines.length?1:0);
+}
 const joined=(list,field)=>[...new Set(list.map(l=>text(l[field])).filter(Boolean))].join('; ');
 const siteOfKey=key=>canonicalSiteName(String(key).slice(0,String(key).lastIndexOf('|')));
 // logBooks and batches: the log book tab (VLB / ELB / LMV) and batch of Site Sheet vs Trip Card filter on them.
@@ -315,8 +332,13 @@ function uncountedNotes(list){
 // logBook:    VLB, ELB or LMV when the sheet was uploaded as the sheet of one log book. `lines` then hold only the duties
 //             of that log book and otherLines the duties of the other two, so a P with a trip card in another log book is
 //             told apart from a P with no trip card at all. '' = one sheet for every log book, as before.
-export function checkAttendanceSheet({sheet,site,lines=[],lockedDays=[],people=[],sitePeople=[],today='',logBook='',otherLines=[],uncounted=[]}){
+// decided:    the days decided for the Final Attendance Roster on Site Sheet vs Trip Card with the Director OTP
+//             (shared/roster-sheet-decision.mjs): {'number|date': {decision,…}}. Such a day is no longer a mismatch:
+//             it carries cell.decided and is counted as the decision says.
+export function checkAttendanceSheet({sheet,site,lines=[],lockedDays=[],people=[],sitePeople=[],today='',logBook='',otherLines=[],uncounted=[],decided={}}){
  const siteKey=canonicalSiteName(site);
+ // The sheet writes double duty somewhere: only then is a one-duty P against two shifts in Pulse-II a difference.
+ const sheetDouble=sheet.people.some(p=>p.marks.some(isDoubleMark));
  const master=new Map(people.map(p=>[String(p.number),p]));
  const locked=new Set(lockedDays.filter(k=>siteOfKey(k)===siteKey).map(k=>String(k).slice(String(k).lastIndexOf('|')+1)));
  const byDay=new Map(),active=new Set();
@@ -395,6 +417,13 @@ export function checkAttendanceSheet({sheet,site,lines=[],lockedDays=[],people=[
    cell.duties=here.map(dutyNote);cell.away=away.map(dutyNote);
    const other=otherByDay.get(p.number+'|'+date)||[];if(other.length)cell.other=other;
    cell.pulse=here.length?'P ('+[...new Set(here.map(l=>shiftLetter(l.shift)))].join('+')+')':away.length?'At '+joined(away,'site'):'A';
+   // Decided for the Final Attendance Roster with the Director OTP: the day agrees as decided.
+   const decision=decided?.[p.number+'|'+date];
+   if(decision){
+    cell.decided=decision;
+    if(judge){if(kind==='present')sheetP++;if(decision.decision!=='A')pulseP++;}
+    return cell;
+   }
    if(judge){if(kind==='present')sheetP++;if(worked.length)pulseP++;}
    // The trip cards of this date that are saved but not counted as attendance (uncountedCards above).
    const savedNotCounted=()=>{const notes=uncountedByDay.has(p.number+'|'+date)?uncountedNotes(uncountedByDay.get(p.number+'|'+date)):[];for(const n of notes)n.here=n.siteKey===siteKey;return notes;};
@@ -417,7 +446,15 @@ export function checkAttendanceSheet({sheet,site,lines=[],lockedDays=[],people=[
     return cell;
    }
    if(kind==='present'){
-    if(here.length)return cell;
+    if(here.length){
+     // Double duty: the sheet's mark against the shifts Pulse-II has here that date.
+     const shifts=dutyShifts(here),double=isDoubleMark(mark);
+     if(double&&shifts<2){cell.state='double';cell.way='moreOt';add('double-one',{date,sheetSays:mark,pulseSays:'One duty ('+cell.pulse+')',books:joined(here,'books'),
+      correction:'The sheet says double duty; Pulse-II has one duty this date. Give the double duty (P + OT) with the Director OTP, or correct the sheet to P.'});return cell;}
+     if(!double&&sheetDouble&&shifts>=2){cell.state='double';cell.way='lessOt';add('one-double',{date,sheetSays:mark,pulseSays:'Double duty ('+cell.pulse+')',books:joined(here,'books'),
+      correction:'The sheet says one duty; Pulse-II has two shifts this date. Remove the OT with the Director OTP, or correct the sheet to double duty.'});return cell;}
+     return cell;
+    }
     if(away.length){cell.state='site';add('other-site',{date,sheetSays:mark,pulseSays:'Duty at '+joined(away,'site')+' (Shift '+[...new Set(away.map(l=>shiftLetter(l.shift)))].join(', ')+')',books:joined(away,'books'),pulseSite:joined(away,'site'),
      correction:'The sheet says P here; Pulse-II has the duty of this date at '+joined(away,'site')+'. Correct the sheet, or correct the site or the Caliber ID on that card.'});return cell;}
     // P with a trip card saved that attendance does not count: the card is there, its driver or shift is wrong.
@@ -431,7 +468,7 @@ export function checkAttendanceSheet({sheet,site,lines=[],lockedDays=[],people=[
     // P with the trip card in another log book: present, so not a missing card, and not a match of this log book either.
     // It is not one of this log book's P days.
     if(other.length||elsewhere){cell.state='book';otherDays.push(cell);if(judge)sheetP--;return cell;}
-    if(onCards){cell.state='noDuty';noDuty.push(cell);}
+    if(onCards){cell.state='noDuty';if(isDoubleMark(mark))cell.double=true;noDuty.push(cell);}
     return cell;
    }
    // A V day reaches here only with a duty on a card or a zero-trip entry: its VTC Training or OD entry is not listed.
@@ -516,9 +553,9 @@ export function attendanceSheetWorkbook(result,{fileName='',checkedAt=''}={}){
  const title=site+(logBook?' · '+logBook+' sheet':'')+' · Attendance sheet mismatch · '+period;
  // The sheet of one log book has one more colour: a P with the trip card in another log book. A check that found a V
  // (VTC) day with no VTC Training entry has one more too (after it, so the lines above keep their place).
- const hasVtc=rows.some(r=>r.cells.some(cell=>cell.state==='vtc'));
- const legendKey=logBook||hasVtc?[...SHEET_LEGEND,...(logBook?[bookLegend(logBook)]:[]),...(hasVtc?[VTC_LEGEND]:[])]:SHEET_LEGEND;
- const fillColours=logBook||hasVtc?{...SHEET_FILLS,...(logBook?{book:BOOK_FILL}:{}),...(hasVtc?{vtc:VTC_FILL}:{})}:SHEET_FILLS;
+ const hasVtc=rows.some(r=>r.cells.some(cell=>cell.state==='vtc')),hasDouble=rows.some(r=>r.cells.some(cell=>cell.state==='double'));
+ const legendKey=logBook||hasVtc||hasDouble?[...SHEET_LEGEND,...(logBook?[bookLegend(logBook)]:[]),...(hasVtc?[VTC_LEGEND]:[]),...(hasDouble?[DOUBLE_LEGEND]:[])]:SHEET_LEGEND;
+ const fillColours=logBook||hasVtc||hasDouble?{...SHEET_FILLS,...(logBook?{book:BOOK_FILL}:{}),...(hasVtc?{vtc:VTC_FILL}:{}),...(hasDouble?{double:DOUBLE_FILL}:{})}:SHEET_FILLS;
  const gridColumns=['Row in sheet','SR NO','EMP. ID','NAME','Name in Pulse-II','Name mismatch','DESIGNATION',...dates.filled.map(dayMonth),'P days in sheet (locked dates)','P days in Pulse-II (locked dates)','Difference','Corrections','Remark'].map(label=>({label}));
  const cellFills=[];
  const grid=rows.map((r,index)=>{

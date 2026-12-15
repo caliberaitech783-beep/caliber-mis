@@ -30,7 +30,12 @@ const stamp=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/
 // After a critical OTP the server sends the result PDF on Telegram (shared/sanction-results.mjs); the notice says to how many.
 const resultNote=answer=>answer?.resultSentTo?.length?` Its result PDF went on Telegram to ${answer.resultSentTo.length} ${answer.resultSentTo.length===1?'person':'people'}.`:'';
 const markClass=mark=>'fr-mark fr-'+String(mark||'none').replace('?','wait').replace(/[^A-Za-z]/g,'').toLowerCase();
-const Mark=({day})=>day?.mark?<span className={markClass(day.mark)} title={day.note||markInfo(day.mark)?.label||''}>{showMark(day.mark)}</span>:<span className="fr-mark fr-none"> </span>;
+// A day decided on Site Sheet vs Trip Card with the Director OTP (owner, 15 Dec 2026; shared/roster-sheet-decision.mjs) is
+// marked with * and a ring, + OT for a double duty; hovering says the sheet mark, the decision, the remark and whose OTP.
+const decidedTitle=s=>`Decided on Site Sheet vs Trip Card: ${s.from} made ${s.to}${s.sheetSays?' · sheet says '+s.sheetSays:''}${s.remark?' · '+s.remark:''}${s.reason?' · '+s.reason:''} · asked by ${s.by} · OTP of ${s.otpFrom}`;
+const Mark=({day})=>day?.mark?(day.sheetDecided
+ ?<span className={markClass(day.mark)+' fr-sheet-decided'} title={decidedTitle(day.sheetDecided)}>{showMark(day.mark)}{day.ot?'+OT':''}*</span>
+ :<span className={markClass(day.mark)} title={day.note||markInfo(day.mark)?.label||''}>{showMark(day.mark)}</span>):<span className="fr-mark fr-none"> </span>;
 // Working days, PH day and total days (owner, 4 Dec 2026): a PH worked is a working day, and its PH day is shown in a
 // column of its own, never inside the working days; total = working days + PH days. A roster locked before keeps only
 // payableDays and phWorkedDays, so the three are worked out from those.

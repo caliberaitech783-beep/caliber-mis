@@ -46,6 +46,7 @@ import {personChanges} from '../../shared/salary-rerun.mjs';
 import {readBiometricDays} from './attendance-sheet-check.mjs';
 import {carryFrom,leaveYear} from '../../shared/leave-master.mjs';
 import {otEditMonth,otEditRefusal,cardOtOf} from '../../shared/roster-ot-edit.mjs';
+import {SHEET_DECISIONS_SCHEMA,decisionLabel} from '../../shared/roster-sheet-decision.mjs';
 import {otRosterDifference} from '../../shared/ot-roster-difference.mjs';
 import {STAFF,REASON_MIN,SANCTION_DECISIONS,STAFF_OT_MAX_DAYS,ROSTER_FIRST_MONTH,validMonth,rosterRange,monthLabel,buildRoster,finalRefusal,STAFF_OT_PAID,lockRefusal,salaryLines,sanctionReport,unlockOtpText,lineNumber,holidayOn,lastDayBefore,presenceMakesDriver} from '../../shared/final-roster.mjs';
 
@@ -93,7 +94,8 @@ export const FINAL_ROSTER_SCHEMA=`
   employee_name TEXT NOT NULL DEFAULT '',card_ot INTEGER NOT NULL,ot_days INTEGER NOT NULL CHECK(ot_days>=0),reason TEXT NOT NULL,
   edited_by TEXT NOT NULL,edited_name TEXT NOT NULL DEFAULT '',edited_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),replaced_at TIMESTAMPTZ,replaced_by TEXT);
  CREATE UNIQUE INDEX IF NOT EXISTS mis_roster_ot_edits_live ON mis_roster_ot_edits(site_key,book_date,employee_number) WHERE replaced_at IS NULL;
- CREATE INDEX IF NOT EXISTS mis_roster_ot_edits_day ON mis_roster_ot_edits(book_date,site_key);`;
+ CREATE INDEX IF NOT EXISTS mis_roster_ot_edits_day ON mis_roster_ot_edits(book_date,site_key);
+ ${SHEET_DECISIONS_SCHEMA}`;
 
 const SITES=REGION_DATA.flatMap(region=>region.sites);
 const PUNCH_KEEP_MS=60_000;
@@ -314,11 +316,11 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const punches=read.days.map(d=>({...d,site:d.site&&canonicalSiteName(d.site)!==siteKey?displaySiteName(hrSiteName(d.site)||d.site)||d.site:''}));
   const finalAttendance=(finalRead.attendance||[]).filter(line=>canonicalSiteName(line.site)===siteKey).map(line=>({...line,caliberCode:line.employeeCode}));
   const before=await monthBeforeDays({site,siteKey,month,range,holidayList:[...hr.holidays,...holidayList]});
-  const corrections=await liveCorrections(pool,siteKey,range),otEdits=await liveOtEdits(pool,siteKey,range);
+  const corrections=await liveCorrections(pool,siteKey,range),otEdits=await liveOtEdits(pool,siteKey,range),sheetDecisions=await liveSheetDecisions(pool,siteKey,range);
   // The site's No-PH list (server/routes/pay-lists.mjs): their holidays show A / P. When it cannot be read the roster shows
   // PH as before; Salary Processing reads the list itself and still pays them no PH.
   const noPh=noPhFor?await noPhFor(site).then(l=>l?.noPh instanceof Set?l.noPh:new Set()).catch(()=>new Set()):new Set();
-  const roster=buildRoster({corrections,otEdits,site,month,today:day,people,duties,presence,locked,punches,finalAttendance,holidays:holidayList,driverHolidays:hr.holidays,odStaff:[...odStaff,...hr.ods],sanctions,staffOt,leaves:leaveRecords,leaveRule:leave.rule,leaveOpening:opening,plBalances:hr.plBalances,plBalancesRead:Boolean(hr.status?.read),
+  const roster=buildRoster({corrections,otEdits,sheetDecisions,site,month,today:day,people,duties,presence,locked,punches,finalAttendance,holidays:holidayList,driverHolidays:hr.holidays,odStaff:[...odStaff,...hr.ods],sanctions,staffOt,leaves:leaveRecords,leaveRule:leave.rule,leaveOpening:opening,plBalances:hr.plBalances,plBalancesRead:Boolean(hr.status?.read),
    vtcDays:hr.vtc,gatePasses:hr.gatePasses,gatePassRule:hr.gatePassRule,monthBefore:before,workType:leave.workType||'OB',lockedPunches:read.lockedWorked||[],joinings:hr.joinings,noPh});
   // Machine punches that could not be read would show staff absent: said on the screen, and Roster 2 cannot be final.
   const biometric={machineAsked:Boolean(read.machine?.asked),machineRead:Boolean(read.machine?.connected),machineError:read.machine?.error||'',imported:read.imported?.lines||0};
@@ -673,6 +675,8 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   for(const r of (await db.query('SELECT id,scope,created_at,deleted_at FROM mis_public_holidays WHERE holiday_date BETWEEN $1::date AND $2::date',[range.from,range.to])).rows)if(scopeCovers(r.scope,at.site))seen('h',r.id,r.deleted_at,r.created_at,r.deleted_at);
   if((await db.query('SELECT to_regclass($1) AS found',['mis_roster_ot_edits'])).rows[0]?.found)
    for(const r of (await db.query('SELECT id,edited_at,replaced_at FROM mis_roster_ot_edits WHERE site_key=$1 AND book_date BETWEEN $2::date AND $3::date',key)).rows)seen('o',r.id,r.replaced_at,r.edited_at,r.replaced_at);
+  if((await db.query('SELECT to_regclass($1) AS found',['mis_roster_sheet_decisions'])).rows[0]?.found)
+   for(const r of (await db.query('SELECT id,decided_at,replaced_at FROM mis_roster_sheet_decisions WHERE site_key=$1 AND book_date BETWEEN $2::date AND $3::date',key)).rows)seen('d',r.id,r.replaced_at,r.decided_at,r.replaced_at);
   if((await db.query('SELECT to_regclass($1) AS found',['mis_leave_records'])).rows[0]?.found)
    for(const r of (await db.query('SELECT id,created_at,deleted_at FROM mis_leave_records WHERE site_key=$1 AND from_date<=$3::date AND to_date>=$2::date',key)).rows)seen('l',r.id,r.deleted_at,r.created_at,r.deleted_at);
   return {mark:lines.sort().join(' '),latest};
@@ -762,6 +766,14 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
  // ---- OT days edited by HR (owner, 6 Dec 2026; shared/roster-ot-edit.mjs) ----
  // A driver's or operator's OT of one date is lowered at once, no OTP, only in the month otEditMonth() names. Setting it back
  // to the cards' OT takes the edit back. A locked month takes it and it waits for the re-run; a paid month does not.
+ // The days decided on Site Sheet vs Trip Card with the Director OTP (owner, 15 Dec 2026; server/routes/hr-attendance-change.mjs
+ // writes them). Only this roster reads them.
+ const liveSheetDecisions=async(db,siteKey,range)=>{
+  try{return (await db.query(`SELECT employee_number AS number,book_date::text AS date,decision,kind,sheet_says AS "sheetSays",remark,reason,requested_by AS by,
+    COALESCE(NULLIF(requested_name,''),requested_by) AS name,sent_to AS "sentTo",decided_at AS at FROM mis_roster_sheet_decisions
+   WHERE replaced_at IS NULL AND site_key=$1 AND book_date BETWEEN $2::date AND $3::date`,[siteKey,range.from,range.to])).rows.map(({sentTo,...row})=>({...row,otpFrom:otpPeopleNames(sentTo)||CORRECTION_OTP_NAME}));}
+  catch(error){if(missing(error))return [];throw error;}
+ };
  const liveOtEdits=async(db,siteKey,range)=>{
   try{return (await db.query(`SELECT employee_number AS number,book_date::text AS date,ot_days AS ot,reason,edited_by AS by,edited_name AS name,edited_at AS at
    FROM mis_roster_ot_edits WHERE replaced_at IS NULL AND site_key=$1 AND book_date BETWEEN $2::date AND $3::date`,[siteKey,range.from,range.to])).rows;}
@@ -1083,6 +1095,10 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
    FROM mis_roster_ot_edits WHERE site_key=$1 AND book_date BETWEEN $2::date AND $3::date AND (edited_at>$4::timestamptz OR replaced_at>$4::timestamptz)`,[at.siteKey,range.from,range.to,since]))
    {const added=new Date(r.edited_at)>new Date(since);
    out.push({kind:'ot',number:r.employee_number,name:r.employee_name,date:r.date,what:`OT ${r.card_ot} made ${r.ot_days}${!added?' (taken back)':''}`,by:r.edited_name||r.edited_by,at:added?r.edited_at:r.replaced_at,sanctionedBy:'',takenBack:added&&Boolean(r.replaced_at)});}
+  for(const r of await sinceLock(`SELECT employee_number,employee_name,book_date::text AS date,decision,kind,COALESCE(NULLIF(requested_name,''),requested_by) AS by,sent_to,decided_at,replaced_at
+   FROM mis_roster_sheet_decisions WHERE site_key=$1 AND book_date BETWEEN $2::date AND $3::date AND (decided_at>$4::timestamptz OR replaced_at>$4::timestamptz)`,[at.siteKey,range.from,range.to,since]))
+   {const added=new Date(r.decided_at)>new Date(since);
+   out.push({kind:'sheet decision',number:r.employee_number,name:r.employee_name,date:r.date,what:`Site Sheet vs Trip Card: ${decisionLabel(r.decision)}${!added?' (taken back)':''}`,by:r.by,at:added?r.decided_at:r.replaced_at,sanctionedBy:otpPeopleNames(r.sent_to)||CORRECTION_OTP_NAME,takenBack:added&&Boolean(r.replaced_at)});}
   for(const r of await sinceLock(`SELECT name,scope,holiday_date::text AS date,created_name,created_by,created_at,sanctioned_by,deleted_name,deleted_by,deleted_at
    FROM mis_public_holidays WHERE holiday_date BETWEEN $1::date AND $2::date AND (created_at>$3::timestamptz OR deleted_at>$3::timestamptz)`,[range.from,range.to,since])){
    if(!scopeCovers(r.scope,at.site))continue;
@@ -1106,6 +1122,8 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
     AND ((f.decided_at>lock.locked_at AND f.replaced_at IS NULL) OR (f.decided_at<=lock.locked_at AND f.replaced_at>lock.locked_at))
   UNION ALL SELECT 'o',NULL FROM mis_roster_ot_edits f,lock WHERE f.site_key=$1 AND f.book_date BETWEEN $3::date AND $4::date
     AND ((f.edited_at>lock.locked_at AND f.replaced_at IS NULL) OR (f.edited_at<=lock.locked_at AND f.replaced_at>lock.locked_at))
+  UNION ALL SELECT 'd',NULL FROM mis_roster_sheet_decisions f,lock WHERE f.site_key=$1 AND f.book_date BETWEEN $3::date AND $4::date
+    AND ((f.decided_at>lock.locked_at AND f.replaced_at IS NULL) OR (f.decided_at<=lock.locked_at AND f.replaced_at>lock.locked_at))
   UNION ALL SELECT 'h',f.scope FROM mis_public_holidays f,lock WHERE f.holiday_date BETWEEN $3::date AND $4::date
     AND ((f.created_at>lock.locked_at AND f.deleted_at IS NULL) OR (f.created_at<=lock.locked_at AND f.deleted_at>lock.locked_at))
   ${leave?`UNION ALL SELECT 'l',NULL FROM mis_leave_records f,lock WHERE f.site_key=$1 AND f.from_date<=$4::date AND f.to_date>=$3::date

@@ -55,9 +55,9 @@ test('the date by shift boxes count each way, and the totals count people-days a
  const lines=sheetDayLines(result());
  assert.deepEqual(dayShiftRows(lines).map(r=>[r.date,r.shift,r.total,r.card,r.noCard,r.away]),[
   [iso(1),'A',1,1,0,0],[iso(2),'A',1,0,0,1],[iso(2),'B',1,1,0,0],[iso(2),'C',1,1,0,0],[iso(3),UNKNOWN_SHIFT,1,0,1,0]]);
- assert.deepEqual(kindTotals(lines),{card:{lines:3,people:2},noCard:{lines:1,people:1},away:{lines:1,people:1},uncounted:{lines:0,people:0},vtc:{lines:0,people:0}});
+ assert.deepEqual(kindTotals(lines),{card:{lines:3,people:2},noCard:{lines:1,people:1},away:{lines:1,people:1},uncounted:{lines:0,people:0},vtc:{lines:0,people:0},moreOt:{lines:0,people:0},lessOt:{lines:0,people:0}});
  // The fifth way (owner, 6 Dec 2026: "yes v is vtc") is tested in site-sheet-vtc.test.mjs.
- assert.deepEqual(DAY_KINDS.map(k=>k.label),['Trip card present, sheet not P','Sheet P, no trip card','Sheet P, trip card at another site','Sheet P, trip card saved but not counted','Sheet VTC, no VTC Training entry']);
+ assert.deepEqual(DAY_KINDS.map(k=>k.label),['Trip card present, sheet not P','Sheet P, no trip card','Sheet P, trip card at another site','Sheet P, trip card saved but not counted','Sheet VTC, no VTC Training entry','Sheet double duty, trip card one duty','Sheet one duty, trip card double duty']);
 });
 
 test('one person day by day: the mark beside Pulse-II for every date of the sheet',()=>{
@@ -129,7 +129,7 @@ test('Select by: Date to date, Batch wise or Batch + dates (owner, 24 Nov 2026)'
  assert.deepEqual(selectionOf(chosen),selectionOf({...chosen,by:'dates'}),'Date to date is the first choice');
  const read=name=>fs.readFileSync(new URL(name,import.meta.url),'utf8');
  assert.match(read('../src/site-sheet-trip-card.jsx'),/ways=\{SELECT_BY\}/);
- assert.match(read('../src/site-sheet-trip-card.jsx'),/siteSheetView\(\{sheet:sheetOfTab\(tab\),data:tab\.run\.done\.data,site:tab\.run\.done\.site,\.\.\.selectionOf\(tab\.filter\),sheetBook:sheetBookOf\(book\)\}\)/,'each log book tab is seen through its own choice');
+ assert.match(read('../src/site-sheet-trip-card.jsx'),/siteSheetView\(\{sheet:sheetOfTab\(tab\),data:tab\.run\.done\.data,site:tab\.run\.done\.site,\.\.\.selectionOf\(tab\.filter\),sheetBook:sheetBookOf\(book\),decided:decidedOf\(made,tab\.run\.done\.site\)\}\)/,'each log book tab is seen through its own choice (and the days decided at its site, 15 Dec 2026)');
  const bar=read('../src/trip-card-verdict.jsx');
  assert.match(bar,/\{by!=='dates'&&<label>Batch/,'Date to date hides the batch');
  assert.equal(bar.split("{by!=='batch'&&<label>").length,3,'Batch wise hides From and To');

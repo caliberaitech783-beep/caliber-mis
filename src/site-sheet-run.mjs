@@ -65,14 +65,16 @@ export function linesOfBook(lines,book){
 // What the screen shows for a selection. from/to: '' = the whole range read; batch: '' = all.
 // sheetBook: VLB | ELB | LMV = the sheet was uploaded as the sheet of that log book and is compared with its trip cards only.
 // logBook:   '' | VLB | ELB | LMV, only without sheetBook: one sheet for every log book, seen through one log book.
-export function siteSheetView({sheet,data,site,from='',to='',logBook='',batch='',sheetBook='',today=todayIst()}){
+// decided: the days decided for the Final Attendance Roster on this screen with the Director OTP ({'number|date': decision});
+// such a day agrees and is no mismatch line (owner, 15 Dec 2026).
+export function siteSheetView({sheet,data,site,from='',to='',logBook='',batch='',sheetBook='',today=todayIst(),decided={}}){
  const {range,attendance,master}=data;
  const lo=from&&from>range.from?from:range.from,hi=to&&to<range.to?to:range.to;
  const everyLine=[...(attendance.otDuties||[]),...(attendance.attendanceEquipment||[])];
  const {own:pulseLines,other:otherLines}=sheetBook?linesOfBook(everyLine,sheetBook):{own:everyLine,other:[]};
  const seen=sheetBook?'':logBook;
  const result=checkAttendanceSheet({sheet:limitSheet(sheet,lo,hi),site:master.site||site,lines:pulseLines,otherLines,logBook:sheetBook,lockedDays:attendance.lockedDays||[],
-  people:master.people||[],sitePeople:master.sitePeople||[],today,uncounted:attendance.exceptions||[]});
+  people:master.people||[],sitePeople:master.sitePeople||[],today,uncounted:attendance.exceptions||[],decided});
  const allLines=sheetDayLines(result),lines=selectDayLines(allLines,{logBook:seen,batch});
  // The trip cards of the compared (locked) dates at this site, judged against the sheet.
  const judgedDates=new Set(result.dates.judged);

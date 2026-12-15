@@ -31,9 +31,9 @@ export const DELETE_REASON_MIN=5,SORTED_MAX=20000;
 // The counts kept with a saved check, for the list (the lines themselves are worked out again when it is opened).
 // vtc (6 Dec 2026): a check saved before it has none, which reads as 0.
 export const SAVED_COUNTS=['people','judged','notJudged','mismatches','open','card','noCard','away','uncounted','vtc','other','corrections','cardsOk','cardsAttention','datesCompared','datesPending',
- 'cardsPassed','cardsRejected','otherPassed','otherRejected','left','otherWaiting'];
+ 'cardsPassed','cardsRejected','otherPassed','otherRejected','left','otherWaiting','moreOt','lessOt'];
 // The corrections that are one person on one date; every other kind is about the line itself (EMP. ID, name, site, mark).
-const DAY_CORRECTIONS=['no-duty','card-not-counted','duty','other-site','vtc-no-entry'];
+const DAY_CORRECTIONS=['no-duty','card-not-counted','duty','other-site','vtc-no-entry','double-one','one-double'];
 
 // One mismatch line, named so that the same line is found again after the sheet is compared again: the person, the date,
 // the shift of the Pulse-II duty and the way. The row in the sheet is not part of it.
@@ -97,7 +97,7 @@ export function checkCounts(view,sortedLines={},decisions={},fixes={}){
  const cardsAttention=view.summary?.attention||0,cardsPassed=Math.min(cardsAttention,cards.filter(key=>is(key,'pass')).length),otherPassed=Math.min(other,fixList.filter(key=>is(key,'pass')).length);
  const waiting=hrWaitingKeys(result,fixes),otherWaiting=Math.min(other-otherPassed,otherCorrections(result).filter(fix=>Number(fix.row)>0&&waiting.has(fixKey('hr',fix.row))&&!is(fixDecisionKey(fix),'pass')).length);
  return {people:result.totals.people,judged:result.totals.judged,notJudged:result.totals.notJudged||0,mismatches:lines.length,sorted:ticked,open:lines.length-ticked,
-  card:of('card'),noCard:of('noCard'),away:of('away'),uncounted:of('uncounted'),vtc:of('vtc'),other,corrections:result.totals.corrections,
+  card:of('card'),noCard:of('noCard'),away:of('away'),uncounted:of('uncounted'),vtc:of('vtc'),moreOt:of('moreOt'),lessOt:of('lessOt'),other,corrections:result.totals.corrections,
   cardsOk:view.summary?.ok||0,cardsAttention,datesCompared:result.dates.judged.length,datesPending:result.dates.pending.length,
   cardsPassed,cardsRejected:cards.filter(key=>is(key,'reject')).length,otherPassed,otherRejected:fixList.filter(key=>is(key,'reject')).length,otherWaiting,
   left:lines.length-ticked+other-otherPassed-otherWaiting+cardsAttention-cardsPassed};
@@ -133,10 +133,11 @@ export function resultSheet(view,{sortedLines={},decisions={},fixes={},fileName=
  const period=result.dates.compared.length?dmy(result.dates.compared[0])+' to '+dmy(result.dates.compared.at(-1)):'no date to compare';
  const title=result.site+' · '+(view.sheetBook||'All log books')+' · Site sheet against trip cards · RESULT · '+period;
  const say=n=>n?'To correct':'OK · none';
- const sheetOf={card:'Trip card, sheet not P',noCard:'Sheet P, no trip card',away:'Sheet P, no trip card',uncounted:'Card not counted',vtc:VTC_SHEET_NAME};
+ const sheetOf={card:'Trip card, sheet not P',noCard:'Sheet P, no trip card',away:'Sheet P, no trip card',uncounted:'Card not counted',vtc:VTC_SHEET_NAME,moreOt:'Date x shift',lessOt:'Date x shift'};
  const rows=[
   ['PROBLEMS LEFT (open mismatches, and other corrections and trip cards not passed)',String(counts.left),counts.left?'To correct':'OK · none',''],
-  ...DAY_KINDS.map(kind=>[kind.label,String(counts[kind.key]),say(counts[kind.key]),sheetOf[kind.key]]),
+  // Double duty (15 Dec 2026) is a line only when the check found one, so a sheet with no double duty reads as before.
+  ...DAY_KINDS.filter(kind=>!['moreOt','lessOt'].includes(kind.key)||counts[kind.key]>0).map(kind=>[kind.label,String(counts[kind.key]),say(counts[kind.key]),sheetOf[kind.key]]),
   ['Mismatches in all (one person on one date)',String(counts.mismatches),say(counts.mismatches),'Date x shift'],
   ['· ticked sorted on screen',String(counts.sorted),'',''],
   ['· still open',String(counts.open),say(counts.open),''],

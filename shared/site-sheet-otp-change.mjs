@@ -25,6 +25,7 @@ import {CORRECTION_OTP_MINUTES} from './roster-correction.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {employeeNumber} from './hr-employee-master.mjs';
 import {lineNumber} from './attendance-sheet-check.mjs';
+import {decisionDayChange,decisionLabel,isSheetDecision} from './roster-sheet-decision.mjs';
 
 export const SHEET_CHANGE_MAX=100;
 export const SHEET_CHANGE_REASON_MIN=10;
@@ -132,17 +133,20 @@ export const sheetChangeWord=mark=>WAY[mark]||text(mark);
 //   made Absent:  blue + green
 //   taken back:   the line's own colour alone again (it is a mismatch again and leaves the list)
 // "Red" is the screen's pink line (trip card saved but not counted); the owner calls it red.
-export const SHEET_TONE={noCard:'orange',uncounted:'pink',away:'purple',card:'blue'};
-export const SHEET_TONE_HEX={orange:'#d46a00',pink:'#c2185b',purple:'#6a3fa0',blue:'#1d5fd1',black:'#111111',green:'#15803d'};
-export const SHEET_TONE_WORD={orange:'Orange',pink:'Red',purple:'Purple',blue:'Blue',black:'black',green:'green'};
+// Double duty (moreOt, lessOt; 15 Dec 2026) is teal-blue ("cyan").
+export const SHEET_TONE={noCard:'orange',uncounted:'pink',away:'purple',card:'blue',moreOt:'cyan',lessOt:'cyan'};
+export const SHEET_TONE_HEX={orange:'#d46a00',pink:'#c2185b',purple:'#6a3fa0',blue:'#1d5fd1',cyan:'#0e7490',black:'#111111',green:'#15803d'};
+export const SHEET_TONE_WORD={orange:'Orange',pink:'Red',purple:'Purple',blue:'Blue',cyan:'Teal',black:'black',green:'green'};
+const DECIDED_KINDS=['moreOt','lessOt'];
 // The colour of the line a change was made from. A change kept before the colour was stored: Present was orange, Absent blue.
-export const sheetChangeKind=change=>SHEET_CHANGE_KINDS.includes(change?.kind)?change.kind:change?.mark==='absent'||change?.undo==='absent'?'card':'noCard';
+export const sheetChangeKind=change=>SHEET_CHANGE_KINDS.includes(change?.kind)||DECIDED_KINDS.includes(change?.kind)?change.kind:change?.mark==='absent'||change?.undo==='absent'?'card':'noCard';
 // {kind,from,to,label,back}: the two colours of a change. A purple line's other change (the duty at the other site, not
-// counted) carries purple / black too.
+// counted) carries purple / black too. A decision for the Final Attendance Roster (15 Dec 2026): black for a day made or kept
+// present (A → P, P + OT, remove OT), green for → A.
 export function sheetChangeTone(change){
  const kind=sheetChangeKind(change),from=SHEET_TONE[kind];
  if(change?.mark==='card')return {kind,from,to:from,label:SHEET_TONE_WORD[from],back:true};
- const to=kind==='card'?'green':'black';
+ const to=isSheetDecision(change?.decision)?(change.decision==='A'&&change.where!=='away'?'green':'black'):kind==='card'?'green':'black';
  return {kind,from,to,label:`${SHEET_TONE_WORD[from]} / ${SHEET_TONE_WORD[to]}`,back:false};
 }
 export const SHEET_TONE_LEGEND=[
@@ -155,6 +159,10 @@ export const SHEET_TONE_LEGEND=[
 // line's other change no longer stands (taken back alone before both went together, or changed from HR Pulse).
 export function sheetDoneWord(change){
  const lone=change?.paired===false;
+ if(isSheetDecision(change?.decision)){
+  if(change.where==='away')return lone?'Made A at this site (its line at the sheet\'s site no longer stands)':'Made A at this site: made present at the sheet\'s site';
+  return decisionLabel(change.decision)+' in the Final Attendance Roster';
+ }
  if(change?.where==='away')return lone?'Not counted at this site (its Present entry at the sheet\'s site no longer stands)':'Not counted at this site: made Present at the sheet\'s site';
  if(change?.mark==='present')return sheetChangeKind(change)!=='away'?'A → P':lone?'A → P (the duty at the other site is counted again)':'A → P (trip card at another site, not counted there)';
  return sheetChangeWord(change?.mark);
@@ -164,6 +172,11 @@ export function sheetDoneWord(change){
 // site a profit. 'with': the duty at the other site of a purple line, said with the line made Present.
 const doneSide=change=>{
  const kind=sheetChangeKind(change),lone=change?.paired===false;
+ if(isSheetDecision(change?.decision)){
+  if(change.where==='away')return 'with';
+  const days=decisionDayChange(kind,change.decision);
+  return days>0?'loss':days<0?'profit':'nil';
+ }
  if(change?.where==='away')return lone?'profit':'with';
  if(kind==='away')return lone?'loss':'nil';
  return sheetLineSide(kind);
@@ -174,12 +187,12 @@ const doneSide=change=>{
 export function sheetDoneMoney(changes){
  const sum={loss:0,lossLines:0,profit:0,profitLines:0,nilLines:0,unknown:0};
  for(const change of changes||[]){
-  if(change?.mark!=='present'&&change?.mark!=='absent')continue;
+  if(change?.mark!=='present'&&change?.mark!=='absent'&&!isSheetDecision(change?.decision))continue;
   const side=doneSide(change);
   if(side==='with')continue;
   if(side==='nil'){sum.nilLines++;continue;}
-  const rate=Number(change.rate)>0?Number(change.rate):0;
-  sum[side+'Lines']++;if(rate)sum[side]+=rate;else sum.unknown++;
+  const rate=Number(change.rate)>0?Number(change.rate):0,days=isSheetDecision(change?.decision)?Math.abs(decisionDayChange(sheetChangeKind(change),change.decision))||1:1;
+  sum[side+'Lines']++;if(rate)sum[side]+=rate*days;else sum.unknown++;
  }
  return {...sum,loss:Math.round(sum.loss),profit:Math.round(sum.profit)};
 }
@@ -191,8 +204,8 @@ export function sheetDoneLineMoney(change){
  const side=doneSide(change);
  if(side==='with')return 'With the line made Present';
  if(side==='nil')return 'Nil: paid once, here or there';
- const rate=Number(change?.rate)>0?Number(change.rate):0;
- return !rate?'No salary line':side==='loss'?'Loss '+rupees(rate):'Profit '+rupees(rate);
+ const rate=Number(change?.rate)>0?Number(change.rate):0,days=isSheetDecision(change?.decision)?Math.abs(decisionDayChange(sheetChangeKind(change),change.decision))||1:1;
+ return !rate?'No salary line':side==='loss'?'Loss '+rupees(rate*days):'Profit '+rupees(rate*days);
 }
 // The remarks of a Present entry made here.
 export const sheetPresentRemarks=({by,reason,approvedBy=[]})=>(SHEET_CHANGE_SOURCE+(by?' · '+by:'')+(approvedBy.length?' · OTP from '+approvedBy.join(', '):'')+' · '+text(reason)).slice(0,2000);

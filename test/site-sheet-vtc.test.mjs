@@ -121,11 +121,12 @@ test('date by shift: a V with a trip card is a blue line on its shift, a V with 
   ['CMPL903008',iso(1),'vtc',UNKNOWN_SHIFT,'V','Card saved, not counted: '+AMBIGUOUS,'TC903008-1','V8',SITE,''],
  ],'V has no shift: one brown line for the date');
  assert.ok(lines.filter(l=>l.kind==='vtc').every(l=>l.correction===VTC_ADVICE&&!l.logBooks.length&&!l.batches.length));
- assert.deepEqual(kindTotals(lines),{card:{lines:1,people:1},noCard:{lines:0,people:0},away:{lines:0,people:0},uncounted:{lines:0,people:0},vtc:{lines:4,people:4}});
+ assert.deepEqual(kindTotals(lines),{card:{lines:1,people:1},noCard:{lines:0,people:0},away:{lines:0,people:0},uncounted:{lines:0,people:0},vtc:{lines:4,people:4},moreOt:{lines:0,people:0},lessOt:{lines:0,people:0}});
  assert.deepEqual(dayShiftRows(lines).map(r=>[r.date,r.shift,r.total,r.card,r.vtc]),[[iso(1),'A',1,1,0],[iso(1),UNKNOWN_SHIFT,4,0,4]]);
- assert.deepEqual(DAY_SUM_KEYS,['total','card','noCard','away','uncounted','vtc']);
+ assert.deepEqual(DAY_SUM_KEYS,['total','card','noCard','away','uncounted','vtc','moreOt','lessOt']);
  const brown=DAY_KINDS.find(k=>k.key==='vtc');
- assert.deepEqual([DAY_KINDS.at(-1),kindLabel('vtc'),RARE_KINDS],[brown,'Sheet VTC, no VTC Training entry',['uncounted','vtc']]);
+ // The two double duty kinds (15 Dec 2026) come after it.
+ assert.deepEqual([DAY_KINDS.at(-3),kindLabel('vtc'),RARE_KINDS],[brown,'Sheet VTC, no VTC Training entry',['uncounted','vtc','moreOt','lessOt']]);
  assert.deepEqual(brown,{key:'vtc',label:'Sheet VTC, no VTC Training entry',short:'Sheet VTC, no VTC entry',tone:'brown'});
  // A brown line has no card, so no log book and no batch: it is shown when every log book and batch is, as "sheet P, no trip card" is.
  assert.deepEqual(selectDayLines(lines,{batch:'Batch 1'}).map(l=>[l.id,l.kind]),[['CMPL903002','card']]);
@@ -296,7 +297,8 @@ test('HR sheet vs Biometric: V is read like A or a leave, not as a mark that is 
 
 test('the screen shows the brown kind only where the check found such a line',()=>{
  const page=read('../src/site-sheet-trip-card.jsx'),css=read('../src/site-sheet-trip-card.css');
- assert.match(page,/const kindsShown=useMemo\(\(\)=>DAY_KINDS\.filter\(k=>k\.key!=='vtc'\|\|totals\.vtc\?\.lines>0\),\[totals\]\);/);
+ // Double duty (15 Dec 2026) is shown only where found, the same way.
+ assert.match(page,/const kindsShown=useMemo\(\(\)=>DAY_KINDS\.filter\(k=>!\['vtc','moreOt','lessOt'\]\.includes\(k\.key\)\|\|totals\[k\.key\]\?\.lines>0\),\[totals\]\);/);
  assert.match(page,/vtc:'brown'/);assert.match(page,/brown:'#7a4a21'/);
  assert.match(page,/sumKeys:DAY_SUM_KEYS/);
  for(const rule of ['.ssc-num.ssc-brown{','.ssc-page tr.ssc-row-brown td{'])assert.ok(css.includes(rule),rule);
@@ -344,6 +346,6 @@ test('the summary gives the brown lines a Sr. No. and a list, and its list of da
  assert.ok(plain.rows.every(row=>!('vtc' in row)));
  assert.equal(summaryLines(clean.result,{name:'All sheets',isAll:true}).some(row=>row.key==='kind:vtc-no-entry'),false,'no line in the summary either');
  // The person's day by day list of the summary draws the day brown, as Step 4 does.
- assert.match(read('../src/site-sheet-summary.jsx'),/const STATE_TONE=\{duty:'blue',noDuty:'orange',site:'purple',uncounted:'pink',vtc:'brown',book:'teal',skip:'grey'\};/);
- assert.match(read('../shared/site-sheet-saved.mjs'),/const DAY_CORRECTIONS=\['no-duty','card-not-counted','duty','other-site','vtc-no-entry'\];/);
+ assert.match(read('../src/site-sheet-summary.jsx'),/const STATE_TONE=\{duty:'blue',noDuty:'orange',site:'purple',uncounted:'pink',vtc:'brown',double:'cyan',book:'teal',skip:'grey'\};/);
+ assert.match(read('../shared/site-sheet-saved.mjs'),/const DAY_CORRECTIONS=\['no-duty','card-not-counted','duty','other-site','vtc-no-entry','double-one','one-double'\];/);
 });
