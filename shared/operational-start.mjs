@@ -21,8 +21,12 @@ export function requireOperationalDate(value){
 // Legacy scanner drafts may use lossless UTF-8 JSON envelopes; their card date is
 // used only for cards with no saved record and no scan-entry date, before the
 // upload date for unread, undated pages.
-export function operationalScanSql(alias){
+export function operationalScanSql(alias,{joinedBook=false}={}){
  if(!/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(alias))throw Error('Invalid SQL alias');
  const draft=`(CASE WHEN ${alias}.draft ? '__caliberUtf8JsonV1' THEN convert_from(decode(${alias}.draft->>'__caliberUtf8JsonV1','base64'),'UTF8')::jsonb ELSE ${alias}.draft END)`;
- return `COALESCE((SELECT ol.book_date::text FROM mis_log_books ol WHERE ol.id=${alias}.logbook_id),(SELECT NULLIF(ob.expected_context->>'bookDate','') FROM mis_scan_batches ob WHERE ob.id=${alias}.batch_id),NULLIF(${draft}->>'bookDate',''),to_char(${alias}.created_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD')) >= '${OPERATIONAL_START}' AND (${alias}.logbook_id IS NULL OR EXISTS(SELECT 1 FROM mis_log_books active_saved WHERE active_saved.id=${alias}.logbook_id AND active_saved.deleted_at IS NULL)) AND NOT EXISTS(SELECT 1 FROM mis_scan_batches deleted_upload WHERE deleted_upload.id=${alias}.batch_id AND COALESCE(deleted_upload.expected_context,'{}'::jsonb) ?| ARRAY['deletedVlbBatch','deletedScanEntry'])`;
+ // Only use joinedBook with a LEFT JOIN to the same active mis_log_books l
+ // by logbook_id. A filtered, missing or deleted linked book hides the scan.
+ const date=joinedBook?'l.book_date::text':`(SELECT ol.book_date::text FROM mis_log_books ol WHERE ol.id=${alias}.logbook_id)`;
+ const present=joinedBook?'(l.id IS NOT NULL AND l.deleted_at IS NULL)':`EXISTS(SELECT 1 FROM mis_log_books active_saved WHERE active_saved.id=${alias}.logbook_id AND active_saved.deleted_at IS NULL)`;
+ return `COALESCE(${date},(SELECT NULLIF(ob.expected_context->>'bookDate','') FROM mis_scan_batches ob WHERE ob.id=${alias}.batch_id),NULLIF(${draft}->>'bookDate',''),to_char(${alias}.created_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD')) >= '${OPERATIONAL_START}' AND (${alias}.logbook_id IS NULL OR ${present}) AND NOT EXISTS(SELECT 1 FROM mis_scan_batches deleted_upload WHERE deleted_upload.id=${alias}.batch_id AND COALESCE(deleted_upload.expected_context,'{}'::jsonb) ?| ARRAY['deletedVlbBatch','deletedScanEntry'])`;
 }

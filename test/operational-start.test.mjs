@@ -86,6 +86,8 @@ test('real PostgreSQL queries exclude history and batch-only posting is atomic',
  const wrappedId=randomUUID();await db.query('INSERT INTO mis_scan_cards(id,batch_id,ordinal,filename,image_hash,draft,status) VALUES($1,$2,3,$3,$4,$5,$6)',[wrappedId,newScan,'unicode.png','different',JSON.stringify(encodeScanJson({bookDate:'2026-10-31',location:'हिंदी'})),'review']);
  // A misread header date inside a 1 November scan entry keeps the card in its entry: the entry date decides, the reader's date only flags a mismatch.
  const eligible=(await db.query(`SELECT c.id FROM mis_scan_cards c WHERE ${operationalScanSql('c')}`)).rows.map(r=>r.id);assert(!eligible.includes(oldCard));assert(eligible.includes(wrappedId));assert(eligible.includes(upload.data.id));
+ const joined=await db.query(`SELECT c.id FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c',{joinedBook:true})}`);
+ assert.deepEqual(joined.rows.map(row=>row.id).sort(),[...eligible].sort());
  const misreadId=randomUUID(),misreadImage=createCanvas(21,21).toBuffer('image/png'),misreadHash=createHash('sha256').update(misreadImage).digest('hex');
  await db.query('INSERT INTO mis_scan_cards(id,batch_id,ordinal,filename,image,image_hash,draft,status) VALUES($1,$2,4,$3,$4,$5,$6,$7)',[misreadId,newScan,'misread.png',misreadImage,misreadHash,JSON.stringify({bookDate:'2026-01-11',location:'Sasti OC',cardShift:'I'}),'review']);
  const entry=await call('/api/scan-batches/'+newScan);assert.equal(entry.status,200,JSON.stringify(entry));

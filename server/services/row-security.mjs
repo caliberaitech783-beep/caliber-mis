@@ -75,7 +75,27 @@ export async function initializeRowSecurity(pool,{enabled=false}={}){
  statements.push('CREATE POLICY mis_report_kept_site_scope ON mis_report_kept AS RESTRICTIVE USING(mis_security.sites_allowed(sites)) WITH CHECK(mis_security.sites_allowed(sites))');
  statements.push('ALTER TABLE mis_report_kept ENABLE ROW LEVEL SECURITY');
  statements.push('ALTER TABLE mis_report_kept FORCE ROW LEVEL SECURITY');
- await applySchemaMigration(pool,statements,[],{key:'schema_fingerprint:row_security'});
+ const policies=await applySchemaMigration(pool,statements,[],{key:'schema_fingerprint:row_security'});
+ // Keep the policy fingerprint unchanged. Upgrading these two function bodies
+ // does not require dropping policies or locking the live tables. PL/pgSQL
+ // caches the plan per connection, never the result or a caller's scope.
+ const functions=[
+  `CREATE OR REPLACE FUNCTION mis_security.canonical_site(input text) RETURNS text LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $site$
+   DECLARE normalized text;
+   BEGIN
+    normalized := trim(regexp_replace(regexp_replace(lower(trim(COALESCE(input,''))),'[^a-z0-9]+',' ','g'),'\\moc\\M','ob','g'));
+    RETURN COALESCE((SELECT canonical FROM (VALUES ${aliases}) AS aliases(alias,canonical) WHERE alias=normalized),normalized);
+   END $site$`,
+  `CREATE OR REPLACE FUNCTION mis_security.site_allowed(input text) RETURNS boolean LANGUAGE plpgsql STABLE SET search_path=pg_catalog AS $scope$
+   DECLARE raw_scope text; scope_value jsonb;
+   BEGIN
+    raw_scope := current_setting('mis.request_scope',true);
+    IF COALESCE(raw_scope,'')='' THEN RETURN true; END IF;
+    scope_value := raw_scope::jsonb;
+    RETURN scope_value->>'mode'='all' OR COALESCE(scope_value->'sites','[]'::jsonb) ? mis_security.canonical_site(input);
+   END $scope$`
+ ];
+ await applySchemaMigration(pool,functions,[],{key:'schema_fingerprint:site_functions',force:!policies.skipped});
  rlsReady=true;
 }
 // Every query from an HTTP request runs with that request's site scope set on

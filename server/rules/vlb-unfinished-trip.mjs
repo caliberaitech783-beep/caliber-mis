@@ -66,11 +66,11 @@ export const openTripAnswer=found=>found?{logBookId:String(found.previous.id),bo
 // previous card ends with an open trip and this card does not already begin with that unloading; the checks that
 // follow (times in order, after the loading) judge it like a written row.
 export const MANUAL_UNLOADING_REMARK='Unloading time entered by MIS: not written on the card';
-export async function addManualUnloading(client,data,input,{recordId=null}={}){
+export async function addManualUnloading(client,data,input,{recordId=null,lock=lockVehicleForSave}={}){
  const typed=String(input?.manualUnloadingTime??'').trim();
  if(!typed||!data||data.timeMode==='without'||!newRulesApply(data)||!data.assetId)return false;
  if(!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(typed))fail('Manual unloading time '+typed+' is not a time. Enter it as HH:MM.');
- await lockVehicleForSave(client,data.assetId);
+ await lock(client,data.assetId);
  const found=await openTripBefore(client,data,{recordId});
  if(!found)return false;
  const first=(data.trips||[]).find(row=>row&&(filled(row.loadingTime)||filled(row.unloadingTime)));
@@ -79,11 +79,11 @@ export async function addManualUnloading(client,data,input,{recordId=null}={}){
  return true;
 }
 
-export async function assertTripsFinished(client,data,{recordId=null}={}){
+export async function assertTripsFinished(client,data,{recordId=null,lock=lockVehicleForSave}={}){
  if(!data||!newRulesApply(data))return;
  if(data.timeMode!=='without'){const own=Object.values(unfinishedTripIssues(data));if(own.length)fail(own.join(' '));}
  if(!data.assetId)return;
- await lockVehicleForSave(client,data.assetId);
+ await lock(client,data.assetId);
  const cards=(await client.query(METER_NEIGHBOUR_SQL,[data.assetId,data.bookDate,recordId])).rows.filter(card=>newRulesApply(card.data));
  const {previous}=meterNeighbours(data,cards);
  const open=previous&&openLastTrip(previous.data);

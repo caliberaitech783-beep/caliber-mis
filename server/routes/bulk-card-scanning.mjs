@@ -170,7 +170,7 @@ async function laterSheetNote(client,original,input){
 }
 // The sheet box travels with the saved card only for VLB trip cards.
 const scanSheetField=(batch,draft)=>{const sheet=scanBookKind(batch)==='vehicle'?parseTripCardSheet(draft?.tripCardSheet):null;return sheet?{tripCardSheet:formatTripCardSheet(sheet)}:{};};
-export async function checkScanCard(client,kind,card,input=card.draft,{enforceEmployeeSite=false,context:knownContext,duplicates=null,masters:knownMasters=null}={}){
+export async function checkScanCard(client,kind,card,input=card.draft,{enforceEmployeeSite=false,context:knownContext,duplicates=null,masters:knownMasters=null,transactional=false}={}){
  if(kind==='vehicle')input=ignoreScanLoadingWithoutEquipment(input);
  if(kind==='vehicle'&&card.raw_fields?.tripLocationRuleVersion===1)input={...input,location:tripCardLocation(input.location),tripLocationRuleVersion:1};
  // OCR notes describe the original extraction; current values determine review issues.
@@ -192,7 +192,7 @@ export async function checkScanCard(client,kind,card,input=card.draft,{enforceEm
  }}
  if(kind==='vehicle'&&(input.machineNotationRuleVersion===1||card.raw_fields?.machineNotation?.version===1)){const readEquipment=async()=>{const rows=(await activeBookReader(client).query(MASTER_SQL,[['Equipment master','Vehicle transfers']])).rows;return withEquipmentAliases(client,attachTransferHistory(scanEquipmentMasters(rows),rows.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data)));};const equipment=(knownMasters?.equipment||await readEquipment()).map(asset=>assetForSiteOnDate(asset,input.location,input.bookDate));input=normalizeScanEquipmentRows({...input,machineNotationRuleVersion:1,tripBodyRuleVersion:card.raw_fields?.tripBodyRuleVersion||input.tripBodyRuleVersion||1},equipment);errors.push(...new Set(Object.values(scanEquipmentMatchIssues(input,equipment))));}if(card.page_count<card.expected_pages)errors.push('The back page is missing. Reject this card and rescan both sides.');
  for(const [key,label] of [['bookDate','Book date'],['location','Location'],['assetId','Door number'],['employeeId',kind==='vehicle'?'Driver':'Operator'],['shiftHours','Shift hours'],...(lmv?[]:[['shiftId','Shift'],['openingHmr','Opening HMR'],['closingHmr','Closing HMR']]),...(kind==='vehicle'?[['openingKmr','Opening KMR'],['closingKmr','Closing KMR']]:[])])if(input[key]===undefined||input[key]===null||input[key]==='')errors.push(label+' is missing or unreadable.');
- try{data=await resolveLogBookData(client,scanBookKind({kind,expected_context:context}),input,{enforceEmployeeSite,assets:knownMasters?.assets||null});}catch(e){errors.push(e.message)}
+ try{data=await resolveLogBookData(client,scanBookKind({kind,expected_context:context}),input,{enforceEmployeeSite,assets:knownMasters?.assets||null,transactional});}catch(e){errors.push(e.message)}
  const number=cardKey(kind==='vehicle'?input.aFormNo:input.jobCardNo);
  const duplicateImage=duplicates?await duplicates.image(card):await findEarlierImageDuplicate(client,card);if(duplicateImage)errors.push('Duplicate card.');
  if(data)requireOperationalDate(data.bookDate);
@@ -646,7 +646,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
    lap('duplicate-mark');
    const requested=await requestScanBatch(db,batch.id);if(requested.rowCount!==0)void pump();
    lap('reading-request');
-   const rows=(await activeBookReader(db).query(`SELECT c.id,c.batch_id,c.ordinal,c.filename,c.image_hash,c.ocr_text,c.confidence,c.raw_fields,c.draft,c.status,c.revision,c.checked_by,c.checked_at,c.logbook_id,c.error,c.created_at,c.page_count,c.expected_pages,c.review_note,l.book_no,l.data AS saved_data,l.revision AS saved_revision,l.deleted_at AS logbook_deleted_at,EXISTS(SELECT 1 FROM mis_scan_cards dup WHERE dup.batch_id=$1 AND dup.duplicate_of IS NOT NULL) AS has_duplicates FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c')} AND c.batch_id=$1 AND c.duplicate_of IS NULL AND c.review_note NOT IN('${REMOVED_FROM_BATCH_NOTE}','${EXACT_DUPLICATE_NOTE}') AND ($2::text[] IS NULL OR c.id::text=ANY($2::text[])) ORDER BY ordinal`,[batch.id,only])).rows;
+   const rows=(await activeBookReader(db).query(`SELECT c.id,c.batch_id,c.ordinal,c.filename,c.image_hash,c.ocr_text,c.confidence,c.raw_fields,c.draft,c.status,c.revision,c.checked_by,c.checked_at,c.logbook_id,c.error,c.created_at,c.page_count,c.expected_pages,c.review_note,l.book_no,l.data AS saved_data,l.revision AS saved_revision,l.deleted_at AS logbook_deleted_at,EXISTS(SELECT 1 FROM mis_scan_cards dup WHERE dup.batch_id=$1 AND dup.duplicate_of IS NOT NULL) AS has_duplicates FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c',{joinedBook:true})} AND c.batch_id=$1 AND c.duplicate_of IS NULL AND c.review_note NOT IN('${REMOVED_FROM_BATCH_NOTE}','${EXACT_DUPLICATE_NOTE}') AND ($2::text[] IS NULL OR c.id::text=ANY($2::text[])) ORDER BY ordinal`,[batch.id,only])).rows;
    lap('card-rows');
    // A partial read can have no selected cards even when the batch has duplicates.
    const duplicates=rows[0]?.has_duplicates===false?[]:await listDuplicateCards(db,batch.id);
@@ -898,7 +898,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
     if(card.revision!==req.body.revision)fail('Card changed. Reload before automatic saving.',409);
     card.draft=await applyBatchContext(c,batch.expected_context,card.draft);
     requireLogBookSite(req.logBookScope,card.draft.location);
-    const check=await checkScanCard(c,batch.kind,card,undefined,{enforceEmployeeSite:req.logBookScope.sites!==null,context:batch.expected_context,masters});
+    const check=await checkScanCard(c,batch.kind,card,undefined,{enforceEmployeeSite:req.logBookScope.sites!==null,context:batch.expected_context,masters,transactional:true});
     const issueOptions=await scanIssueOptions(c,batch,issueMasters,masters.attach);
     if(!canAutoSaveScanCard({...card,checks:check},batch.kind,issueOptions,isLmvScan(batch)))fail('Correct the card before saving: '+[...new Set([...check.errors,...check.warnings,...Object.values(manualScanIssues(card.draft,batch.kind,card.raw_fields,issueOptions,isLmvScan(batch)))])].join(' '),409);
     const data={...check.data,...scanSheetField(batch,card.draft),meterCorrectionHistory:card.raw_fields?.meterCorrectionHistory||[],scanCardNumber:check.number||null,scanCardId:card.id,scanBatchId:batch.id,scanEntrySource:card.raw_fields?.entrySource||undefined,scanSaveMode:'automatic-validation',autoSavedBy:actor,autoSavedAt:new Date().toISOString()};

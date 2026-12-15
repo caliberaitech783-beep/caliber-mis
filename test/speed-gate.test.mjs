@@ -45,15 +45,16 @@ const CARDS=6,DAY='2026-12-19',SITE='Sasti OC',OTHER_SITES=9,SHORT_DAYS=10,LONG_
 const MASTER_READ=/^\s*SELECT id,master_name,record_data FROM master_records WHERE master_name=ANY\(\$1::text\[\]\) ORDER BY id\s*$/;
 const CARD_TABLES=['mis_scan_cards','mis_log_books','mis_vlb_batch_entries'];
 
-async function shift(historyDays,{benchmark,CARDS=6}={}){
+export async function shift(historyDays,{benchmark,CARDS=6,postgres}={}){
  const previous=process.env.VLB_TWO_STAGE_BATCHES;delete process.env.VLB_TWO_STAGE_BATCHES;
- const db=new PGlite();
+ const db=postgres?.db??new PGlite();
  await db.exec(`CREATE TABLE master_records(id BIGINT PRIMARY KEY,master_name TEXT,record_data JSONB);
   CREATE TABLE data_revisions(revision_key TEXT PRIMARY KEY,revision BIGINT NOT NULL DEFAULT 1,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
   INSERT INTO data_revisions(revision_key) VALUES('master-data');
   CREATE FUNCTION bump_data_revision() RETURNS TRIGGER AS $$ BEGIN UPDATE data_revisions SET revision=revision+1 WHERE revision_key=TG_ARGV[0];RETURN NULL;END;$$ LANGUAGE plpgsql;
   CREATE TRIGGER master_records_revision_trigger AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON master_records FOR EACH STATEMENT EXECUTE FUNCTION bump_data_revision('master-data');`);
  await db.exec(LOG_BOOK_SCHEMA);
+ if(postgres)await postgres.secure();
  const masters=[{id:3,master_name:'Shift Master',record_data:{site:SITE,shiftName:'Shift A',shiftCode:'I',startTime:'06:00',endTime:'14:00'}},{id:5,master_name:'Equipment master',record_data:{category:'Equipment',door:'LPC01',equipmentName:'LPC01',currentLocation:SITE}}];
  for(let i=0;i<CARDS;i++)masters.push({id:1000+i,master_name:'Equipment master',record_data:{category:'Vehicle',door:'V'+(400+i),currentLocation:SITE}});
  for(let i=0;i<200;i++)masters.push({id:50000+i,master_name:'Equipment master',record_data:{category:'Vehicle',door:'X'+(400+i),currentLocation:'Site '+(1+i%OTHER_SITES)}});
@@ -65,11 +66,11 @@ async function shift(historyDays,{benchmark,CARDS=6}={}){
  const run=(q,a)=>q.includes('pg_advisory_xact_lock')?Promise.resolve({rows:[]}):!a&&q.includes(';')?db.exec(q):db.query(q,a);
  const query=(q,a)=>{if(log)log.push({q:String(q),a});return run(q,a);};
  let tail=Promise.resolve();
- const pool={query,connect:async()=>{const before=tail;let done;tail=new Promise(r=>done=r);await before;return {query,release(){done();}};}};
- const app=express();app.use(express.json({limit:'20mb'}));
+ const pool=postgres?.pool??{query,connect:async()=>{const before=tail;let done;tail=new Promise(r=>done=r);await before;return {query,release(){done();}};}};
+ const app=express();if(postgres)app.use(postgres.context);app.use(express.json({limit:'20mb'}));
  const numberOf=image=>Number(Buffer.from(image).toString('latin1').match(/card(\d+)$/)?.[1]??0);
  const ocr={recognize:async image=>({text:cardText(numberOf(image)),confidence:91}),close(){}};
- const requireSession=(req,res,next)=>{req.session={login:'test-admin',role:'super',permissions:{adminLevel:'admin'}};next();};
+ const requireSession=(req,res,next)=>{req.session={login:postgres?req.headers['x-bench-user']||'test-admin':'test-admin',role:'super',permissions:{adminLevel:'admin'}};next();};
  const books=registerLogBooks(app,{pool,requireSession,requireAdministrator:(req,res,next)=>next(),getSiteScope:async()=>({sites:null})});
  const service=registerBulkCardScanning(app,{pool,requireSession,requireAdministrator:(req,res,next)=>next(),ocr,localDrafts:true,getSiteScope:async()=>({sites:null}),readHours:async()=>({breakdownHours:1,availabilityHours:6,idleHours:2})});
  await service.start();
@@ -94,6 +95,11 @@ async function shift(historyDays,{benchmark,CARDS=6}={}){
   // Two cards of the shift are saved first: the history is made from them.
   for(const card of cards.slice(0,2)){const r=await call('/api/scan-cards/'+card.id+'/auto-save','POST',{revision:card.revision});assert.equal(r.status,200,JSON.stringify(r.data));}
   await addHistory(db,{historyDays,entryId,vlbBatch});
+  if(postgres){
+   // Do not run retention DDL while the synthetic history is bulk-loaded.
+   books.stopBatchRetention?.();
+   await postgres.prepare(DAY);
+  }
 
   const tableRows=async()=>{await db.query('SELECT pg_stat_force_next_flush()');return new Map((await db.query('SELECT relname,COALESCE(seq_tup_read,0)::bigint AS seq,COALESCE(idx_tup_fetch,0)::bigint AS idx FROM pg_stat_user_tables')).rows.map(r=>[r.relname,{seq:Number(r.seq),idx:Number(r.idx)}]));};
   const measure=async(name,path,method='GET',body)=>{
@@ -186,7 +192,9 @@ async function addHistory(db,{historyDays,entryId,vlbBatch}){
  await db.exec('ANALYZE');
 }
 
-if(process.env.MIS_LOCAL_BENCH==='1'){
+if(process.env.MIS_ISOLATED_SHIFT==='1'&&process.argv[1]?.endsWith('mis-isolated-shift.mjs')){
+ // The local PostgreSQL driver invokes shift after loading this module.
+}else if(process.env.MIS_LOCAL_BENCH==='1'){
  const {run}=await import('../scripts/mis-local-benchmark.mjs');
  await run(shift);
 }else test('speed gate: the seven site actions do not read more as the history grows, and stay within their statement budget',{timeout:240000},async()=>{

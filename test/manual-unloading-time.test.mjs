@@ -79,7 +79,7 @@ test('the screen is told the open trip of the previous card',async()=>{
 test('the save, the answer and the two screens carry it',()=>{
  const read=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
  const save=read('server/routes/log-book.mjs');
- assert.match(save,/await addManualUnloading\(client,data,input,\{recordId\}\)/);
+ assert.match(save,/await addManualUnloading\(client,data,input,\{recordId,lock\}\)/);
  assert.ok(save.indexOf('addManualUnloading(client,data,input')<save.indexOf('assertTripTimesInOrder(data);'),'the row is added before the times are judged');
  assert.match(save,/row\.manualUnloading===true&&!loadingTime&&unloadingTime\?\{manualUnloading:true\}/);
  assert.match(save,/openTrip:openTripAnswer\(await openTripBefore\(/);

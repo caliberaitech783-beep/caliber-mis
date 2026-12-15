@@ -14,7 +14,18 @@ export function verifyServerStart({root=process.cwd(),entry='server.mjs',timeout
    DISABLE_SCHEDULED_JOBS:'true',LOCAL_SCAN_ENABLED:'false',PORT:'0',LISTEN_HOST:'127.0.0.1'
   },stdio:['ignore','pipe','pipe']});
   let output='',settled=false;
-  const finish=error=>{if(settled)return;settled=true;clearTimeout(timer);child.kill('SIGKILL');error?reject(error):resolve();};
+  const finish=error=>{
+   if(settled)return;
+   settled=true;
+   clearTimeout(timer);
+   // The Windows process may still hold the fixture and its working directory
+   // after kill() returns. Release those handles before the next check.
+   const complete=()=>error?reject(error):resolve();
+   if(child.exitCode!==null||child.signalCode!==null||!child.pid)return complete();
+   const watchdog=setTimeout(()=>reject(Error('Release check process did not stop')),5000);
+   child.once('close',()=>{clearTimeout(watchdog);complete()});
+   child.kill('SIGKILL');
+  };
   const timer=setTimeout(()=>finish(Error('Release server did not start within '+timeoutMs+' ms. '+output.slice(-3000))),timeoutMs);
   const collect=chunk=>{output=(output+chunk).slice(-12000);if(/CALIBER ERP listening on port 0/.test(output))finish();};
   child.stdout.on('data',collect);child.stderr.on('data',collect);
