@@ -15,6 +15,11 @@ export const VLB_TRIP_HANDOVER_SCHEMA=`
  ON mis_log_books (site,book_date)
  WHERE book_type='vehicle' AND deleted_at IS NULL AND mis_vlb_has_handover_trip(data);
 
+ -- The open-trip lookup of the batch page reads only location and door of cards with an open trip (15 Dec 2026).
+ CREATE INDEX IF NOT EXISTS mis_log_books_vlb_handover_door
+ ON mis_log_books ((data->>'location'),(data->>'door'),id)
+ WHERE book_type='vehicle' AND deleted_at IS NULL AND mis_vlb_has_handover_trip(data);
+
  CREATE INDEX IF NOT EXISTS mis_log_books_date_site
  ON mis_log_books (book_date,site);
 `;
