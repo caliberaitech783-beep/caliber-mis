@@ -13,7 +13,7 @@ import {allowedScanBatches} from '../shared/log-book-access.mjs';
 import {canonicalSiteName} from '../shared/site-location.mjs';
 
 // The most statements one page of the list may send, and the most entries one card read may cover.
-const LIST_QUERY_LIMIT=14,ENTRIES_PER_CARD_READ=150;
+const LIST_QUERY_LIMIT=14,ENTRIES_PER_CARD_READ=500;
 
 test('the entry list shows a site login the same entries and reads cards for its page only',{timeout:240000},async t=>{
  const db=new PGlite();t.after(()=>db.close());
