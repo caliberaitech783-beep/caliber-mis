@@ -1,5 +1,5 @@
 import {normalizedSiteSql,siteSqlSpellings} from './site-location-sql.mjs';
-import {activeBookReader} from './active-log-books.mjs';
+import {activeBookReader,activeLogBookFilter} from './active-log-books.mjs';
 import {operationalDate} from './operational-start.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {isUnloadingOnlyTrip} from './trip-card-rules.mjs';
@@ -93,12 +93,72 @@ export function linkWithPartners(records,partners=[]){
  return records.map(row=>linked.get(String(row.id)));
 }
 
-export async function withVlbTripHandovers(client,records,permittedSites=null){
+// Partner cards kept between reads (15 Dec 2026). Opening a VLB batch read, for every vehicle of the batch with a trip
+// waiting for its other half, every such card of that vehicle since 1 Nov in full: on live 1 s typical and 2.6 s at worst
+// of the page, and the whole cards parsed again at every build. Those cards are mostly days old and do not change, so the
+// server keeps what the linker reads of each (the fields below) under the card's row version (xmin and ctid: every
+// update, also two in one transaction, gives a version of its own). The cards are found by the same query as before,
+// which now also answers each card's version; only a card new or changed since it was kept is read in full.
+// The query reads the table with ONLY and the active-card filter written in (activeLogBookFilter), because the active
+// reader's subquery hides the row version; the cards found are the same.
+// The server turns it on once (useHandoverPartnerCache in server.mjs) for its one database. Anything else (tests, the
+// scan engines, the speed bench, which start more than one database in one process) reads as before.
+export const PARTNER_CARD_FIELDS=['location','door','bookDate','masterShiftStart','timeMode','employeeId','employeeName','shiftId'];
+export const PARTNER_TRIP_FIELDS=['tripCount','loadingTime','unloadingTime','timeEstimates'];
+const own=(object,key)=>Object.prototype.hasOwnProperty.call(object,key);
+const pickOwn=(object,fields)=>{const out={};for(const key of fields)if(own(object,key))out[key]=object[key];return out;};
+// What the linker reads of a partner, exactly: a missing key stays missing and a null stays null.
+export function partnerData(data){
+ if(!data||typeof data!=='object'||Array.isArray(data))return data;
+ const out=pickOwn(data,PARTNER_CARD_FIELDS);
+ if(own(data,'trips'))out.trips=Array.isArray(data.trips)?data.trips.map(row=>row&&typeof row==='object'&&!Array.isArray(row)?pickOwn(row,PARTNER_TRIP_FIELDS):row):data.trips;
+ return out;
+}
+const VERSION_SQL="xmin::text||':'||ctid::text";
+// The cards kept as text (each read gets cards of its own, in little memory), up to maxCards, the oldest used dropped
+// first. A card dropped is read again when it is wanted.
+export function createPartnerCache({maxCards=100000}={}){
+ const cards=new Map(),stats={reads:0,cardsRead:0,cardsKept:0};
+ const keep=(key,value)=>{cards.delete(key);cards.set(key,value);while(cards.size>maxCards)cards.delete(cards.keys().next().value);};
+ return {cards,stats,keep};
+}
+let activeCache=null;
+export function useHandoverPartnerCache(cache=createPartnerCache()){activeCache=cache;return cache;}
+export const handoverPartnerCacheStats=()=>activeCache?{...activeCache.stats,cards:activeCache.cards.size}:null;
+async function cachedPartners(client,records,keys,permittedSites,cache){
+ const reader=activeBookReader(client),active=await activeLogBookFilter(client);
+ cache.stats.reads++;
+ const candidates=(await reader.query(`SELECT data->>'location' AS location,data->>'door' AS door,array_agg(id::text) AS ids,array_agg(${VERSION_SQL}) AS versions FROM ONLY mis_log_books
+ WHERE ${active} AND book_type='vehicle' AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND ($1::text[] IS NULL OR site=ANY($1::text[]))
+ AND ${normalizedSiteSql("data->>'location'")}=ANY($2::text[])
+ AND mis_vlb_has_handover_trip(data)
+ GROUP BY data->>'location',data->>'door'`,[permittedSites,siteSqlSpellings(records.map(record=>record.data?.location).filter(Boolean))])).rows;
+ const wanted=new Map();
+ for(const row of candidates)if(keys.has(keyFor(row)))row.ids.forEach((id,i)=>wanted.set(id,row.versions[i]));
+ const out=[],missing=[];
+ for(const [id,version] of wanted){const kept=cache.cards.get(id);if(kept?.version===version){out.push(JSON.parse(kept.text));cache.keep(id,kept);}else missing.push(id);}
+ cache.stats.cardsKept+=out.length;
+ if(missing.length){
+  // The uncached read's partner query, with the version: a card changed since it was found is answered as it is now.
+  const read=(await reader.query(`SELECT id,id::text AS key,${VERSION_SQL} AS version,book_no,book_type,data FROM ONLY mis_log_books WHERE ${active} AND id=ANY($1::bigint[]) AND book_type='vehicle' AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND ($2::text[] IS NULL OR site=ANY($2::text[]))`,[missing,permittedSites])).rows;
+  cache.stats.cardsRead+=read.length;
+  for(const row of read){const card={id:row.id,book_no:row.book_no,book_type:row.book_type,data:partnerData(row.data)};cache.keep(row.key,{version:row.version,text:JSON.stringify(card)});out.push(card);}
+ }
+ return out;
+}
+
+export async function withVlbTripHandovers(client,records,permittedSites=null,{cache=activeCache}={}){
  if(!records.length)return records;
  // Complete trips never enter the handover queue. Most manual saves need only
  // their own counts, not every historical card's trips and copied Pulse feed.
  const keys=handoverKeys(records);
  if(!keys.size)return linkVlbTripHandovers(records);
+ if(cache){
+  const partners=await cachedPartners(client,records,keys,permittedSites,cache);
+  const all=new Map(partners.map(row=>[String(row.id),row]));for(const row of records)all.set(String(row.id),row);
+  const linked=new Map(linkVlbTripHandovers([...all.values()]).map(row=>[String(row.id),row]));
+  return records.map(row=>linked.get(String(row.id)));
+ }
  // Match with the same JavaScript site/door rules as the linker. Fetch only
  // identity fields first so aliases and arbitrarily old open trips still work.
  const candidates=(await activeBookReader(client).query(`SELECT data->>'location' AS location,data->>'door' AS door,array_agg(id) AS ids FROM mis_log_books

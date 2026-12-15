@@ -1,4 +1,5 @@
 import {readEntryTransfers} from './server/services/log-book-transfer-history.mjs';
+import {useHandoverPartnerCache,handoverPartnerCacheStats} from './shared/vlb-trip-handover.mjs';
 import {activeBookReader} from './shared/active-log-books.mjs';
 import {registerLmvImport} from './server/routes/lmv-import.mjs';
 import {reportLane} from './server/services/report-lane.mjs';
@@ -294,6 +295,9 @@ app.use(compression({
   }
 }));
 const releaseHealth=releaseMonitor();
+// The batch page's trip handover read keeps the partner cards between reads, for this server's one database
+// (shared/vlb-trip-handover.mjs, 15 Dec 2026). MIS_HANDOVER_PARTNER_CACHE=off reads every card each time, as before.
+if(String(process.env.MIS_HANDOVER_PARTNER_CACHE||'').toLowerCase()!=='off')useHandoverPartnerCache();
 const workflowTimings=workflowSamples({onSlow:sample=>console.warn(JSON.stringify({event:'mis_speed_limit',...sample}))});
 const slowRequestThresholdMs=Math.max(250,Number(process.env.SLOW_REQUEST_THRESHOLD_MS||1000));
 app.use((req,res,next)=>{
@@ -8467,7 +8471,7 @@ const healthReporter=createHealthReporter({pool,telegram:telegramOutboxSender(po
 const speedAlarm=createSpeedAlarm({monitor:performanceMonitor,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),recipients:()=>healthReportLogins(pool)});
 app.get('/api/diagnostics/speed-test',requireSession,requireMisAdministrator,async(req,res,next)=>{
  try{
-  res.set('Cache-Control','no-store').json({...await healthReporter.preview(),speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats(),readLane:readLane.status(),workPriority:workPriorityQueue?.status(),vlbSideReads:sideReadStatus(),vlbPageReuse:pageReuseStatus()});
+  res.set('Cache-Control','no-store').json({...await healthReporter.preview(),speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats(),readLane:readLane.status(),workPriority:workPriorityQueue?.status(),vlbSideReads:sideReadStatus(),vlbPageReuse:pageReuseStatus(),handoverPartners:handoverPartnerCacheStats()});
  }catch(error){next(error);}
 });
 registerAutomationCentre(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram,exchangeFilingWatch});
