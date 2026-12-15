@@ -167,3 +167,53 @@
 .ct-dialog .ct-actions{justify-content:flex-end;margin-top:14px}
 .ct-dialog .ct-error{margin:10px 0 0;padding:8px 12px;border:1px solid #f3c1c6;border-radius:8px;background:#fff1f2;color:#991b1b}
 .ct-dialog .ct-sent{margin:0;padding:8px 12px;border:1px solid #b9e2cc;border-radius:8px;background:#eaf7f0;color:#14532d}
+
+/* Category transfer pop-up, drawn as the approved design (8 Dec 2026): layout and colour only. */
+.ct-dialog{width:min(620px,96vw);padding:0;border:0;border-radius:14px;font-family:"Segoe UI",system-ui,sans-serif;font-size:13px;overflow:auto}
+.ct-dialog>*:not(.ct-head){margin-left:20px;margin-right:20px}
+.ct-dialog .ct-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;border-bottom:1px solid #ece6f3}
+.ct-dialog .ct-head h2{margin:0;font-size:16px;font-weight:700;color:#1f1830}
+.ct-dialog .ct-x{width:28px;height:28px;border:0;border-radius:6px;background:transparent;color:#6b5f73;font-size:22px;line-height:1;cursor:pointer}
+.ct-dialog .ct-x:hover{background:#f1ebf7}
+.ct-dialog .ct-cap{display:block;color:#6b5f73;font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+.ct-dialog .ct-gapcap{margin-top:14px;margin-bottom:6px;color:#2b2233;font-size:12px;text-transform:none;letter-spacing:0}
+.ct-dialog .ct-machine{display:flex;justify-content:space-between;gap:16px;margin-top:14px;padding:12px 14px;border:1px solid #ecd9e6;border-radius:10px;background:#faf3f7}
+.ct-dialog .ct-machine-main{display:flex;flex-direction:column;gap:3px;min-width:0}
+.ct-dialog .ct-name{font-size:15px;color:#1f1830}
+.ct-dialog .ct-sub{color:#6b5f73;font-size:12px}
+.ct-dialog .ct-machine ul{max-height:120px;margin:4px 0 0;padding-left:18px}
+.ct-dialog .ct-machine-now{display:flex;flex-direction:column;align-items:flex-end;gap:4px;white-space:nowrap}
+.ct-dialog .ct-hrs{padding:1px 7px;border:1px solid #dfd6e9;border-radius:5px;background:#fff;font-size:11px;font-weight:600}
+.ct-dialog .ct-chip{display:inline-block;padding:1px 8px;border-radius:5px;font-size:11px;font-weight:700}
+.ct-dialog .ct-chip-vlb{background:#e3ecfd;color:#1e40af}.ct-dialog .ct-chip-elb{background:#d9f5ee;color:#0f766e}
+.ct-dialog .ct-chip-lmv{background:#fef0c7;color:#92400e}.ct-dialog .ct-chip-dlb{background:#ece6fb;color:#5b21b6}
+.ct-dialog .ct-choices{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.ct-dialog .ct-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:64px;padding:8px 6px;border:1px solid #ddd3e8;border-radius:10px;background:#fff;color:#2b2233;font:inherit;text-align:center;cursor:pointer}
+.ct-dialog .ct-tile strong{font-size:16px}
+.ct-dialog .ct-tile small{color:#6b5f73;font-size:10.5px;line-height:1.25}
+.ct-dialog .ct-tile:hover:not(:disabled){border-color:#522e90}
+.ct-dialog .ct-tile[aria-pressed="true"]{border:2px solid #522e90;background:#f3ecfb;color:#522e90}
+.ct-dialog .ct-tile:disabled{background:#f4f3f6;color:#a39bad;cursor:default}
+.ct-dialog .ct-tile:disabled small{color:#a39bad}
+.ct-dialog .ct-flow{display:flex;align-items:center;justify-content:center;gap:22px;margin-top:14px}
+.ct-dialog .ct-flow span{display:flex;flex-direction:column;align-items:center;gap:3px}
+.ct-dialog .ct-flow b{font-size:22px;color:#1f1830}.ct-dialog .ct-flow .ct-new{color:#c2410c}
+.ct-dialog .ct-flow i{color:#522e90;font-size:20px;font-style:normal}
+.ct-dialog label{margin-top:12px;color:#2b2233;font-size:12px;font-weight:700}
+.ct-dialog select,.ct-dialog textarea{border:1px solid #d9d0e3;border-radius:8px;background:#fff;color:#2b2233}
+.ct-dialog .ct-two{display:grid;grid-template-columns:1fr;gap:12px}
+.ct-dialog .ct-note{margin-top:12px;margin-bottom:0;padding:9px 12px;border-radius:8px;font-size:12px;line-height:1.45}
+.ct-dialog .ct-note-warn{border:1px solid #f1dca0;background:#fdf6dc;color:#5b4508}
+.ct-dialog .ct-note-info{border:1px solid #cfdcf3;background:#eef3fc;color:#243b63}
+.ct-dialog .ct-actions{margin-top:16px;margin-bottom:16px;padding-top:12px;border-top:1px solid #ece6f3}
+.ct-dialog .ct-btn{border-radius:8px}
+.ct-dialog .ct-error{margin-top:12px}
+.ct-dialog .ct-sent{margin-top:14px}
+.ct-dialog .ct-otpbox{position:relative;display:flex;gap:8px;margin-top:6px}
+.ct-dialog .ct-digit{display:flex;align-items:center;justify-content:center;width:46px;height:52px;border:1px solid #d9d0e3;border-radius:9px;background:#fff;font-size:24px;font-weight:700;color:#1f1830}
+.ct-dialog .ct-digit-on{border:2px solid #522e90}
+.ct-dialog .ct-otpbox .ct-otp{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;background:transparent;color:transparent;caret-color:transparent;letter-spacing:0;opacity:0}
+.ct-dialog .ct-valid{display:flex;align-items:center;justify-content:space-between;margin-top:10px;color:#6b5f73;font-size:12px}
+.ct-dialog .ct-valid b{color:#1f1830}
+.ct-dialog .ct-link{padding:3px 10px;border:1px solid #d9d0e3;border-radius:6px;background:#fff;color:#522e90;font:inherit;font-size:12px;cursor:pointer}
+.ct-dialog .ct-link:disabled{opacity:.5;cursor:default}
