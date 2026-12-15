@@ -15,13 +15,13 @@ test('next correction follows the visible queue and skips completed or processin
  assert.equal(nextScanReviewCard([rows[0],rows[5]],'1',[rows[0]]),null);
 });
 const source=readFileSync(new URL('../src/bulk-card-scanning.jsx',import.meta.url),'utf8');
-const handler=source.split('\n').find(line=>line.startsWith(' const review=async')).trim().replace(/^const review=/,'').replace(/;$/,'');
+const handler=source.slice(source.indexOf(' const review=async'),source.indexOf(' const posted=cards.filter',source.indexOf(' const review=async'))).trim().replace(/^const review=/,'').replace(/;$/,'');
 const persistHandler=source.slice(source.indexOf(' const persistCorrections='),source.indexOf(' useEffect(()=>{',source.indexOf(' const persistCorrections=')));
-function harness({fail=false,postFail=false,autosaving=false,last=false,contextBlocked=false}={}){
+function harness({switchBatch=false,mismatch=false,busy=0,refreshFail=false,fail=false,postFail=false,autosaving=false,last=false,contextBlocked=false}={}){
  const current={...card('1'),batch_id:'test'},next=card('2'),visible=last?[current]:[current,next],events=[];
  const location={href:'https://example.test/?batch=test&card=1&scanView=review#scan'};
  const dirtyRef={current:true},selectedRevision={current:'1:1'};
- const scope={SmartSelect: "select",contextBlocked,groupFilter:'brown',card:current,savingRef:{current:autosaving},autoSavingRef:{current:null},setNotice:v=>events.push(['notice',v]),setSavedCardId:()=>{},setBusy:v=>events.push(['busy',v]),setProgress:v=>events.push(['progress',v]),setError:v=>events.push(['error',v]),api:async(path,config)=>{events.push([config.method==='PUT'?'put':'post',path,JSON.parse(config.body)]);if(fail)throw Error('Save failed');if(config.method==='POST'){if(postFail)throw Error('Equipment is not assigned to this site');return {record:{id:9,book_no:'TEST/0001',data:{scanCardId:current.id,scanBatchId:'test'}},archive:null};}return {revision:2};},draft:{},draftRef:{current:{}},editBaseline:{current:{}},selectedCardRef:{current:current.id},setDraft:()=>{},mergeScanCorrections,saveScanCorrections,editRevision:{current:1},checked:false,noTrips:false,localStorage:{removeItem:()=>{}},draftKey:id=>id,setDirty:()=>{},dirtyRef,load:async()=>{events.push(['load']);return visible.map(row=>row.id===current.id&&!postFail?{...row,status:'posted'}:row);},batch:{id:'test'},cardsView:{current:{cards:visible}},setConnectionError:v=>events.push(['connection',v]),list:async()=>events.push(['list']),nextScanReviewCard,remainingScanCards,applySavedScanCard,setCards:()=>{},setResults:()=>{},setArchiveResult:()=>{},filtered:visible,setAutosaveStatus:()=>{},selectedRevision,setSelected:id=>events.push(['selected',id]),window:{location,history:{replaceState:(_a,_b,url)=>{location.href=new URL(url,location.href).href;}}},reviewPage:true,navigateReview:()=>events.push(['overview'])};
+ const scope={activeRef:{current:'test'},isBusyAutoSaveError,autoSaveWithBusyRetry:(fn,opts)=>autoSaveWithBusyRetry(fn,{...opts,sleep:async()=>{if(switchBatch)scope.activeRef.current="other"}}),setRefreshNotice:v=>events.push(['refresh',v]),SmartSelect: "select",contextBlocked,groupFilter:'brown',card:current,savingRef:{current:autosaving},autoSavingRef:{current:null},setNotice:v=>events.push(['notice',v]),setSavedCardId:()=>{},setBusy:v=>events.push(['busy',v]),setProgress:v=>events.push(['progress',v]),setError:v=>events.push(['error',v]),api:async(path,config)=>{events.push([config.method==='PUT'?'put':'post',path,JSON.parse(config.body)]);if(fail)throw Error('Save failed');if(config.method==='POST'){if(busy-->0)throw Object.assign(Error('Busy'),{transient:true});if(postFail)throw Error('Equipment is not assigned to this site');return {record:{id:9,book_no:'TEST/0001',data:{scanCardId:mismatch?"other":current.id,scanBatchId:'test'}},archive:null};}return {revision:2};},draft:{},draftRef:{current:{}},editBaseline:{current:{}},selectedCardRef:{current:current.id},setDraft:()=>{},mergeScanCorrections,saveScanCorrections,editRevision:{current:1},checked:false,noTrips:false,localStorage:{removeItem:()=>{}},draftKey:id=>id,setDirty:()=>{},dirtyRef,load:async()=>{events.push(['load']);if(refreshFail)throw Object.assign(Error('Busy'),{transient:true});return visible.map(row=>row.id===current.id&&!postFail&&!mismatch?{...row,status:'posted'}:row);},batch:{id:'test'},cardsView:{current:{cards:visible}},setConnectionError:v=>events.push(['connection',v]),list:async()=>events.push(['list']),nextScanReviewCard,remainingScanCards,applySavedScanCard,setCards:()=>{},setResults:()=>{},setArchiveResult:()=>{},filtered:visible,setAutosaveStatus:()=>{},selectedRevision,setSelected:id=>events.push(['selected',id]),window:{location,history:{replaceState:(_a,_b,url)=>{location.href=new URL(url,location.href).href;}}},reviewPage:true,navigateReview:()=>events.push(['overview'])};
  return {run:new Function(...Object.keys(scope),persistHandler+'return ('+handler+')')(...Object.values(scope)),events,location,selectedRevision,dirtyRef};
 }
 test('successful explicit save advances after persistence and updates the card link',async()=>{
@@ -119,4 +119,44 @@ test('card navigation preserves unsaved corrections and never calls save or reje
   new Function(...Object.keys(scope),'return ('+line+')')(...Object.values(scope))('7');
   assert.deepEqual(changes,blocked==='none'?['7']:[]);assert.equal(new URL(location.href).searchParams.get('card'),blocked==='none'?'7':'5');
  }
+});
+import {autoSaveWithBusyRetry,isBusyAutoSaveError} from '../shared/scan-auto-save-retry.mjs';
+test('a failed background refresh does not stop saving or reload every entry',async()=>{
+ const h=harness({refreshFail:true});await h.run('save');
+ assert.ok(h.events.some(([k,v])=>k==='refresh'&&v.startsWith('Card saved.')));
+ assert.ok(h.events.some(([k])=>k==='selected'));
+ assert.ok(!h.events.some(([k,v])=>k==='list'||k==='connection'||(k==='error'&&v)));
+});
+test('manual save retries only the locked post with the same revision',async()=>{
+ const h=harness({busy:1});await h.run('save');
+ assert.equal(h.events.filter(([k])=>k==='put').length,1);
+ assert.deepEqual(h.events.filter(([k])=>k==='post').map(e=>e[2]),[{revision:2},{revision:2}]);
+ assert.ok(h.events.some(([k])=>k==='selected'));
+ assert.ok(!h.events.some(([k])=>k==='list'));
+});
+test('lost acknowledgements require server confirmation before advancing',async()=>{
+ for(const confirmed of [true,false]){
+  const h=harness({busy:5,postFail:!confirmed});await h.run('save');
+  assert.equal(h.events.filter(([k])=>k==='post').length,3);
+  assert.equal(h.events.filter(([k])=>k==='load').length,1);
+  assert.equal(h.events.some(([k])=>k==='selected'),confirmed);
+  assert.equal(h.events.some(([k,v])=>k==='error'&&v.includes('could not be confirmed')),!confirmed);
+ }
+});
+test('validation refusal is never retried',async()=>{
+ const h=harness({postFail:true});await h.run('save');
+ assert.equal(h.events.filter(([k])=>k==='post').length,1);
+ assert.ok(h.events.some(([k,v])=>k==='error'&&v.includes('Equipment')));
+});
+test('leaving the batch during retry prevents a second post and stale navigation',async()=>{
+ const h=harness({busy:1,switchBatch:true});await h.run('save');
+ assert.equal(h.events.filter(([k])=>k==='post').length,1);
+ assert.ok(!h.events.some(([k])=>['selected','overview','load','list'].includes(k)));
+ assert.deepEqual(h.events.at(-2),['busy',false]);
+});
+test('a mismatched record cannot confirm the selected card',async()=>{
+ const h=harness({mismatch:true});await h.run('save');
+ assert.equal(h.events.filter(([k])=>k==='load').length,1);
+ assert.ok(h.events.some(([k,v])=>k==='error'&&v.includes('could not be confirmed')));
+ assert.ok(!h.events.some(([k])=>['selected','overview'].includes(k)));
 });

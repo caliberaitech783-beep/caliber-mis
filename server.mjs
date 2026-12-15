@@ -291,7 +291,7 @@ app.use(compression({
 }));
 const slowRequestThresholdMs=Math.max(250,Number(process.env.SLOW_REQUEST_THRESHOLD_MS||1000));
 app.use((req,res,next)=>{
-  const startedAt=process.hrtime.bigint();
+  const startedAt=process.hrtime.bigint();req.requestStartedNs=startedAt;
   // 'close' also fires for requests the browser abandoned, so none stay "running".
   if(req.path.startsWith('/api/')){const finish=performanceMonitor.beginRequest(req.method,req.path);res.on('close',()=>finish(res.statusCode));}
   const originalEnd=res.end;
@@ -9219,7 +9219,7 @@ app.use((error,req,res,next)=>{
 // Transient database failures become a 503 with Retry-After so the UI retries
 // silently; route errors that carry a status keep it; anything else is a 500
 // with a message that tells the user what to do next.
-app.use(serverErrorHandler());
+app.use(serverErrorHandler({pool}));
 
 // Azure's default warmup accepts any HTTP answer, including an error page.
 // Bind only after schema, site security and scan services are ready, so a new
