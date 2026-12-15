@@ -1,4 +1,4 @@
-// The answer by hand of a VLB, ELB or LMV machine that has no card in a batch and nothing in Pulse-1 (owner, 25 Nov 2026;
+// The answer by hand of a VLB, ELB, LMV or DLB machine that has no card in a batch and nothing in Pulse-1 (owner, 25 Nov 2026;
 // ELB and several machines in one save, 26 Nov 2026): an idle reason, or a breakdown Pulse-1 has no entry for. (Answers
 // saved as 'pulse' by an earlier version still count.) One answer per batch and machine. A card saved later for the
 // machine wins over it (shared/batch-fleet-coverage.mjs); nothing here writes a card.
@@ -6,17 +6,23 @@ import {batchVehicles} from './batch-vehicles.mjs';
 import {ANSWER_BOOKS,IDLE_REASONS,HAND_ANSWERS,idleAnswerIssue,answerMachineIssue,isLmvDieselGenerator} from '../../shared/batch-fleet-coverage.mjs';
 
 import {lmvExcludedFromBatch,LMV_NOT_IN_SHIFT_B} from '../../shared/duty-shift.mjs';
+import {batchDrillPeriods} from '../../shared/drill-batch-shift.mjs';
+
+// A drill is answered only in a batch its Day or Night shift starts in (shared/drill-batch-shift.mjs).
+export const DLB_NOT_IN_BATCH='No drill shift starts in this batch, so its drills take no answer here. Answer them in the batch their Day or Night shift starts in.';
+const dlbExcluded=batch=>!batchDrillPeriods(batch.shift,{site:batch.site}).length;
 
 export const BATCH_MACHINE_ANSWER_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_batch_machine_answers(
-  batch_id UUID NOT NULL REFERENCES mis_vlb_batches(id) ON DELETE CASCADE,asset_id BIGINT NOT NULL,book TEXT NOT NULL CHECK(book IN ('vlb','elb','lmv')),
+  batch_id UUID NOT NULL REFERENCES mis_vlb_batches(id) ON DELETE CASCADE,asset_id BIGINT NOT NULL,book TEXT NOT NULL CHECK(book IN ('vlb','elb','lmv','dlb')),
   status TEXT NOT NULL,reason TEXT NOT NULL DEFAULT '',breakdown_hours NUMERIC,shift_hours NUMERIC,pulse JSONB,
   saved_by TEXT NOT NULL,saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(batch_id,asset_id));
  -- A table made before 26 Nov 2026 allowed only VLB and LMV: let ELB in too, once.
  DO $$BEGIN
-  IF EXISTS(SELECT 1 FROM pg_constraint WHERE conname='mis_batch_machine_answers_book_check' AND pg_get_constraintdef(oid) NOT LIKE '%elb%') THEN
+  -- 15 Dec 2026: and DLB (a drill answered on the batch's machine roster), once.
+  IF EXISTS(SELECT 1 FROM pg_constraint WHERE conname='mis_batch_machine_answers_book_check' AND pg_get_constraintdef(oid) NOT LIKE '%dlb%') THEN
    ALTER TABLE mis_batch_machine_answers DROP CONSTRAINT mis_batch_machine_answers_book_check;
-   ALTER TABLE mis_batch_machine_answers ADD CONSTRAINT mis_batch_machine_answers_book_check CHECK(book IN ('vlb','elb','lmv'));
+   ALTER TABLE mis_batch_machine_answers ADD CONSTRAINT mis_batch_machine_answers_book_check CHECK(book IN ('vlb','elb','lmv','dlb'));
   END IF;
  END$$;
 `;
@@ -44,7 +50,8 @@ async function answerAssets(client,batch,book,ids,transfers){
 async function checkMachine(client,batch,assetId,book,transfers){
  if(batch.closed_at)fail('Batch '+batch.name+' is closed. Reopen it before changing a machine answer.',409);
  if(book==='lmv'&&lmvExcludedFromBatch(batch))fail(LMV_NOT_IN_SHIFT_B,409);
- if(!ANSWER_BOOKS.includes(book))fail('Only a VLB, ELB or LMV machine takes an answer here.',400);
+ if(book==='dlb'&&dlbExcluded(batch))fail(DLB_NOT_IN_BATCH,409);
+ if(!ANSWER_BOOKS.includes(book))fail('Only a VLB, ELB, LMV or DLB machine takes an answer here.',400);
  const asset=(await answerAssets(client,batch,book,[assetId],transfers)).get(String(assetId));
  const issue=answerMachineIssue(asset,{site:batch.site,book});
  if(issue)fail(issue,409);
@@ -84,6 +91,7 @@ export async function saveBulkAnswers(client,batch,input={},actor,transfers){
  const book=text(input.book),status=text(input.status),reason=text(input.reason),ids=bulkAssetIds(input.assetIds);
  if(batch.closed_at)fail('Batch '+batch.name+' is closed. Reopen it before changing a machine answer.',409);
  if(book==='lmv'&&lmvExcludedFromBatch(batch))fail(LMV_NOT_IN_SHIFT_B,409);
+ if(book==='dlb'&&dlbExcluded(batch))fail(DLB_NOT_IN_BATCH,409);
  const found=await answerAssets(client,batch,book,ids,transfers);
  const refused=ids.map(id=>({id,asset:found.get(id),issue:answerMachineIssue(found.get(id),{site:batch.site,book})})).filter(one=>one.issue);
  if(refused.length){

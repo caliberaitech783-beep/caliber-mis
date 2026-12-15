@@ -11,6 +11,10 @@ export const COVERAGE_BOOKS=Object.freeze([
  {key:'vlb',kind:'vehicle',label:'VLB'},
  {key:'elb',kind:'equipment',label:'ELB'},
  {key:'lmv',kind:'lmv',label:'LMV'},
+ // Owner, 15 Dec 2026: "I NEED THE MACHINE ROASTER FOR LMV AND DLV", chosen "Batch page: add DLB". The drills of the site
+ // are listed and answered like the other books, but a Drill Log Book stays optional (27 Nov 2026): DLB never stops
+ // Lock VLB, Lock LMV or Close batch (`optional`). Shown only in a batch a drill shift starts in (drill-batch-shift.mjs).
+ {key:'dlb',kind:'dlb',label:'DLB',optional:true},
 ]);
 
 const text=value=>String(value??'').trim();
@@ -33,7 +37,7 @@ export const IDLE_REASONS=Object.freeze({
 const {used_shift1_12h,custom,...BASE_IDLE}=IDLE_REASONS;
 export const HAND_ANSWERS=Object.freeze({...BASE_IDLE,breakdown_not_in_pulse:'Breakdown not in Pulse-1',used_shift1_12h,custom});
 export const ANSWER_LABELS=Object.freeze({card:'Card saved',pulse:'Breakdown / maintenance (Pulse-1)',pulse_idle:'Idle in Pulse-1',pulse_partial:'Part-shift breakdown in Pulse-1: card needed',...HAND_ANSWERS});
-export const ANSWER_BOOKS=Object.freeze(['vlb','elb','lmv']);
+export const ANSWER_BOOKS=Object.freeze(['vlb','elb','lmv','dlb']);
 export const MIN_REASON_LENGTH=3;
 const ANSWERED=new Set(['card','pulse','pulse_idle',...Object.keys(HAND_ANSWERS)]);
 
@@ -50,7 +54,7 @@ export function rosterCode(row={}){
 
 // The error for an answer by hand, '' when it can be saved.
 export function idleAnswerIssue({book,status,reason,reasonOptional=false}={}){
- if(!ANSWER_BOOKS.includes(book))return 'Only a VLB, ELB or LMV machine takes an answer here.';
+ if(!ANSWER_BOOKS.includes(book))return 'Only a VLB, ELB, LMV or DLB machine takes an answer here.';
  if(!HAND_ANSWERS[status])return 'Choose why the machine has no card: '+Object.values(HAND_ANSWERS).join(', ')+'.';
  const written=text(reason);
  if(book==='lmv'&&reasonOptional&&status!=='custom'&&!written)return '';
@@ -77,7 +81,7 @@ export function isLmvDieselGenerator(asset={}){
  return values.some(value=>/^DG(?:\s*[-/]?\s*\d|\s*$)/i.test(text(value))||/\bdiesel\s+generator\b/i.test(text(value)));
 }
 export const activeAsset=asset=>Boolean(asset)&&!asset.sourceMissing&&!RETIRED.test(text(asset.status||asset.equipmentStatus));
-const BOOK_OF_KIND={vehicle:'vlb',equipment:'elb',lmv:'lmv'};
+const BOOK_OF_KIND={vehicle:'vlb',equipment:'elb',lmv:'lmv',dlb:'dlb'};
 // The machine of the site that this book's answer may be saved for, or the reason it may not.
 export function answerMachineIssue(asset,{site,book}={}){
  if(!asset)return 'This machine is not in the Equipment Master.';
@@ -89,7 +93,7 @@ export function answerMachineIssue(asset,{site,book}={}){
 
 // The machines the Equipment Master puts at the site, per book.
 export function siteRoster(assets=[],site){
- const canonical=canonicalSiteName(site),roster={vehicle:[],equipment:[],lmv:[]};
+ const canonical=canonicalSiteName(site),roster={vehicle:[],equipment:[],lmv:[],dlb:[]};
  for(const asset of assets){
   if(!activeAsset(asset)||canonicalSiteName(assetSite(asset))!==canonical)continue;
   const kind=assetCoverageKind(asset);
@@ -142,7 +146,7 @@ function bookCoverage(book,roster,answers,assets,saved=new Map(),pulse=null){
  return {book:book.key,label:book.label,total:atSite.length,answered:count(answer=>Boolean(answer)),
   cards:count(answer=>answer==='card'),pulse:count(answer=>answer==='pulse'),idle:count(answer=>answer==='pulse_idle'||Boolean(IDLE_REASONS[answer])),
   codes:Object.fromEntries(Object.keys(ROSTER_CODES).map(code=>[code,atSite.filter(row=>row.code===code).length])),
-  otherSite:all.filter(row=>!row.atSite).length,remaining:missing.length,missing,complete:missing.length===0,rows:all,takesAnswers:ANSWER_BOOKS.includes(book.key)};
+  otherSite:all.filter(row=>!row.atSite).length,remaining:missing.length,missing,complete:missing.length===0,rows:all,takesAnswers:ANSWER_BOOKS.includes(book.key),optional:Boolean(book.optional)};
 }
 
 function cardAnswers(records){
@@ -161,7 +165,7 @@ function cardAnswers(records){
 // VLB, ELB and LMV machines, [{book,assetId,status,reason,breakdownHours,...}].
 // pulse: Pulse-II's copy of Pulse's breakdown list and the batch's shift, {rows,window,now,readAt,error}; without it the
 // page says Pulse-1 could not be read and machines are answered by card or by hand only.
-export function batchFleetCoverage({assets=[],site,vlbRecords=[],lmvRecords=[],elbFleet=[],elbRecords=[],answers=[],pulse=null,includeLmv=true}={}){
+export function batchFleetCoverage({assets=[],site,vlbRecords=[],lmvRecords=[],elbFleet=[],elbRecords=[],dlbRecords=[],answers=[],pulse=null,includeLmv=true,includeDlb=false}={}){
  const index=new Map(assets.map(asset=>[String(asset.id),asset]));
  const roster=siteRoster(assets,site);
  const savedFor=book=>new Map(answers.filter(one=>one.book===book).map(one=>[String(one.assetId),one]));
@@ -186,11 +190,15 @@ export function batchFleetCoverage({assets=[],site,vlbRecords=[],lmvRecords=[],e
   vlb:bookCoverage(COVERAGE_BOOKS[0],roster.vehicle,cardAnswers(vlbRecords),index,savedFor('vlb'),pulseFor(roster.vehicle)),
   elb:bookCoverage(COVERAGE_BOOKS[1],elbRoster,elbAnswers,index,savedFor('elb'),pulseFor(elbRoster)),
   ...(includeLmv?{lmv:bookCoverage(COVERAGE_BOOKS[2],roster.lmv,cardAnswers(lmvRecords),index,savedFor('lmv'),pulseFor(roster.lmv))}:{}),
+  ...(includeDlb?{dlb:bookCoverage(COVERAGE_BOOKS[3],roster.dlb,cardAnswers(dlbRecords),index,savedFor('dlb'),pulseFor(roster.dlb))}:{}),
  };
- const warnings=Object.values(books).filter(book=>!book.complete).map(coverageWarning);
- return {mode:'warning',books,complete:!warnings.length,warnings,idleReasons:HAND_ANSWERS,rosterCodes:ROSTER_CODES,answerLabels:ANSWER_LABELS,pulseRead};
+ // `complete` and `warnings` count only the books that need an answer; an optional book (DLB) has a line of its own.
+ const warnings=Object.values(books).filter(book=>!book.optional&&!book.complete).map(coverageWarning);
+ const optionalWarnings=Object.values(books).filter(book=>book.optional&&!book.complete).map(book=>coverageWarning(book)+' '+OPTIONAL_NOTE);
+ return {mode:'warning',books,complete:!warnings.length,warnings,optionalWarnings,idleReasons:HAND_ANSWERS,rosterCodes:ROSTER_CODES,answerLabels:ANSWER_LABELS,pulseRead};
 }
 
+export const OPTIONAL_NOTE='A Drill Log Book is optional: DLB does not stop Lock or Close batch.';
 export function coverageWarning(book){
  const shown=book.missing.slice(0,25).map(row=>row.door||row.assetId);
  const more=book.missing.length-shown.length;
