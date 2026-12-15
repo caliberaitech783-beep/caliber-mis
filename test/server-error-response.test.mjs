@@ -101,9 +101,19 @@ test('error logging excludes sign-in query codes, body-parser payloads and crede
 
 test('server.mjs uses the shared handler and survives idle pool errors and stray rejections', () => {
   assert.match(server, /import \{serverErrorHandler\} from '\.\/server\/middleware\/server-error-response\.mjs'/);
-  assert.match(server, /app\.use\(serverErrorHandler\(\)\)/);
+  assert.match(server, /app\.use\(serverErrorHandler\(\{pool\}\)\)/);
   assert.doesNotMatch(server, /res\.status\(500\)\.json\(\{error:'Server error'\}\)/);
   assert.match(server, /pool\.on\('error'/);
   assert.match(server, /process\.on\('unhandledRejection'/);
   assert.match(server, /app\.get\('\/api\/health'/);
+});
+test('503 diagnostics include the database code, elapsed time and pool counts only in logs',()=>{
+ const logs=[],pool={totalCount:12,idleCount:0,waitingCount:4};
+ const handler=serverErrorHandler({pool,log:(...args)=>logs.push(args)});
+ const res=fakeResponse();
+ handler(Object.assign(Error('busy'),{code:'53300'}),{method:'GET',path:'/api/scan-batches',requestStartedNs:process.hrtime.bigint()},res,()=>{});
+ assert.equal(logs[0][1].code,'53300');
+ assert.deepEqual(logs[0][1].pool,{total:12,idle:0,waiting:4});
+ assert.ok(logs[0][1].durationMs>=0);
+ assert.equal(res.body.pool,undefined);
 });

@@ -304,7 +304,7 @@ export default function BulkCardScanning({kind,session,ReportSection,vlbBatch,lo
   const masters=await api(optionsUrl);
   return lmv?withLmvEntrySite(masters,session,api):masters;
  };
- const api=(path,config={})=>scanReadWithRetry(async()=>{const r=await fetch(path,{...config,headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json',...config.headers}});return readScannerResponse(r,{mis:true});},{method:config.method||'GET',signal:config.signal,onRetry:()=>setRefreshNotice('The server is restarting or reconnecting. This entry will open automatically when it is ready.')});
+ const api=(path,config={},singleRetryLayer=false)=>scanReadWithRetry(async()=>{const r=await fetch(path,{...config,headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json',...config.headers}});return readScannerResponse(r,{mis:true});},{...(singleRetryLayer?{delays:[]}:{}),method:config.method||'GET',signal:config.signal,onRetry:()=>setRefreshNotice('The server is busy. Retrying the request automatically.')});
  // The headline is the same active saved-record count used by Create Batch.
  // Scan entry/image counts remain a separate operational breakdown.
  useEffect(()=>{
@@ -389,7 +389,7 @@ export default function BulkCardScanning({kind,session,ReportSection,vlbBatch,lo
  // work settles, and at least every SCAN_FULL_REFRESH_MAX_MS while partial reads continue.
  // Occasionally re-read pending checks even if progress is unchanged: the full card
  // read can requeue a check that never ran, while the slim poll cannot.
- const load=async(id,fresh=true,retryPending=false,cancel=null)=>{const prior=batchLoads.current.get(id);if(prior){if(!fresh)return prior;await prior.catch(()=>{});}fresh=fresh||loadedEntry.current!==id;const request=(async()=>{let d=await api('/api/scan-batches/'+id+(fresh?'':'?progress=1'),scanRefreshRequestOptions(fresh,cancel));if(activeRef.current!==id)return;if((d.batch.expected_context?.logBookKind==='lmv')!==lmv)throw Error('This scan entry belongs to a different log book.');if(vlbBatch&&d.batch.expected_context&&!sameVlbEntryContext(vlbBatch,d.batch.expected_context))throw Error('This scan entry belongs to another site, date or shift. Select a matching scan entry.');if(!fresh){const shown=cardsView.current.source,pendingIds=retryPending?shown.filter(row=>row.validationPending||row.raw_fields?.fleetReview?.error).map(row=>row.id):[],changed=scanProgressChanged(d.cards,shown)||pendingIds.length>0,partialAge=partialSince.current?Date.now()-partialSince.current:0;if(!changed&&!(partialSince.current&&!scanProgressActive(d.cards,{uploading:uploadingRef.current}))){setConnectionError('');setRefreshNotice('');setBatch(d.batch);setReader(current=>JSON.stringify(current?.outage||null)===JSON.stringify(d.reader?.outage||null)?current:d.reader||null);setCards(current=>mergeScanProgressStages(current,d.cards||[]));return cardsView.current.source;}const ids=changed&&shown?.length&&partialAge<SCAN_FULL_REFRESH_MAX_MS?[...new Set([...scanProgressChangedIds(d.cards,shown),...pendingIds])]:[];if(ids.length&&ids.length<=SCAN_PARTIAL_REFRESH_MAX){const part=await api('/api/scan-batches/'+id+'?cards='+ids.join(','),scanRefreshRequestOptions(true));if(activeRef.current!==id)return;const merged=part.partial?mergeScanCardRefresh(cardsView.current.source,d.cards,part.cards,ids):null;if(merged){partialSince.current||=Date.now();setConnectionError('');setRefreshNotice('');setBatch(d.batch);setContextGate(part.contextGate||null);setReader(part.reader||null);if(Array.isArray(part.duplicates))setDuplicates(part.duplicates);setCards(current=>mergeScanCardRefresh(current,d.cards,part.cards,ids)||merged);setSelected(current=>chooseScanCard(merged,current,new URLSearchParams(window.location.search).get('card'),{dirty:dirtyRef.current}));return merged;}}d=await api('/api/scan-batches/'+id,scanRefreshRequestOptions(true));if(activeRef.current!==id)return;}partialSince.current=0;if(loadedEntry.current!==id)setError('');loadedEntry.current=id;setConnectionError('');setRefreshNotice('');setBatch(d.batch);if(vlbBatch)rememberScanEntry(localStorage,logBookKind,vlbBatch.id,d.batch.id);setContextGate(d.contextGate||null);setStorage(d.storage||null);setReader(d.reader||null);if(Array.isArray(d.duplicates))setDuplicates(d.duplicates);if(!Array.isArray(d.cards))d.cards=[];setCards(current=>d.cards.map(c=>{const previous=current.find(v=>v.id===c.id);if(previous&&(previous.revision>c.revision||(previous.revision===c.revision&&previous.status==='posted'&&c.status!=='posted')))return previous;return c;}));setSelected(current=>chooseScanCard(d.cards,current,new URLSearchParams(window.location.search).get('card'),{dirty:dirtyRef.current}));return d.cards;})();batchLoads.current.set(id,request);try{return await request;}finally{if(batchLoads.current.get(id)===request)batchLoads.current.delete(id);}};
+ const load=async(id,fresh=true,retryPending=false,cancel=null,afterSave=false)=>{const prior=batchLoads.current.get(id);if(prior){if(!fresh)return prior;await prior.catch(()=>{});}fresh=fresh||loadedEntry.current!==id;const request=(async()=>{let d=await api('/api/scan-batches/'+id+(fresh?'':'?progress=1'),scanRefreshRequestOptions(fresh,cancel),afterSave);if(activeRef.current!==id)return;if((d.batch.expected_context?.logBookKind==='lmv')!==lmv)throw Error('This scan entry belongs to a different log book.');if(vlbBatch&&d.batch.expected_context&&!sameVlbEntryContext(vlbBatch,d.batch.expected_context))throw Error('This scan entry belongs to another site, date or shift. Select a matching scan entry.');if(!fresh){const shown=cardsView.current.source,pendingIds=retryPending?shown.filter(row=>row.validationPending||row.raw_fields?.fleetReview?.error).map(row=>row.id):[],changed=scanProgressChanged(d.cards,shown)||pendingIds.length>0,partialAge=partialSince.current?Date.now()-partialSince.current:0;if(!changed&&!(partialSince.current&&!scanProgressActive(d.cards,{uploading:uploadingRef.current}))){setConnectionError('');setRefreshNotice('');setBatch(d.batch);setReader(current=>JSON.stringify(current?.outage||null)===JSON.stringify(d.reader?.outage||null)?current:d.reader||null);setCards(current=>mergeScanProgressStages(current,d.cards||[]));return cardsView.current.source;}const ids=changed&&shown?.length&&partialAge<SCAN_FULL_REFRESH_MAX_MS?[...new Set([...scanProgressChangedIds(d.cards,shown),...pendingIds])]:[];if(ids.length&&ids.length<=SCAN_PARTIAL_REFRESH_MAX){const part=await api('/api/scan-batches/'+id+'?cards='+ids.join(','),scanRefreshRequestOptions(true));if(activeRef.current!==id)return;const merged=part.partial?mergeScanCardRefresh(cardsView.current.source,d.cards,part.cards,ids):null;if(merged){partialSince.current||=Date.now();setConnectionError('');setRefreshNotice('');setBatch(d.batch);setContextGate(part.contextGate||null);setReader(part.reader||null);if(Array.isArray(part.duplicates))setDuplicates(part.duplicates);setCards(current=>mergeScanCardRefresh(current,d.cards,part.cards,ids)||merged);setSelected(current=>chooseScanCard(merged,current,new URLSearchParams(window.location.search).get('card'),{dirty:dirtyRef.current}));return merged;}}d=await api('/api/scan-batches/'+id,scanRefreshRequestOptions(true));if(activeRef.current!==id)return;}partialSince.current=0;if(loadedEntry.current!==id)setError('');loadedEntry.current=id;setConnectionError('');setRefreshNotice('');setBatch(d.batch);if(vlbBatch)rememberScanEntry(localStorage,logBookKind,vlbBatch.id,d.batch.id);setContextGate(d.contextGate||null);setStorage(d.storage||null);setReader(d.reader||null);if(Array.isArray(d.duplicates))setDuplicates(d.duplicates);if(!Array.isArray(d.cards))d.cards=[];setCards(current=>d.cards.map(c=>{const previous=current.find(v=>v.id===c.id);if(previous&&(previous.revision>c.revision||(previous.revision===c.revision&&previous.status==='posted'&&c.status!=='posted')))return previous;return c;}));setSelected(current=>chooseScanCard(d.cards,current,new URLSearchParams(window.location.search).get('card'),{dirty:dirtyRef.current}));return d.cards;})();batchLoads.current.set(id,request);try{return await request;}finally{if(batchLoads.current.get(id)===request)batchLoads.current.delete(id);}};
  // The progress poll skips its turn while a correction save is in flight, so the save is not queued behind it.
  useEffect(()=>{const initial=new URLSearchParams(window.location.search).get('batch');if(initial&&/^[a-f0-9-]{36}$/i.test(initial)){activeRef.current=initial;const open=beginEntryOpen(openRef,initial);setOpeningEntry(initial);void load(initial,true,false,open.controller.signal).catch(e=>{if(!open.controller.signal.aborted)setConnectionError(scanEntryOpenError(e))}).finally(()=>{if(endEntryOpen(openRef,open))setOpeningEntry('')})}
  // Without an entry in the address (refresh, crash recovery, server update) the
@@ -565,7 +565,103 @@ const allocate=()=>allocation=allocation.then(async()=>{if(entryCount>=MAX_SCAN_
  const update=(key,value)=>{if(key==='manualBreakdownHours')bdFetchUnavailable.current=false;setDirty(true);setDraft(d=>{const next={...d,...(key!=='responseRecoveryConfirmed'&&card?.raw_fields?.responseRecoveryIssues?.length?{responseRecoveryConfirmed:false}:{}),[key]:key==='scanMachineSummary'?combineMachineSummary(normalizeScanEquipmentRows({...d,scanMachineSummary:value,machineNotationRuleVersion:1},options?.assets||[]).scanMachineSummary):key==='location'&&card?.raw_fields?.tripLocationRuleVersion===1?tripCardLocation(value):value,...(['trips','scanMachineSummary'].includes(key)?{machineNotationRuleVersion:1}:{}),...(['bookDate','assetId','doorText','location','shiftId','cardShift','shiftHours'].includes(key)?{manualBreakdownHours:''}:{}),extractionReviewFields:key==='extractionReviewFields'?value:(d.extractionReviewFields||[]).filter(k=>k!==key),meterReviewFields:key==='meterReviewFields'?value:(d.meterReviewFields||[]).filter(k=>k!==key),...(key==='scanMachineSummary'?{scanMachineSummarySource:'manual'}:{}),...(key==='doorText'?{assetId:''}:{}),...(key==='bookDate'?{bookDateSource:'manual'}:{}),...(kind==='vehicle'&&!lmv&&(key==='cardShift'||(key==='shiftId'&&card?.raw_fields?.shiftRuleVersion===1))?manualTripShiftPatch(key,value,options?.shifts||[]):{})};return kind==='vehicle'&&key==='trips'?completeScanTripDetails(next,card?.raw_fields):next;});setChecked(false)};
  // After a manual save the saved log book already describes the card, so the reviewer moves to the next
  // card at once; the full entry is re-read behind the scenes instead of holding the spinner.
- const review=async action=>{if(!card||autoSavingRef.current?.id===card.id)return;if(action!=='reject'&&contextBlocked){setError('Saving is blocked. Check Scan setup and remove mismatch cards first.');return;}const pendingDraft=savingRef.current;if(pendingDraft===true||(pendingDraft&&action!=='save')){setNotice('Corrections are being saved. Please wait a moment.');return;}savingRef.current=true;setSavedCardId('');setBusy(true);setError('');setProgress(action==='reject'?'Rejecting card '+card.ordinal+'…':'Checking card '+card.ordinal+' and saving corrections…');try{let saved;if(action==='save'){const pendingResult=pendingDraft?await pendingDraft:null;if(pendingResult?.switched)return;const result=pendingResult&&!dirtyRef.current?pendingResult:await persistCorrections(card,draftRef.current,60000);if(result.more||result.switched)return;saved=result.saved;setAutosaveStatus('Corrections saved to MIS.');if(result.rebased)setAutosaveStatus('Card updated. Your corrections were saved to the latest version.');}else saved=await api('/api/scan-cards/'+card.id,{method:'PUT',signal:AbortSignal.timeout(60000),body:JSON.stringify({draft,revision:editRevision.current,action,checked,noTripsConfirmed:noTrips})});editRevision.current=saved.revision;try{localStorage.removeItem(draftKey(card.id))}catch{}setDirty(false);dirtyRef.current=false;let refreshed=null;const refreshBehind=()=>void load(batch.id).then(()=>list()).catch(e=>setConnectionError(e.message));if(action==='save'){setProgress('Validating card '+card.ordinal+' for the log book…');try{const result=await api('/api/scan-cards/'+card.id+'/auto-save',{method:'POST',signal:AbortSignal.timeout(60000),body:JSON.stringify({revision:saved.revision})});const local=cardsView.current.cards.map(c=>c.id===card.id?applySavedScanCard(c,result.record):c);if(local.find(c=>c.id===card.id)?.status==='posted')refreshed=local;setCards(rows=>rows.map(c=>c.id===card.id?applySavedScanCard(c,result.record):c));setResults(rows=>[...rows.filter(r=>String(r.id)!==String(result.record.id)),result.record]);if(result.archive)setArchiveResult(result.archive);}catch(error){refreshBehind();throw Error('Corrections saved as a draft. Card still needs attention: '+error.message);}}const behind=Boolean(refreshed);if(!behind)refreshed=await load(batch.id);if(action==='save'){const next=nextScanReviewCard(filtered,card.id,refreshed,{includeRejected:groupFilter==='red',wrap:true});setSavedCardId(card.id);setAutosaveStatus('Card saved to the log book.');if(next){selectedRevision.current=null;setSelected(next.id);const url=new URL(window.location.href);url.searchParams.set('card',next.id);window.history.replaceState(null,'',url.pathname+url.search+url.hash);setNotice('Card saved. '+remainingScanCards(refreshed).length+' card(s) remaining.');}else{if(reviewPage)navigateReview(false);setNotice('Card saved. '+(remainingScanCards(refreshed).length?remainingScanCards(refreshed).length+' card(s) remain in other groups.':'All cards are saved. No cards remain for review.'));}}else if(action==='reject'){if(reviewPage)navigateReview(false);setNotice('Selected card rejected. Other cards were not changed.');}if(behind)refreshBehind();else await list();}catch(e){setError(e.message)}finally{savingRef.current=false;setBusy(false);setProgress('')}};
+ const review=async action=> {
+   if (!card || autoSavingRef.current?.id === card.id) return;
+   if (action !== "reject" && contextBlocked) {
+     setError("Saving is blocked. Check Scan setup and remove mismatch cards first.");
+     return;
+   }
+   const pendingDraft = savingRef.current;
+   if (pendingDraft === true || pendingDraft && action !== "save") {
+     setNotice("Corrections are being saved. Please wait a moment.");
+     return;
+   }
+   savingRef.current = true;
+   setSavedCardId("");
+   setBusy(true);
+   setError("");
+   setProgress(action === "reject" ? "Rejecting card " + card.ordinal + "…" : "Checking card " + card.ordinal + " and saving corrections…");
+   try {
+     let saved;
+     if (action === "save") {
+       const pendingResult = pendingDraft ? await pendingDraft : null;
+       if (pendingResult?.switched) return;
+       const result = pendingResult && !dirtyRef.current ? pendingResult : await persistCorrections(card, draftRef.current, 60000);
+       if (result.more || result.switched) return;
+       saved = result.saved;
+       setAutosaveStatus("Corrections saved to MIS.");
+       if (result.rebased) setAutosaveStatus("Card updated. Your corrections were saved to the latest version.");
+     } else saved = await api("/api/scan-cards/" + card.id, { method: "PUT", signal: AbortSignal.timeout(60000), body: JSON.stringify({ draft, revision: editRevision.current, action, checked, noTripsConfirmed: noTrips }) });
+     editRevision.current = saved.revision;
+     try {
+       localStorage.removeItem(draftKey(card.id));
+     } catch {
+     }
+     setDirty(false);
+     dirtyRef.current = false;
+     let refreshed = null, refreshNeeded = false;
+     const readAfterSave = () => load(batch.id, true, false, null, true);
+     const refreshBehind = (confirmed = false) => void readAfterSave().catch((e) => {
+       if (activeRef.current === batch.id) setRefreshNotice((confirmed ? "Card saved. " : "") + "Card status could not refresh. Reopen the batch to update it. " + (isBusyAutoSaveError(e) ? "" : e.message));
+     });
+     if (action === "save") {
+       setProgress("Validating card " + card.ordinal + " for the log book…");
+       try {
+         const result = await autoSaveWithBusyRetry(() => api("/api/scan-cards/" + card.id + "/auto-save", { method: "POST", signal: AbortSignal.timeout(60000), body: JSON.stringify({ revision: saved.revision }) }), { delays: [5000, 10000], shouldContinue: () => activeRef.current === batch.id && selectedCardRef.current === card.id, onWait: () => setProgress("Checking whether the log book was saved. Please wait…") });
+         if (activeRef.current !== batch.id || selectedCardRef.current !== card.id) return;
+         const local = cardsView.current.cards.map((c) => c.id === card.id ? applySavedScanCard(c, result.record) : c);
+         if (local.find((c) => c.id === card.id)?.status === "posted") { refreshed = local; refreshNeeded = true; }
+         if (refreshNeeded) {
+           setCards((rows) => rows.map((c) => c.id === card.id ? applySavedScanCard(c, result.record) : c));
+           setResults((rows) => [...rows.filter((r) => String(r.id) !== String(result.record.id)), result.record]);
+           if (result.archive) setArchiveResult(result.archive);
+         }
+       } catch (error) {
+         if (activeRef.current !== batch.id || selectedCardRef.current !== card.id) return;
+         if (!isBusyAutoSaveError(error)) {
+           refreshBehind();
+           throw Error("Corrections saved as a draft. Card still needs attention: " + error.message);
+         }
+       }
+       // Lost or mismatched acknowledgements need a fresh read before advancing.
+       if (!refreshed) {
+         refreshed = await readAfterSave().catch(() => null);
+         if (activeRef.current !== batch.id || selectedCardRef.current !== card.id) return;
+         if (!refreshed?.some((row) => row.id === card.id && row.status === "posted")) throw Error("Corrections saved. Log book posting could not be confirmed. Check card status before trying again.");
+       }
+     } else {
+       refreshed = await load(batch.id);
+     }
+     if (action === "save") {
+       const next = nextScanReviewCard(filtered, card.id, refreshed, { includeRejected: groupFilter === "red", wrap: true });
+       setSavedCardId(card.id);
+       setAutosaveStatus("Card saved to the log book.");
+       if (next) {
+         selectedRevision.current = null;
+         setSelected(next.id);
+         const url = new URL(window.location.href);
+         url.searchParams.set("card", next.id);
+         window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+         setNotice("Card saved. " + remainingScanCards(refreshed).length + " card(s) remaining.");
+       } else {
+         if (reviewPage) navigateReview(false);
+         setNotice("Card saved. " + (remainingScanCards(refreshed).length ? remainingScanCards(refreshed).length + " card(s) remain in other groups." : "All cards are saved. No cards remain for review."));
+       }
+     } else if (action === "reject") {
+       if (reviewPage) navigateReview(false);
+       setNotice("Selected card rejected. Other cards were not changed.");
+     }
+     if (action === "save") {
+       if (refreshNeeded) refreshBehind(true);
+     } else await list();
+   } catch (e) {
+     setError(e.message);
+   } finally {
+     savingRef.current = false;
+     setBusy(false);
+     setProgress("");
+   }
+ };
  const posted=cards.filter(c=>c.status==='posted'),pending=cards.filter(c=>['queued','reading'].includes(c.status));
  // Section 2 of the alias spec: the box opens by itself as soon as extraction finishes, before card 1.
  useEffect(()=>{

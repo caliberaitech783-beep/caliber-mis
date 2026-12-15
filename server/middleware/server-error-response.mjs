@@ -86,11 +86,15 @@ export function describeServerError(error) {
 }
 
 /** Express error middleware built on describeServerError. */
-export function serverErrorHandler({ log = console.error } = {}) {
+export function serverErrorHandler({ log = console.error, pool } = {}) {
   return (error, req, res, _next) => {
     const described = describeServerError(error);
     const route=String(req?.path||req?.originalUrl||req?.url||'').split('?')[0];
     const safe=error?.type?.startsWith('entity.')?{code:error.type,message:'Request body rejected'}:auditSafeError(error);
+    if(described.status===503){
+      if(typeof req?.requestStartedNs==="bigint")safe.durationMs=Math.round(Number(process.hrtime.bigint()-req.requestStartedNs)/1e6);
+      if(pool)safe.pool={total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount};
+    }
     log(`[${described.status}] ${req?.method || ''} ${route}`, safe);
     if (res.headersSent) return;
     if (described.retryAfterSeconds) res.set('Retry-After', String(described.retryAfterSeconds));
