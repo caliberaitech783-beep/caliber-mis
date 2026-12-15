@@ -417,7 +417,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   if(twoStageEnabled()&&batchLocksPaused()){
    if(batchStage(batch)==='vlb_open')batch=await lockVlb(client,batch,req.batchActor.login,{assets:assets(),pulseRows});
    if(batchStage(batch)==='lmv_open')batch=await lockLmv(client,batch,req.batchActor.login,{assets:assets(),pulseRows});
-   if(batchStage(batch)==='dlb_open')batch=await lockDlb(client,batch,req.batchActor.login,{assets:assets(),pulseRows});
+   if(batchStage(batch)==='dlb_open')batch=await lockDlb(client,batch,req.batchActor.login,{assets:assets(),pulseRows,closing:true});
   }
   await assertCloseAllowed(client,batch,{assets:assets(),pulseRows});
   const closed=(await client.query("UPDATE mis_vlb_batches SET closed_at=NOW(),amendment_by=NULL,closure_revision=closure_revision+1,stage='closed' WHERE id=$1 RETURNING *,book_date::text AS report_date",[batch.id])).rows[0];
