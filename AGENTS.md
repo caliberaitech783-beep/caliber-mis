@@ -1,3 +1,13 @@
+# VLB batch page: the handover partner cards are kept between reads (15 December 2026)
+
+Owner, 15 December 2026, after the release check read Open VLB batch at 3.9 s (95% of tries, limit 3 s) on live: "Yes, look into it". On live the page's slowest step was the trip handovers (1 s typical, 2.6 s at worst): for every vehicle of the batch with a trip waiting for its other half, every such card of that vehicle since 1 Nov was read in full and parsed again at every build.
+
+- `withVlbTripHandovers` (`shared/vlb-trip-handover.mjs`) keeps, per server, what the linker reads of each partner card (`partnerData`: `PARTNER_CARD_FIELDS`, `PARTNER_TRIP_FIELDS`) under the card's row version (`xmin:ctid`). The query that finds the partners is the one before, with each card's version added; only a card new or changed since it was kept is read in full. The answer is the linking of exactly the cards the uncached read finds.
+- That query reads `FROM ONLY mis_log_books` with the active-card filter written in (`activeLogBookFilter`), because the active reader's subquery hides the row version. Row security still applies.
+- On only in server.mjs (`useHandoverPartnerCache`), for its one database; `MIS_HANDOVER_PARTNER_CACHE=off` reads as before. Tests, scan engines and the speed bench read as before. At most 100,000 cards kept, as text; the speed test shows `handoverPartners`.
+- A field the linker starts to read must be added to `PARTNER_CARD_FIELDS` / `PARTNER_TRIP_FIELDS`; `test/handover-partner-cache.test.mjs` fails until it is, and compares the cached and uncached answers after adds, changes (two in one transaction, a rollback), deletes, a deleted batch and a full cache.
+- Measured on a real PostgreSQL with 10,800 cards (80 vehicles, 45 days): 1.3 to 1.5 s before, 0.6 to 0.75 s once warm. Not changed: card auto-save (it does not read handovers; its time is outside the save transaction, not yet measured step by step).
+
 # DLB on the batch page's machine roster (15 December 2026)
 
 Owner, 15 December 2026: "I NEED THE MACHINE ROASTER FOR LMV AND DLV". Told that Masters › Machine Roster (Trip Card) already lists LMV and DLB, and that the batch page's machine roster had VLB, ELB and LMV only, the owner chose **"Batch page: add DLB"**.
