@@ -134,9 +134,9 @@ test('the report is wired into Reports and is Sr 10 of the Dashboard, after Sr 9
  const reports=read('../src/operations-reports.jsx'),dashboard=read('../src/log-book-dashboard.jsx');
  assert.match(reports,/import PerformanceMarksReport from '\.\/performance-marks-report\.jsx';/);
  assert.match(reports,/id==='marks'\?<PerformanceMarksReport /);
- assert.match(reports,/OPERATIONS_LOGBOOKS_ONLY=new Set\(\['timing','loading','shift-chart','marks'\]\)/);
- assert.match(reports,/BROWSER_ONLY=new Set\(\['shift-chart','marks'\]\)/);
- assert.match(dashboard,/\{sr:9,name:'Drivers from Other Sites'\},\{sr:10,name:'Performers · Marks out of 100'\}\]/);
+ assert.match(reports,/OPERATIONS_LOGBOOKS_ONLY=new Set\(\['timing','loading','shift-chart','marks','shift-edge'\]\)/);
+ assert.match(reports,/BROWSER_ONLY=new Set\(\['shift-chart','marks','shift-edge'\]\)/);
+ assert.match(dashboard,/\{sr:9,name:'Drivers from Other Sites'\},\{sr:10,name:'Performers · Marks out of 100'\},\{sr:12,name:'Shift Loss & Tipper Match'\}\]/);
  assert.match(dashboard,/<SrPanel sr=\{10\} chosen=\{sr\} opened=\{opened\}>[\s\S]{0,200}reportId="marks"/);
 });
 
