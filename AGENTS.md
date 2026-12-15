@@ -1,3 +1,12 @@
+# DLB on the batch page's machine roster (15 December 2026)
+
+Owner, 15 December 2026: "I NEED THE MACHINE ROASTER FOR LMV AND DLV". Told that Masters › Machine Roster (Trip Card) already lists LMV and DLB, and that the batch page's machine roster had VLB, ELB and LMV only, the owner chose **"Batch page: add DLB"**.
+
+- The batch page's **Step 1 · Machine roster** has a **DLB** line: the drills the Equipment Master (or a category transfer) puts at the site (`siteRoster` `dlb`, the same rule as Masters › Machine Roster), each with T (a Drill Log Book of the batch), BD, ID or NA. Pulse-1 is read for them like the other books. Its Step 2 takes answers by hand (one or many ticked) like VLB, ELB and LMV (`ANSWER_BOOKS`; `mis_batch_machine_answers` book `dlb`, its CHECK widened once at start).
+- **Optional** (`optional` on the book): a Drill Log Book stays optional (27 Nov 2026). DLB never stops Lock VLB, Lock LMV or Close batch (`coverageBlockers` skips an optional book), is not counted in `complete` / `warnings`, and has its own line (`optionalWarnings`, "A Drill Log Book is optional: DLB does not stop Lock or Close batch."). Making it stop a close is the owner's to rule.
+- **Only in a batch a drill shift starts in** (`batchDrillPeriods`): Shift I (Day) and Shift III (Night), not Shift II. A DLB answer in another batch is refused (`DLB_NOT_IN_BATCH`, 409).
+- `shared/batch-fleet-coverage.mjs`, `machineCoverage` in `server/rules/vlb-batch-stages.mjs`, `server/rules/batch-machine-answers.mjs`, `src/batch-fleet-coverage.jsx`; `test/batch-dlb-roster.test.mjs` checks it.
+
 # Site Sheet vs Trip Card: decide P, A or double duty, for the Final Attendance Roster only (15 December 2026)
 
 Owner, 15 December 2026, after a preview that showed the machine punch on each line: "here i dont need the punches i only need present absent and OT means double duty and give power here whether to make that A to P or give double duty to that OT ... that attendence should only be seen in final attendence roster in HR". Shown a second preview and three points (more OT than the trip cards only with the Director OTP and only on this page; a change sits on the roster day only; Remove OT offered too): "Yes, as recommended".

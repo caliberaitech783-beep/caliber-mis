@@ -147,7 +147,7 @@ test('coverage: Pulse-1 answers a whole-shift breakdown and an idle request; a p
 
 test('an idle reason needs a VLB / LMV book, a listed reason and written details; the machine must be of the site and book',()=>{
  assert.equal(idleAnswerIssue({book:'elb',status:'no_work',reason:'abc'}),'','an ELB machine takes an answer by hand too (26 Nov 2026)');
- assert.match(idleAnswerIssue({book:'dumper',status:'no_work',reason:'abc'}),/VLB, ELB or LMV/);
+ assert.match(idleAnswerIssue({book:'dumper',status:'no_work',reason:'abc'}),/VLB, ELB, LMV or DLB/);
  assert.equal(idleAnswerIssue({book:'vlb',status:'breakdown_not_in_pulse',reason:'Tyre burst'}),'');
  assert.deepEqual(Object.values(HAND_ANSWERS),['No operator','Not in use','No work','Standby','Transferred out / at another site','Breakdown not in Pulse-1','Already used in shift 1 for 12 HRS','Custom']);
  assert.match(idleAnswerIssue({book:'vlb',status:'holiday',reason:'abc'}),/Choose why/);
@@ -280,7 +280,7 @@ test('one answer for several ticked machines: all saved or none; an ELB machine 
 test('a machine answer table made for VLB and LMV only lets ELB in at the next start',async()=>{
  const db=new PGlite();
  await db.exec('CREATE TABLE mis_vlb_batches(id UUID PRIMARY KEY);');
- await db.exec(BATCH_MACHINE_ANSWER_SCHEMA.replace("CHECK(book IN ('vlb','elb','lmv'))","CHECK(book IN ('vlb','lmv'))").replace(/-- A table[\s\S]*END\$\$;/,''));
+ await db.exec(BATCH_MACHINE_ANSWER_SCHEMA.replace("CHECK(book IN ('vlb','elb','lmv','dlb'))","CHECK(book IN ('vlb','lmv'))").replace(/-- A table[\s\S]*END\$\$;/,''));
  const id='6f1c1d1e-0000-4000-8000-000000000003';
  await db.query('INSERT INTO mis_vlb_batches VALUES($1)',[id]);
  await assert.rejects(db.query("INSERT INTO mis_batch_machine_answers(batch_id,asset_id,book,status,saved_by) VALUES($1,4,'elb','no_work','x')",[id]));

@@ -105,11 +105,14 @@ async function activeVlbCards(client,batch){
 // whether the batch is stopped until all are answered (shared/batch-coverage-stop.mjs).
 // pulseRows: Pulse-II's copy of Pulse's breakdown list as the route read it before the batch lock ({rows} or {error});
 // a VLB or LMV machine with a whole-shift breakdown or an idle request in Pulse-1 is answered by it.
-export async function machineCoverage(client,batch,{assets,vlbRecords,lmvRecords,fleet,elbRecords,pulseRows}={}){
+export async function machineCoverage(client,batch,{assets,vlbRecords,lmvRecords,dlbRecords,fleet,elbRecords,pulseRows}={}){
  assets??=await batchVehicles(client,batch,await equipmentAssets(client));
  vlbRecords??=await activeVlbCards(client,batch);
  const includeLmv=!lmvExcludedFromBatch(batch);
  lmvRecords??=includeLmv?await batchLmvRecords(client,batch):[];
+ // DLB roster (owner, 15 Dec 2026), only in a batch a drill shift starts in; it never stops a lock or a close.
+ const includeDlb=batchDrillShifts(batch).length>0;
+ dlbRecords??=includeDlb?await batchDlbRecords(client,batch):[];
  fleet??=batchStage(batch)==='vlb_open'?[]:elbFleetRows(await fleetRows(client,batch),assets,batch);
  elbRecords??=await batchElbRecords(client,batch);
  let pulse={error:pulseRows?.error?String(pulseRows.error.message||pulseRows.error):'Pulse-1 was not read for this page.'};
@@ -118,7 +121,7 @@ export async function machineCoverage(client,batch,{assets,vlbRecords,lmvRecords
   let hours=null;try{hours=shift?fleetShiftHours(shift):null;}catch{hours=null;}
   pulse={rows:pulseRows.rows,window:shift&&hours?shiftWindow(batch.report_date,shift.startTime||shift.start,hours):null,readAt:mirrorReadAt(pulseRows.rows)};
  }
- const coverage=batchFleetCoverage({assets,site:batch.site,vlbRecords,lmvRecords,elbFleet:fleet,elbRecords,includeLmv,answers:await readBatchMachineAnswers(client,batch),pulse});
+ const coverage=batchFleetCoverage({assets,site:batch.site,vlbRecords,lmvRecords,elbFleet:fleet,elbRecords,dlbRecords,includeLmv,includeDlb,answers:await readBatchMachineAnswers(client,batch),pulse});
  const stop=coverageStop(batch);
  return {...coverage,mode:stop.active?'stop':'warning',stop};
 }
@@ -185,7 +188,7 @@ export async function stageDetails(client,batch,{assets,tripCardRecords,vlbCards
  // The panel is shown from 27 Nov 2026 (shared/batch-roster-show.mjs); before that it is read only when the stop applies.
  const cardOrder=shiftCardGroups(vlb.filter(record=>record?.book_type!=='lmv'&&record?.data?.docType!=='LMV')),cardOrderStops=shiftCardOrderStops(batch.report_date);
  const rosterShown=machineRosterShown();
- const coverage=rosterShown||coverageStop(batch).active?await step('coverage',machineCoverage(client,batch,{assets,vlbRecords:vlbCards,lmvRecords,fleet,elbRecords:elb,pulseRows})):null;
+ const coverage=rosterShown||coverageStop(batch).active?await step('coverage',machineCoverage(client,batch,{assets,vlbRecords:vlbCards,lmvRecords,dlbRecords:dlb,fleet,elbRecords:elb,pulseRows})):null;
  const fleetCoverage=rosterShown?coverage:null,stop=coverage?.stop;
  return {twoStage:true,stage,stageWait:early?await early.stageWait:pageInputs.stageWait??await readBatchStageWait(client,batch),holds,machines,fleet,fleetProgress:progress,elbRecords:elb,dlbRecords:dlb,dlbShifts:batchDrillShifts(batch),elbTripCardRows,waitingScans,waitingScanMessage,fleetCoverage,
   lockBlockers:stage==='vlb_open'?[...lockBlockers({stage,records:vlb,holds,unresolved:snapshot.unresolved,waitingScans}),...coverageBlockers(coverage,['vlb'],stop)]:[],

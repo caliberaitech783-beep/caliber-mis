@@ -42,7 +42,8 @@ export function coverageBlockers(coverage,books,stop){
  const out=[];
  for(const key of books){
   const book=coverage.books[key];
-  if(!book||book.complete)continue;
+  // An optional book (DLB, owner 27 Nov 2026) never stops a lock or a close.
+  if(!book||book.complete||book.optional)continue;
   const shown=book.missing.slice(0,25).map(row=>row.door||row.assetId),more=book.missing.length-shown.length;
   const how=key==='elb'?'Save its ELB on the Equipment ELB list, or tick it under Machine roster and give the answer.':'Add the card, or tick it under Machine roster and give the answer.';
   out.push(`Every ${book.label} machine needs an answer: ${book.answered}/${book.total} answered; no answer yet: ${shown.join(', ')}${more>0?` and ${more} more`:''}. ${how}`);

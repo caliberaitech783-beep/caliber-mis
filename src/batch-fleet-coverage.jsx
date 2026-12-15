@@ -1,7 +1,8 @@
 import React,{useState} from 'react';
 import {coverageStopNote} from '../shared/batch-coverage-stop.mjs';
 
-// Machine roster of the batch (owner, 25-26 Nov 2026). Every VLB, ELB and LMV machine of the site needs an answer for the
+// Machine roster of the batch (owner, 25-26 Nov 2026; DLB added 15 Dec 2026, optional: it never stops a lock or a close).
+// Every VLB, ELB and LMV machine of the site needs an answer for the
 // shift. Each machine shows its code: T trip card, BD breakdown / maintenance (Pulse-1, the ELB list, or by hand), ID idle
 // (Pulse-1 or by hand), NA no answer yet. What Pulse-1 holds is read by itself. Step 1 has one line per book; pressing a
 // line or a figure opens that book's roster under it (the three books apart, each with its own tick boxes). The MIS user
@@ -70,8 +71,9 @@ export default function BatchFleetCoverage({coverage,ReportSection,batch,session
  const [working,setWorking]=useState(false),[said,setSaid]=useState(null);
  if(!coverage||!ReportSection)return null;
  const reasons=coverage.idleReasons||{},labels=coverage.answerLabels||{};
- const books=['vlb','elb','lmv'].map(key=>coverage.books?.[key]).filter(Boolean);
- const bookLabels=books.map(book=>book.label).join(', ').replace(/, ([^,]+)$/, ' and $1');
+ const books=['vlb','elb','lmv','dlb'].map(key=>coverage.books?.[key]).filter(Boolean);
+ const bookLabels=books.filter(book=>!book.optional).map(book=>book.label).join(', ').replace(/, ([^,]+)$/, ' and $1');
+ const allLabels=books.map(book=>book.label).join(', ').replace(/, ([^,]+)$/, ' and $1');
  const editable=Boolean(session&&batch&&!batch.closed_at);
  const openBook=(book,view)=>setOpened(now=>{const next={...now};if(next[book]===view)delete next[book];else next[book]=view;return next;});
  const figure=view=>row=>{
@@ -83,7 +85,7 @@ export default function BatchFleetCoverage({coverage,ReportSection,batch,session
   {key:'total',label:'Machines at site',value:row=>row.total,render:figure('all')},
   ...CODES.map(code=>({key:'code'+code,label:CODE_LABELS[code],value:row=>row.codes?.[code]??0,render:figure(code)})),
   {key:'otherSite',label:'Card of a machine from another site',value:row=>row.otherSite??0},
-  {key:'state',label:'Status',value:row=>row.complete?'Complete':'Not complete: '+row.remaining+' NA'},
+  {key:'state',label:'Status',value:row=>row.complete?'Complete':'Not complete: '+row.remaining+' NA'+(row.optional?' (optional, does not stop Close)':'')},
  ];
  const call=async(method,path,body)=>{
   const response=await fetch('/api/vlb-batches/'+encodeURIComponent(batch.id)+'/machines/'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+session.token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
@@ -122,8 +124,9 @@ export default function BatchFleetCoverage({coverage,ReportSection,batch,session
   <p className={'logbook-message'+(coverage.complete?'':coverage.mode==='stop'?' batch-coverage-stop':' batch-coverage-warning')} role={coverage.complete?'status':coverage.mode==='stop'?'alert':'status'}>
    {coverage.complete?'Every '+bookLabels+' machine of this site has an answer for this shift (T, BD or ID).':coverageStopNote(coverage.stop)+' '+coverage.warnings.join(' ')}
   </p>
+  {coverage.optionalWarnings?.length>0&&<p className="logbook-message batch-coverage-warning" role="status">{coverage.optionalWarnings.join(' ')}</p>}
   {pulseRead&&<p className={'logbook-message'+(pulseRead.ok?'':' batch-coverage-warning')} role="status">
-   {pulseRead.ok?'Breakdown, maintenance and idle are read from Pulse-1 (pulse.cmll.in) for every '+bookLabels+' machine'+(time(pulseRead.readAt)?', copy of '+time(pulseRead.readAt):'')+'.':'Pulse-1 could not be read just now ('+pulseRead.error+'): machines in breakdown or idle there are not counted until it is read again.'}
+   {pulseRead.ok?'Breakdown, maintenance and idle are read from Pulse-1 (pulse.cmll.in) for every '+allLabels+' machine'+(time(pulseRead.readAt)?', copy of '+time(pulseRead.readAt):'')+'.':'Pulse-1 could not be read just now ('+pulseRead.error+'): machines in breakdown or idle there are not counted until it is read again.'}
   </p>}
   <ReportSection key="coverage-books" title={'Step 1 · Machine roster · '+(batch?.name||'')} category="batch-fleet-coverage" rows={books} columns={columns} rowKey={row=>row.book}
    rowClassName={row=>opened[row.book]?'report-row-picked':''} onRowClick={row=>openBook(row.book,opened[row.book]?opened[row.book]:'all')} showSearch={false} recordDateFilter={false} emptyMessage="No machines in the Equipment Master for this site."/>
