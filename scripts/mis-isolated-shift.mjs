@@ -45,6 +45,28 @@ async function seed(db,day){
  await db.query('ANALYZE');
 }
 const times={},queries=new Map();
+
+// pg-pool can resolve end() after removing its last client from the pool,
+// before the final TCP close. Keep the fixture alive until every client ends.
+function fixturePool(options){
+ const pool=new pg.Pool(options);
+ const connections=new Set();
+ pool.on('connect',client=>{
+  const closed=new Promise(resolve=>client.once('end',resolve));
+  connections.add(closed);
+  closed.then(()=>connections.delete(closed));
+ });
+ pool.drainFixture=async()=>{
+  let timer;
+  try{
+   await Promise.race([
+    (async()=>{await pool.end();await Promise.all([...connections])})(),
+    new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Benchmark connections did not drain')),15000)})
+   ]);
+  }finally{clearTimeout(timer)}
+ };
+ return pool;
+}
 export async function runShift(shift){
  const socket=net.createServer();
  await new Promise(r=>socket.listen(0,'127.0.0.1',r));
@@ -57,12 +79,13 @@ export async function runShift(shift){
  await server.initialise();await server.start();
  const opts={...config,host:'127.0.0.1',database:'postgres',ssl:false,connectionTimeoutMillis:10000};
  const admin=new pg.Client(opts);
- const db=new pg.Pool({...opts,user:'bench_app',max:30});
+ const db=fixturePool({...opts,user:'bench_app',max:30});
  try{
   await admin.connect();
   await admin.query("CREATE ROLE bench_app LOGIN PASSWORD '"+password+"'; GRANT CREATE ON DATABASE postgres TO bench_app; GRANT CREATE ON SCHEMA public TO bench_app");
   db.exec=db.query.bind(db);db.close=async()=>{};
-  const pool=new pg.Pool({...opts,user:'bench_app',max:30});
+  const pool=fixturePool({...opts,user:'bench_app',max:30});
+  let progress;
   try{
    pool.on('connect',c=>{
     const original=c.query.bind(c);
@@ -77,7 +100,7 @@ export async function runShift(shift){
     };
    });
    installWorkPriority(pool,{request:currentRequest});
-   const progress=setInterval(async()=>{try{console.error('local activity',(await admin.query("SELECT state,wait_event,left(query,50) operation FROM pg_stat_activity WHERE datname='postgres' AND state<>'idle' AND pid<>pg_backend_pid() LIMIT 4")).rows)}catch{}},20000);progress.unref();
+   progress=setInterval(async()=>{try{console.error('local activity',(await admin.query("SELECT state,wait_event,left(query,50) operation FROM pg_stat_activity WHERE datname='postgres' AND state<>'idle' AND pid<>pg_backend_pid() LIMIT 4")).rows)}catch{}},20000);progress.unref();
    const postgres={db,pool:rowSecurityPool(pool,{enabled:true,resolveScope:async()=>({sites:['Sasti OC']})}),secure:()=>initializeRowSecurity(db,{enabled:true}),context:rowSecurityContext,async prepare(day){
     await db.query('CREATE INDEX IF NOT EXISTS mis_log_books_active_asset_date_idx ON mis_log_books(book_type,asset_id,book_date,id) WHERE deleted_at IS NULL');
     if(!small)await seed(db,day);
@@ -154,8 +177,9 @@ export async function runShift(shift){
     console.error('completed',Object.keys(times));
     await writeFile('shift-results.json',JSON.stringify({users,rounds:times.save.length/users,times}));
    }});
-  }catch(e){console.error(e);throw e}finally{await Promise.race([pool.end(),new Promise(r=>setTimeout(r,2500))])}
- }finally{await admin.end();await Promise.race([db.end(),new Promise(r=>setTimeout(r,2500))]);const stopTimer=setTimeout(()=>{if(process.platform==='win32')server.process?.kill()},5000);try{await server.stop()}finally{clearTimeout(stopTimer)}
+  }catch(e){console.error(e);throw e}finally{clearInterval(progress);await pool.drainFixture()}
+ }finally{await admin.end();await db.drainFixture();
+  const stopTimer=setTimeout(()=>{if(process.platform==='win32')server.process?.kill()},5000);try{await server.stop()}finally{clearTimeout(stopTimer)}
   await rm(databaseDir,{recursive:true,force:true,maxRetries:12,retryDelay:250}).catch(error=>{if(error.code!=='EBUSY')throw error;console.warn('Temporary fixture still busy',databaseDir)});}
 }
 process.env.MIS_ISOLATED_SHIFT='1';
