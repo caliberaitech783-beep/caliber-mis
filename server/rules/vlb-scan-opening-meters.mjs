@@ -48,15 +48,20 @@ export async function preloadVlbOpeningMeterRows(client,assetIds,date,sites){
  const byAsset=new Map(ids.map(id=>[id,[]]));
  if(!ids.length||!/^\d{4}-\d{2}-\d{2}$/.test(date||''))return new Map();
  const {rows}=await activeBookReader(client).query(`
-   SELECT l.asset_id::text AS asset_id, ${METER_COLUMNS}
-   FROM mis_log_books l
-   WHERE l.book_type='vehicle' AND l.deleted_at IS NULL AND l.asset_id=ANY($1::bigint[])
-    AND ($3::text[] IS NULL OR l.site=ANY($3))
-    AND (l.book_date=$2::date OR l.book_date=(
-     SELECT max(p.book_date) FROM mis_log_books p
-     WHERE p.book_type='vehicle' AND p.deleted_at IS NULL AND p.asset_id=l.asset_id AND p.book_date<$2::date
+   WITH dates AS MATERIALIZED (
+    SELECT asset_id, (
+     SELECT p.book_date FROM mis_log_books p
+     WHERE p.book_type='vehicle' AND p.deleted_at IS NULL AND p.asset_id=vehicles.asset_id AND p.book_date<$2::date
       AND ($3::text[] IS NULL OR p.site=ANY($3))
-    ))
+     ORDER BY p.book_date DESC LIMIT 1
+    ) AS previous_date
+    FROM unnest($1::bigint[]) AS vehicles(asset_id)
+   )
+   SELECT l.asset_id::text AS asset_id, ${METER_COLUMNS}
+   FROM dates JOIN mis_log_books l ON l.asset_id=dates.asset_id
+    AND l.book_date=ANY(ARRAY[$2::date,dates.previous_date])
+   WHERE l.book_type='vehicle' AND l.deleted_at IS NULL
+    AND ($3::text[] IS NULL OR l.site=ANY($3))
    ORDER BY l.book_date DESC,l.id DESC`,[ids,date,sites]);
  for(const {asset_id,...row} of rows)byAsset.get(asset_id)?.push(row);
  return byAsset;
