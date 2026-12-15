@@ -42,7 +42,11 @@ export function createReadLane({max=readLaneMax(),inLane=inReadLane}={}){
  const queue=[];
  const admit=()=>{
   while(running<max&&queue.length){
-   const waiter=queue.shift();
+   // Polls yield to an interactive open for up to two seconds. After that
+   // serve the oldest waiter, so a busy site cannot starve another screen.
+   const foreground=queue[0].background&&Date.now()-queue[0].since<2000
+    ?queue.findIndex(w=>!w.background&&!w.gone):-1;
+   const waiter=foreground>0?queue.splice(foreground,1)[0]:queue.shift();
    if(waiter.gone)continue;
    running++;waiter.start();
   }
@@ -50,7 +54,7 @@ export function createReadLane({max=readLaneMax(),inLane=inReadLane}={}){
  const middleware=(req,res,next)=>{
   if(!max||!inLane(req))return next();
   let admitted=false,released=false;
-  const waiter={gone:false,since:Date.now(),start:null};
+  const waiter={background:req.headers?.['x-mis-background']==='1'||req.query?.progress==='1',gone:false,since:Date.now(),start:null};
   const release=()=>{
    if(released)return;released=true;
    if(admitted){running--;admit();}

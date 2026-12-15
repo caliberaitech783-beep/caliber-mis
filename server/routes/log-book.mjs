@@ -61,7 +61,7 @@ import {METER_GAP_SCHEMA,keepOpeningGaps} from '../rules/meter-gap.mjs';
 import {registerMeterGapReasons} from './meter-gap-reasons.mjs';
 import {registerBatchStatusReport} from './batch-status-report-api.mjs';
 import {assetCapacityPair} from '../../shared/production-report.mjs';
-import {VLB_BATCH_SCHEMA,assertVlbBatchWrite,lockVlbBatchWrites,lockVlbBatchScope,vlbBatchScope,vlbRecordScope,syncVlbBatchRecord,isOpenBatchForDeletion,auditVlbBatch} from '../rules/vlb-batch-policy.mjs';
+import {VLB_BATCH_SCHEMA,assertVlbBatchWrite,lockVlbBatchWrites,lockVlbBatchScope,vlbBatchScope,vlbRecordScope,attachNewVlbRecord,syncVlbBatchRecord,isOpenBatchForDeletion,auditVlbBatch} from '../rules/vlb-batch-policy.mjs';
 import {assertCombinedShiftMeters} from '../rules/log-book-shift-hmr.mjs';
 import {assertSingleVlbCardPerShift} from '../rules/vlb-duplicate-card.mjs';
 import {formatTripCardSheet,savedCardSheets,savedCardPages,parseTripCardSheet,tripSourceFields,tagSheetTrips,joinSheetTrips} from '../../shared/trip-card-sheet.mjs';
@@ -365,8 +365,8 @@ export async function insertLogBook(client,kind,data,requestKey,createdBy,batchO
  requireOperationalDate(data.bookDate);
  // Each trip of a scanned card remembers its scan, page and printed row (owner's brief, 1 Dec 2026, error 2).
  if(kind==='vehicle'&&data.scanCardId)data.trips=tagSheetTrips(data.trips,{scanCardId:data.scanCardId,sheetNo:parseTripCardSheet(data.tripCardSheet)?.sheetNo??null});
-       let meterBatch=null;
-       if(kind==='vehicle'){const batch=await assertVlbBatchWrite(client,data,createdBy,undefined,{adding:true});await assertSingleVlbCardPerShift(client,data,{batch,actor:createdBy});}
+       let meterBatch=null,lockedBatch;
+       if(kind==='vehicle'){const batch=await assertVlbBatchWrite(client,data,createdBy,undefined,{adding:true});lockedBatch=batch;await assertSingleVlbCardPerShift(client,data,{batch,actor:createdBy});}
        else if(kind==='equipment')meterBatch=await assertElbBatchWrite(client,data,{adding:true});
        else if(kind==='lmv'){const batch=await assertLmvBatchWrite(client,data);if(batch)data.batchId=batch.id;}
        await assertCombinedShiftMeters(client,kind,data,null,meterBatch);
@@ -374,7 +374,8 @@ export async function insertLogBook(client,kind,data,requestKey,createdBy,batchO
        const bookNo=kind==='vehicle'?await allocateVlbCardNumber(client,data):formatBookNumber(kind,data.bookDate,(await client.query('INSERT INTO mis_log_book_counters(book_type,book_date,last_number) VALUES($1,$2,1) ON CONFLICT(book_type,book_date) DO UPDATE SET last_number=mis_log_book_counters.last_number+1 RETURNING last_number',[kind,data.bookDate])).rows[0].last_number);
        const result=await client.query('INSERT INTO mis_log_books(id,book_no,book_type,book_date,site,asset_id,data,request_key,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9) RETURNING id,book_no,book_type,data,revision,created_at,updated_at',[id,bookNo,kind,data.bookDate,data.location,data.assetId,JSON.stringify(data),requestKey,createdBy]);
  await enqueueTripVerification(client,result.rows[0]);
- await syncVlbBatchRecord(client,result.rows[0],createdBy,batchOptions);
+ if(lockedBatch&&batchOptions?.scanTransaction)await attachNewVlbRecord(client,lockedBatch,result.rows[0],createdBy,batchOptions);
+ else await syncVlbBatchRecord(client,result.rows[0],createdBy,batchOptions);
  await syncElbBatchRecord(client,result.rows[0],createdBy);
  return result.rows[0];
 }
@@ -508,7 +509,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
   extra:async({kind,assetId,bookDate,shift,exclude,cardNumber})=>kind==='vehicle'?{openTrip:openTripAnswer(await openTripBefore(pool,{assetId,bookDate,bookShiftCode:shift,cardNumber,aFormNo:cardNumber,timeMode:'without'},{recordId:exclude||null}))}:{}});
  registerMeterGapReasons(app,{pool,access:[requireSession,batchScope],ensureBooks:ensure});
  registerBatchStatusReport(app,{pool,protect,ensureBooks:ensure,lane});
- registerVlbBatches(app,{pool,protect:[requireSession,batchScope],recoveryProtect:protect,ensureBooks:ensure,sendOtp:sendDeletionOtp,imageStorage,logBookOps:{readHours:input=>readHours(input),readBreakdownRows:actor=>readBreakdownRows(actor),readTransfers:(db=pool)=>readEntryTransfers(db,pulseMasterSync,undefined,{allowLocalFallback:true}),resolve:resolveLogBookData,insert:insertLogBook,applyHours:(data,actor,hours=readHours)=>applyBreakdownHours(data,{readHours:hours,actor})},approvalOtp,batchEvents});
+ const batchRecovery=registerVlbBatches(app,{pool,protect:[requireSession,batchScope],recoveryProtect:protect,ensureBooks:ensure,sendOtp:sendDeletionOtp,imageStorage,logBookOps:{readHours:input=>readHours(input),readBreakdownRows:actor=>readBreakdownRows(actor),readTransfers:(db=pool)=>readEntryTransfers(db,pulseMasterSync,undefined,{allowLocalFallback:true}),resolve:resolveLogBookData,insert:insertLogBook,applyHours:(data,actor,hours=readHours)=>applyBreakdownHours(data,{readHours:hours,actor})},approvalOtp,batchEvents});
  registerLogBookDeletion(app,{pool,protect,ensureBooks:ensure,sendOtp:sendDeletionOtp,imageStorage,permittedSites:req=>filterLogBookSites(pool,req.logBookScope),assertSite:(req,site)=>requireLogBookSite(req.logBookScope,site),allowsSite:(req,site)=>siteAllowed(req.logBookScope,site)});
 
  app.get('/api/reports/operations',...protect,async(req,res,next)=>{
@@ -964,7 +965,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  // the OT step thread joins that reading (otWarmReads, Stage 2b), so the first OT press of the morning is held.
  const reportPrebuildRun=reportPrebuild({pool,ensure,runner:timingSteps,busy:()=>{const s=lane.stats?.();return Boolean(s&&(s.waiting>0||s.active>=s.slots));},scopes:reportScopes,warmReads:otWarmReads(manpowerReports.warm,otSteps),kept:manpowerReports.kept});
  // hrFeedDays: what the HR feed signs now, for the nightly check of HR Pulse's saved days (hr-attendance-day-watch.mjs).
- return {initialize:ensure,readHours,readBreakdownRows,attendanceDayStore,operationsDayStore,hrFeedDays:manpowerReports.hrFeedDays,
+ return {initializeBatchPages:batchRecovery.initialize,stopBatchRetention:batchRecovery.stop,initialize:ensure,readHours,readBreakdownRows,attendanceDayStore,operationsDayStore,hrFeedDays:manpowerReports.hrFeedDays,
   // attendanceRead: the register's answer for a read the server makes itself (the Final Attendance Roster).
   attendanceRead:manpowerReports.attendanceRead,
   // timingSteps.prime: the 4 a.m. run reads the Trip Timing & Gap reading of the ten days before anyone opens it.

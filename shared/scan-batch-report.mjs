@@ -64,10 +64,11 @@ export function scanBatchExportTables(report,{pdf=false}={}){
 }
 
 /** Apply a confirmed log-book response, irrespective of how the card was reviewed. */
-export function applySavedScanCard(card,record){
+export function applySavedScanCard(card,record,revision){
  const data=record?.data;
  if(!data||data.scanCardId!==card.id||data.scanBatchId!==card.batch_id)return card;
- return {...card,status:'posted',logbook_id:record.id,book_no:record.book_no,saved_data:data,logbook_deleted_at:null,checks:{errors:[],warnings:[]}};
+ if(Number.isSafeInteger(revision)&&revision<card.revision)return card;
+ return {...card,revision:Number.isSafeInteger(revision)?revision:card.revision,status:'posted',logbook_id:record.id,book_no:record.book_no,saved_data:data,logbook_deleted_at:null,checks:{errors:[],warnings:[]}};
 }
 
 

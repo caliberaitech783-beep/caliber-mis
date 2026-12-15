@@ -7,6 +7,7 @@ import {Gauge,RefreshCw,Wrench,X,CheckCircle2,Circle,LoaderCircle,TerminalSquare
 import {SPEED_ACTIONS,BLOCK_HOURS,MIN_CALLS,blockRows,blockLabel,hourLabel,istHour,speedColour,hourTrend} from '../shared/speed-report.mjs';
 import {SPEED_FIX_STEPS,SPEED_FIX_FINAL,stepKey,isOpenFix,minutesText,indiaClock,indiaWhen} from '../shared/speed-fix-steps.mjs';
 import './speed-report.css';
+import {browserSamples} from './mis-workflow-timing.mjs';
 
 const seconds=ms=>ms?`${(ms/1000).toFixed(ms<10000?2:1)} s`:'—';
 const percent=(part,count)=>count?`${Math.floor(part*100/count)}%`:'—';
@@ -94,6 +95,7 @@ export function firstBlock(hours,date,now=Date.now()){
 
 export default function SpeedReport({session,fetcher=fetch,now=()=>Date.now()}){
  const [date,setDate]=useState(()=>istHour(now()).date);
+ const [recent,setRecent]=useState([]);
  const [hours,setHours]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [block,setBlock]=useState(null),[reads,setReads]=useState(0);
  const [fixes,setFixes]=useState([]),[fixNote,setFixNote]=useState(''),[asking,setAsking]=useState(''),[shownFix,setShownFix]=useState('');
@@ -103,7 +105,7 @@ export default function SpeedReport({session,fetcher=fetch,now=()=>Date.now()}){
   const c=new AbortController();setBusy(true);setError('');
   fetcher('/api/speed-report?date='+encodeURIComponent(date),{headers:{Authorization:`Bearer ${session?.token}`},cache:'no-store',signal:c.signal})
    .then(async r=>{const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||'The speed report could not be read.');return data;})
-   .then(data=>{if(c.signal.aborted)return;setHours(data.hours||{});setBlock(b=>b??firstBlock(data.hours||{},date,now()));})
+   .then(data=>{if(c.signal.aborted)return;setRecent(data.recent||[]);setHours(data.hours||{});setBlock(b=>b??firstBlock(data.hours||{},date,now()));})
    .catch(e=>{if(!c.signal.aborted)setError(e.message||'The speed report could not be read.');})
    .finally(()=>{if(!c.signal.aborted)setBusy(false);});
   return ()=>c.abort();
@@ -142,6 +144,18 @@ export default function SpeedReport({session,fetcher=fetch,now=()=>Date.now()}){
     <button type="button" onClick={()=>setReads(n=>n+1)} disabled={busy}><RefreshCw aria-hidden="true" className={busy?'spin':''}/>{busy?'Reading…':'Refresh'}</button>
    </div>
   </header>
+  <details className="mis-recent-speed">
+   <summary>Last 30 minutes · batch and card timings</summary>
+   <p>Up to 200 calls per action on this server. Browser timings cover this tab only. P95 is the time within which 95% finished. Database time adds overlapping queries.</p>
+   <div style={{overflowX:'auto'}}><table aria-label="Recent workflow timings">
+    <thead><tr>{['Action','Calls','Average','P95','Worst','Target','Within','Failed','DB P95','Pool wait P95','Queries P95'].map(label=><th key={label}>{label}</th>)}</tr></thead>
+    <tbody>{[...recent,...browserSamples.snapshot().map(row=>({...row,browser:true}))].map(row=><tr key={row.name+Boolean(row.browser)}>
+     <th scope="row">{row.name}{row.browser?' · browser':''}{row.slow?' · over target':''}</th>
+     <td>{row.count}</td><td>{seconds(row.average)}</td><td>{seconds(row.p95)}</td><td>{seconds(row.worst)}</td><td>{seconds(row.limit)}</td>
+     <td>{percent(row.within,row.count)}</td><td>{row.browser?'—':row.failures}</td><td>{row.browser?'—':seconds(row.db)}</td><td>{row.browser?'—':row.wait+' ms'}</td><td>{row.browser?'—':row.queries}</td>
+    </tr>)}</tbody>
+   </table></div>
+  </details>
   <p className="speed-report-rule">Rule: 95 of every 100 calls finish inside the limit. <span className="sr-dot green"/>Green: 95 of 100 inside 80% of the limit · <span className="sr-dot orange"/>Orange: rule kept, but close to the limit · <span className="sr-dot red"/>Red: rule broken · India time.</p>
   {error&&<p role="alert" className="speed-report-error">{error}</p>}
   {hours&&<>

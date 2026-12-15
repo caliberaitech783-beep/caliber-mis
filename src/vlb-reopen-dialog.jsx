@@ -12,7 +12,7 @@ export default function VlbReopenDialog({session,batch,onChanged,onDismiss}){
  const reopen=async()=>{
   if(working)return;setWorking(true);setError('');
   try{
-   const response=await fetch('/api/vlb-batches/'+batch.id+'/reopen',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+session.token,'Content-Type':'application/json'},body:'{}'});
+   const response=await fetch('/api/vlb-batches/'+batch.id+'/reopen',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+session.token,'Content-Type':'application/json','X-MIS-Audit':'board'},body:'{}'});
    const data=await response.json();if(!response.ok)throw Error(data.error||'Reopening the batch failed.');
    await onChanged(data);onDismiss();
   }catch(e){setError(e.message)}finally{setWorking(false)}

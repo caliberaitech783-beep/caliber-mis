@@ -1,3 +1,4 @@
+import {concurrentReads} from '../services/mis-workflow-performance.mjs';
 import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {ACTIVE_VLB_ENTRY_FROM,ACTIVE_VLB_ENTRY_FILTER,readVlbCardCounts,readVlbBatchListCounts} from '../rules/vlb-card-counts.mjs';
 import {BATCH_HR_GATE_SCHEMA,hrGateState,requestHrGateOtp,verifyHrGateOtp} from '../rules/batch-hr-gate.mjs';
@@ -18,8 +19,8 @@ import {withoutRowSecurityRequest} from '../services/row-security.mjs';
 import {pageFork,sideRead,createPageTimer} from '../services/vlb-page-steps.mjs';
 import {createPageReuse,readPageMark,vlbPageReuseMs} from '../services/vlb-page-reuse.mjs';
 import {vlbBatchActor,batchPmAtSite} from '../rules/vlb-batch-access.mjs';
-import {readFleetBreakdowns,batchLmvRecords,stageDetails,lockVlb,lockLmv,lockDlb,unlockVlb,assertCloseAllowed,markShiftCardOrder,saveFleetDraft,saveFleetEntry,equipmentAssets} from '../rules/vlb-batch-stages.mjs';
-import {twoStageEnabled,batchStage,FLEET_STATUSES} from '../rules/vlb-two-stage.mjs';
+import {fleetRows,batchElbRecords,readFleetBreakdowns,batchLmvRecords,stageDetails,lockVlb,lockLmv,lockDlb,unlockVlb,assertCloseAllowed,markShiftCardOrder,saveFleetDraft,saveFleetEntry,equipmentAssets} from '../rules/vlb-batch-stages.mjs';
+import {machineReportRows,twoStageEnabled,batchStage,FLEET_STATUSES} from '../rules/vlb-two-stage.mjs';
 import {batchVehicles} from '../rules/batch-vehicles.mjs';
 import {BATCH_MACHINE_ANSWER_SCHEMA,saveIdleAnswer,clearMachineAnswer,saveBulkAnswers,clearBulkAnswers} from '../rules/batch-machine-answers.mjs';
 import {consumeApprovalOtp,liveApprovalOtps,publicApprovalOtp} from '../services/vlb-approval-otp.mjs';
@@ -80,14 +81,45 @@ async function visible(client,id,req){
 // copy kept per master-data revision. A page built inside an action's transaction reads the master there.
 // fork (page read only): runs a read that does not depend on the others on a connection of its own
 // (server/services/vlb-page-steps.mjs). timer: notes how long each step took.
-async function details(client,batch,req,{kept=false,fork=null,timer=null}={}){
+async function readReportCards(client,batch,step=(_name,work)=>work){
+ const cardRows=(await step('cards',activeBookReader(client).query(`SELECT e.snapshot,l.revision,to_regclass('mis_scan_cards') IS NOT NULL AS has_scans FROM ${ACTIVE_VLB_ENTRY_FROM} WHERE e.batch_id=$1 AND ${ACTIVE_VLB_ENTRY_FILTER} ORDER BY e.logbook_id`,[batch.id]))).rows;
+ let records=cardRows.map(r=>({...r.snapshot,revision:r.revision})).filter(r=>operationalDate(r.data?.bookDate));
+ const scanIds=records.filter(record=>!record.data?.scanEntrySource).map(record=>record.data?.scanCardId).filter(id=>uuid(id));
+ const scanTable=scanIds.length&&cardRows[0]?.has_scans;
+ if(scanTable){
+  const scans=(await client.query("SELECT id,filename,raw_fields->>'entrySource' AS entry_source FROM mis_scan_cards WHERE id=ANY($1::uuid[])",[scanIds])).rows;
+  const sources=new Map(scans.map(scan=>[String(scan.id),scan.entry_source||(/scanner|page-\d+\.png/i.test(scan.filename||'')?'scan':'upload')]));
+  records=records.map(record=>record.data?.scanCardId?{...record,data:{...record.data,scanEntrySource:record.data.scanEntrySource||sources.get(String(record.data.scanCardId))||'upload'}}:record);
+ }
+ records=await step('handovers',withVlbTripHandovers(client,records));
+ return records;
+}
+// A read-only report uses the same snapshots, live revisions, sources and handovers.
+// Permissions and workflow decisions always come from the complete board.
+async function reportOnly(db,batch,req,options){
+ // Intermediate stages extend the fleet from current assignments. Preserve that
+ // behaviour and the exact machine breakdown by using the normal builder there.
+ const two=twoStageEnabled(),phase=two?batchStage(batch):batch.closed_at?'closed':'open';
+ if(two&&!['closed','vlb_open'].includes(phase))return details(db,batch,req,options);
+ const machineReport=two&&phase==='closed'?machineReportRows(await fleetRows(db,batch),await batchElbRecords(db,batch)):null;
+ const records=await readReportCards(db,batch);
+ const zeroTripEntries=options.pageInputs?.zeroTrips??await readVlbZeroTripEntries(db,batch);
+ const {id,name,site,report_date,shift,closed_at,stage,closure_revision}=batch;
+ return {id,name,site,report_date,shift,closed_at,stage:phase,machineReport,statuses:FLEET_STATUSES,closure_revision,records,entry_count:records.length,zeroTripEntries};
+}
+async function details(client,batch,req,{kept=false,fork=null,timer=null,pageInputs={}}={}){
  const step=(name,work)=>timer?timer.step(name,work):work;
  // Started first, read side by side with the cards below.
  const others=sideRead(fork,client,async db=>{
   const requests=(await db.query('SELECT * FROM mis_vlb_reopen_requests WHERE batch_id=$1 AND withdrawn_at IS NULL ORDER BY requested_at DESC',[batch.id])).rows.filter(r=>r.requested_by===req.batchActor.login||batchPmAtSite(req.batchActor,batch.site));
-  const audit=(await db.query('SELECT * FROM mis_vlb_batch_audit WHERE batch_id=$1 ORDER BY id DESC LIMIT 200',[batch.id])).rows;
+  // The board displays only the book number for a new card. Keep every
+  // before/after pair intact for comparisons, and leave stored events untouched.
+  const auditFields=req.get('X-MIS-Audit')==='board'
+   ?`id,batch_id,actor,action,occurred_at,CASE WHEN action='card_added' AND detail->>'before' IS NULL THEN detail #- '{after,data}' ELSE detail END AS detail`
+   :'*';
+  const audit=(await db.query(`SELECT ${auditFields} FROM mis_vlb_batch_audit WHERE batch_id=$1 ORDER BY id DESC LIMIT 200`,[batch.id])).rows;
   const approvalOtps=(await liveApprovalOtps(db,batch.id,req.batchActor.login)).map(publicApprovalOtp);
-  const zeroTripEntries=await readVlbZeroTripEntries(db,batch);
+  const zeroTripEntries=pageInputs.zeroTrips??await readVlbZeroTripEntries(db,batch);
   return {requests,audit,approvalOtps,zeroTripEntries};
  });
  const masters=sideRead(fork,client,async db=>({assets:twoStageEnabled()?await batchVehicles(db,batch,await equipmentAssets(db,{kept}),batch.closed_at?[]:await req.readVehicleTransfers?.(db)):undefined,lmvRecords:await batchLmvRecords(db,batch)}));
@@ -96,22 +128,14 @@ async function details(client,batch,req,{kept=false,fork=null,timer=null}={}){
  // does not pass through the card form (Pulse BD hours repair, 18 Nov 2026) raised the card's
  // revision and left the snapshot's behind, so every later save from the batch was refused with
  // "This log book changed or is unavailable" however often the user reloaded.
- let records=(await step('cards',activeBookReader(client).query(`SELECT e.snapshot,l.revision FROM ${ACTIVE_VLB_ENTRY_FROM} WHERE e.batch_id=$1 AND ${ACTIVE_VLB_ENTRY_FILTER} ORDER BY e.logbook_id`,[batch.id]))).rows.map(r=>({...r.snapshot,revision:r.revision})).filter(r=>operationalDate(r.data?.bookDate));
- const scanIds=records.map(record=>record.data?.scanCardId).filter(id=>uuid(id));
- const scanTable=scanIds.length&&(await client.query("SELECT to_regclass('mis_scan_cards') AS name")).rows[0]?.name;
- if(scanTable){
-  const scans=(await client.query("SELECT id,filename,raw_fields->>'entrySource' AS entry_source FROM mis_scan_cards WHERE id=ANY($1::uuid[])",[scanIds])).rows;
-  const sources=new Map(scans.map(scan=>[String(scan.id),scan.entry_source||(/scanner|page-\d+\.png/i.test(scan.filename||'')?'scan':'upload')]));
-  records=records.map(record=>record.data?.scanCardId?{...record,data:{...record.data,scanEntrySource:record.data.scanEntrySource||sources.get(String(record.data.scanCardId))||'upload'}}:record);
- }
- records=await step('handovers',withVlbTripHandovers(client,records));
+ const records=await readReportCards(client,batch,step);
  const {requests,audit,approvalOtps,zeroTripEntries}=await step('history',others);
  // An open batch never freezes by itself (owner, 19 Nov 2026): a batch reopened under the
  // retired PM-approval pause stays open until it is closed.
  const trialExpired=false;
  const {assets,lmvRecords}=await step('masters',masters);
  const pulseRows=await step('pulse',pulse);
- const stageInfo=await step('stage',stageDetails(client,batch,{assets,vlbCards:records,lmvRecords,pulseRows,fork,step,tripCardRecords:records.filter(record=>siteAllowed(req.logBookScope,record.site||record.data?.location))}));
+ const stageInfo=await step('stage',stageDetails(client,batch,{assets,vlbCards:records,lmvRecords,pulseRows,fork,step,pageInputs,tripCardRecords:records.filter(record=>siteAllowed(req.logBookScope,record.site||record.data?.location))}));
  const owner=isOwner(batch,req.batchActor);
  // zeroTripEntries: "Present — 0 trips" entries of this site, date and shift (shared/vlb-zero-trip-entries.mjs), read above.
  return {...batch,canEditSavedFleet:Boolean(req.batchActor.mis||req.batchActor.admin||req.batchActor.siteEditor&&!batch.closed_at),created_by:creator(batch),trialExpired,records,lmvRecords,zeroTripEntries,canLockLmv:!stageInfo.stageWait&&stageInfo.stage==='lmv_open'&&(owner||req.batchActor.admin)&&!trialExpired&&!stageInfo.lmvLockBlockers?.length,canLockDlb:!stageInfo.stageWait&&stageInfo.stage==='dlb_open'&&(owner||req.batchActor.admin)&&!trialExpired,entry_count:records.length,requests,audit,approvalOtps,...stageInfo,canLockVlb:stageInfo.twoStage&&stageInfo.stage==='vlb_open'&&(owner||req.batchActor.admin)&&!trialExpired&&!stageInfo.lockBlockers.length,canUnlockVlb:stageInfo.twoStage&&['lmv_open','dlb_open','elb_open'].includes(stageInfo.stage)&&mayUnlockVlb(batch,req.batchActor),canEnterFleet:!stageInfo.stageWait&&stageInfo.twoStage&&stageInfo.stage==='elb_open'&&!trialExpired&&mayEnterFleet(batch,req.batchActor),canContinue:!trialExpired&&!batch.closed_at&&(!stageInfo.twoStage||stageInfo.stage==='vlb_open'||batchLocksPaused()),lockPaused:Boolean(stageInfo.twoStage)&&batchLocksPaused(),lockPause:batchStagesFreeInfo(),canClose:!stageInfo.stageWait&&canClose(batch,req.batchActor,stageInfo.twoStage),canRequestReopen:Boolean(batch.closed_at),canReopen:Boolean(batch.closed_at&&(req.batchActor.admin||req.batchActor.pm||req.batchActor.mis)),approvalExpired:false};
@@ -147,6 +171,15 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
  const sharedBatchRows=createSharedRead({ttlMs:listCacheMs});
  // Built batch pages, answered again while the batch's change mark is unchanged (server/services/vlb-page-reuse.mjs).
  // Every batch action (any request here but a read) drops them all.
+ const inFlight=concurrentReads();
+ app.use('/api',(req,res,next)=>{
+  if(!['GET','HEAD'].includes(req.method)){
+   inFlight.clear();
+   res.once('finish',inFlight.clear);
+   res.once('close',inFlight.clear);
+  }
+  next();
+ });
  const pageReuse=createPageReuse({maxAgeMs:pageReuseMs});
  // Count reads share the metadata snapshot's lifetime and are coalesced for
  // identical visible batch sets. A new snapshot (including after any write)
@@ -217,15 +250,17 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
  };
  // The board's read: when the batch's change mark is the one a page of the same view was built with (and that page is
  // young enough), that page answers without being built again. A mark that cannot be read builds the page as before.
- const readBoardPage=req=>readBatchPage(req,async(db,batch,req,options)=>{
+ const readBoardPage=(req,report=false)=>readBatchPage(req,async(db,batch,req,options)=>{
   let mark=null,key=null;
+  options.pageInputs={};
   if(pageReuse.enabled){
-   key=JSON.stringify([batch.id,req.batchActor,req.logBookScope?.sites??null,twoStageEnabled(),batchLocksPaused(),multiDayBatches(),batchStagesFreeInfo()]);
-   try{mark=await readPageMark(db,batch);}catch(error){pageReuse.markFailed();console.warn('[vlb-batches] change mark unavailable, page built in full:',error?.message||error);}
+   key=JSON.stringify([batch.id,req.get('X-MIS-Audit')==='board',req.batchActor,req.logBookScope?.sites??null,twoStageEnabled(),batchLocksPaused(),multiDayBatches(),batchStagesFreeInfo()]);
+   try{mark=await readPageMark(db,batch,options.pageInputs);}catch(error){pageReuse.markFailed();console.warn('[vlb-batches] change mark unavailable, page built in full:',error?.message||error);}
    const kept=mark&&pageReuse.get(key,mark);
    if(kept)return kept;
+   if(report){key='report:'+key;const hit=mark&&pageReuse.get(key,mark);if(hit)return hit;}
   }
-  const body=JSON.stringify(await details(db,batch,req,options)),answer={body,etag:jsonEntityTag('vlb-batch',body)};
+  const body=JSON.stringify(await (report?reportOnly:details)(db,batch,req,options)),answer={body,etag:jsonEntityTag('vlb-batch',body)};
   if(key)pageReuse.set(key,mark,answer);
   return answer;
  });
@@ -312,8 +347,10 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   // The details are several dozen small queries. On one connection they wait in the pool queue
   // once; sent one by one through the pool, each waited its own turn (about 44 turns a request
   // on 12 Nov 2026).
-  const {body,etag}=await readBoardPage(req);
-  res.set('ETag',etag);res.vary('Authorization');
+  const report=req.query.view==='report';
+  const key=JSON.stringify([req.params.id,report,req.get('X-MIS-Audit')==='board',req.batchActor,req.logBookScope,req.session.login]);
+  const {body,etag}=await inFlight.run(key,()=>readBoardPage(req,report));
+  res.set('ETag',etag);res.vary('Authorization');res.vary('X-MIS-Audit');
   if(requestEtagMatches(req.get('If-None-Match'),etag))return res.status(304).end();
   res.type('application/json').send(body);
  }));
@@ -368,9 +405,9 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
  app.post('/api/vlb-batches/hr-gate/otp/verify',...protect,handle(async(req,res)=>{
   res.json(await verifyHrGateOtp(pool,{id:req.body.id,otp:req.body.otp,login:req.batchActor.login,siteAllowed:site=>siteAllowed(req.logBookScope,site)}));
  }));
- app.post('/api/vlb-batches/:id/close',...protect,handle(async(req,res)=>{const [pulseRows,transfers]=await Promise.all([coveragePulseRows(req),req.readVehicleTransfers?.()]);await batchTransaction(req,async(client,batch)=>{
+ app.post('/api/vlb-batches/:id/close',...protect,handle(async(req,res)=>{const [pulseRows,transfers]=await Promise.all([coveragePulseRows(req),req.readVehicleTransfers?.()]);const receipt=await batchTransaction(req,async(client,batch)=>{
   if(!mayClose(batch,req.batchActor))fail(twoStageEnabled()?'Only the active batch owner or an MIS administrator can close this batch.':'Only the active batch owner can close this batch.',403);
-  if(batch.closed_at)return;
+  if(batch.closed_at)return batch;
   // While locking is paused Close batch does Lock VLB and Lock LMV first, with their own checks.
   // One Close runs up to four steps (Lock VLB, Lock LMV, Lock DLB, the close check) and each read the whole
   // Equipment master again while the batch lock was held. It is read once here, inside the same transaction,
@@ -386,7 +423,13 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   const closed=(await client.query("UPDATE mis_vlb_batches SET closed_at=NOW(),amendment_by=NULL,closure_revision=closure_revision+1,stage='closed' WHERE id=$1 RETURNING *,book_date::text AS report_date",[batch.id])).rows[0];
   await auditVlbBatch(client,batch,req.batchActor.login,'saved_and_locked',{closureRevision:closed.closure_revision,savedWithoutChanges:true,twoStage:twoStageEnabled()});
   await batchEvents()?.queueClosed(client,closed,{actor:req.batchActor.login,lmvRecords:batchLmvRecords});
- });tellHr();res.json(await actionAnswer(req));}));
+  return closed;
+ });tellHr();
+ if(req.body?.response==='receipt'){
+  const {id,closed_at,closure_revision,stage}=receipt;
+  return res.json({id,closed_at,closure_revision,stage,committed:true});
+ }
+ res.json(await actionAnswer(req));}));
  // Owner, 7 Dec 2026 (Sl. No. 7): which card of a vehicle was first and which second in this shift (shared/shift-card-order.mjs).
  app.post('/api/vlb-batches/:id/card-order',...protect,handle(async(req,res)=>{await batchTransaction(req,async(client,batch)=>{
   if(batch.closed_at)fail('Batch '+batch.name+' is closed. Reopen it before marking the order of its cards.',409);
@@ -561,5 +604,5 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   catch(error){if(!error.status)throw error;const batch=await details(pool,await visible(pool,req.params.id,req),req);return res.json({approved:true,reopened:false,error:error.message,batch});}
   return res.json({approved:true,reopened:true,batch:await actionAnswer(req)});
  }));
- return recovery;
+ return {...recovery,initialize:ensure};
 }

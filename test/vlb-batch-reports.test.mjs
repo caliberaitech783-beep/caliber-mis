@@ -27,7 +27,7 @@ function harness(batches,{denied=''}={}){
   useMemo:fn=>fn(),
   useEffect:(fn,deps)=>{const i=effectCursor++,prior=effects[i];if(!prior||deps.some((v,n)=>v!==prior.deps[n]))pending.push(()=>{prior?.cleanup?.();effects[i]={deps,cleanup:fn()}})},
   fetch:async(url,options)=>{calls.push({url,options});if(denied)return {ok:false,json:async()=>({error:denied})};
-   const id=url.split('/').at(-1),body=url==='/api/vlb-batches'?{batches}:{...batches.find(b=>b.id===id),records:id==='b-empty'?[]:cards,zeroTripEntries:[{id:'z1',employeeName:'Idle driver'}],machineReport:id==='b-done'?{loaders:[],others:[]}:null};
+   const id=url.split('?')[0].split('/').at(-1),body=url==='/api/vlb-batches'?{batches}:{...batches.find(b=>b.id===id),records:id==='b-empty'?[]:cards,zeroTripEntries:[{id:'z1',employeeName:'Idle driver'}],machineReport:id==='b-done'?{loaders:[],others:[]}:null};
    return {ok:true,json:async()=>body}}};
  const components=new Function(...Object.keys(scope),code+';return {VlbBatchReports,vlbBatchStatus,zeroTripColumns}')(...Object.values(scope));
  const render=()=>{cursor=0;effectCursor=0;pending=[];return components.VlbBatchReports({session:{token:'test'},ReportSection})};
@@ -70,7 +70,7 @@ test('a site opens Step 2, a box opens Step 3, a vehicle opens Step 4 and a card
  assert.deepEqual(boxes.map(b=>[b.props.className,b.props['aria-pressed'],text(b)]),[['brs-stage brs-stage-elb_open',false,'3 VLB · ELB open'],['brs-stage brs-stage-vlb_open',false,'0 VLB · VLB open']]);
  assert.deepEqual(app.calls.map(call=>call.url),['/api/vlb-batches'],'Step 2 asks the server nothing');
  boxes[0].props.onClick();tree=await app.flush();
- assert.deepEqual(app.calls.map(call=>call.url),['/api/vlb-batches','/api/vlb-batches/b-done']);
+ assert.deepEqual(app.calls.map(call=>call.url),['/api/vlb-batches','/api/vlb-batches/b-done?view=report']);
  assert.equal(app.boxes(tree)[0].props['aria-pressed'],true);
  const vehicles=app.step(tree,3);
  assert.equal(vehicles.props.title,'Step 3 · Sasti OC today Shift A · vehicles');
@@ -132,7 +132,7 @@ test('a login of one site opens on its own site, and a refresh keeps the open st
  nodes(tree,'button').find(n=>n.props.children==='Refresh reports').props.onClick();
  tree=app.render();assert.ok(app.step(tree,3),'the batch stays on screen while it is read again');
  tree=await app.flush();assert.ok(app.step(tree,3));
- assert.deepEqual(app.calls.map(call=>call.url),['/api/vlb-batches','/api/vlb-batches/b-done','/api/vlb-batches','/api/vlb-batches/b-done']);
+ assert.deepEqual(app.calls.map(call=>call.url),['/api/vlb-batches','/api/vlb-batches/b-done?view=report','/api/vlb-batches','/api/vlb-batches/b-done?view=report']);
 });
 
 test('scan / upload batches stay one click away and are the fallback for scan-only logins',async()=>{

@@ -31,7 +31,7 @@ export default function VlbBatchReports({session,ReportSection}){
  const [view,setView]=useState('shift'),[notice,setNotice]=useState('');
  const [batches,setBatches]=useState([]),[dates,setDates]=useState(()=>batchReportDates()),[siteKey,setSiteKey]=useState(''),[selected,setSelected]=useState(''),[batch,setBatch]=useState(null),[vehicle,setVehicle]=useState(''),[listed,setListed]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(''),[refresh,setRefresh]=useState(0);
  const [selectedCard,setSelectedCard]=useState(null);
- const read=async(url,signal)=>{const response=await fetch(url,{signal,cache:'no-store',headers:{Authorization:'Bearer '+session.token}}),data=await response.json();if(!response.ok)throw Error(data.error||'Could not load VLB batch report.');return data};
+ const read=async(url,signal)=>{const response=await fetch(url,{signal,cache:'no-store',headers:{Authorization:'Bearer '+session.token,'X-MIS-Audit':'board'}}),data=await response.json();if(!response.ok)throw Error(data.error||'Could not load VLB batch report.');return data};
  useEffect(()=>{
   const controller=new AbortController();setError('');
   read('/api/vlb-batches',controller.signal).then(data=>{
@@ -48,8 +48,8 @@ export default function VlbBatchReports({session,ReportSection}){
  useEffect(()=>{
   // A refresh of the batch on screen keeps it there until the new read comes, so the open steps do not close and open again.
   setBatch(current=>current&&current.id===selected?current:null);if(!selected)return;
-  const controller=new AbortController();setLoading(true);setError('');
-  read('/api/vlb-batches/'+selected,controller.signal).then(data=>{if(!controller.signal.aborted)setBatch(data)}).catch(e=>{if(!controller.signal.aborted)setError(e.message)}).finally(()=>{if(!controller.signal.aborted)setLoading(false)});
+  const started=performance.now(),controller=new AbortController();setLoading(true);setError('');
+  read('/api/vlb-batches/'+selected+'?view=report',controller.signal).then(data=>{if(!controller.signal.aborted){setBatch(data);globalThis.misRecordPaint?.('View report',started)}}).catch(e=>{if(!controller.signal.aborted)setError(e.message)}).finally(()=>{if(!controller.signal.aborted)setLoading(false)});
   return()=>controller.abort();
  },[selected,session.token,refresh]);
  const valid=datesValid(dates),period=stepPeriod(dates);
