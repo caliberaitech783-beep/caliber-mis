@@ -41,6 +41,10 @@ const dayBefore=(day,days)=>new Date(Date.parse(day+'T00:00:00Z')-days*86400000)
 // The dashboard opens on yesterday and the ten days before it (owner, 3 Dec 2026: "current date-1 day will be to date and
 // from date shall be 10 days prior"): on 3 Dec it shows 22 Nov to 2 Dec. Never before 1 November 2026.
 export function defaultDashboardRange(today=todayIst()){const to=dayBefore(today,1),from=dayBefore(to,10),start=day=>day<OPERATIONAL_START?OPERATIONAL_START:day;return {from:start(from),to:start(to)};}
+// Sr 1 · Batch Status counts the month so far (owner, 16 Dec 2026: total batches "16 into 3 because 16 days are complete",
+// "Count 16 days"): while the top dates are the ones the dashboard opened on, it reads the 1st of the month to today.
+// Dates the user chose at the top are followed as before.
+export const batchStatusDates=(dates,today=todayIst())=>{const top=defaultDashboardRange(today);return dates.from===top.from&&dates.to===top.to?monthToDate(today):dates;};
 export function initialLogbookRange(){return {...defaultDashboardRange(),location:'',shift:''};}
 export const rangeValid=({from,to},today=todayIst())=>Boolean(from&&to)&&from>=OPERATIONAL_START&&to>=from&&to<=today&&(Date.parse(to)-Date.parse(from))/86400000<=365;
 const query=filters=>new URLSearchParams(Object.entries(filters).filter(([,v])=>v)).toString();
@@ -220,7 +224,7 @@ export default function LogBookDashboard({session,goto,fetcher=fetch,initialFilt
   <div className="lb-reports" aria-label="Reports on the dashboard">
    {ReportSection&&<SrPanel sr={1} chosen={sr} opened={opened}>
     {recheckAllowed(session)&&<Suspense fallback={<p role="status" className="lb-muted">Loading the Caliber ID re-check…</p>}><CaliberRecheck session={session} ReportSection={ReportSection} embedded onOpenPage={goto?()=>goto('Caliber ID Re-check'):undefined}/></Suspense>}
-    <BatchStatusReport key={datesKey(datesOf(1))} session={session} ReportSection={ReportSection} embedded paused={!shown(1)} initialFrom={datesOf(1).from} initialTo={datesOf(1).to}/></SrPanel>}
+    <BatchStatusReport key={datesKey(batchStatusDates(datesOf(1)))} session={session} ReportSection={ReportSection} embedded paused={!shown(1)} initialFrom={batchStatusDates(datesOf(1)).from} initialTo={batchStatusDates(datesOf(1)).to}/></SrPanel>}
    {ReportSection&&<SrPanel sr={2} chosen={sr} opened={opened}><Suspense fallback={<p role="status" className="lb-muted">Loading Trip Timing &amp; Gap Report…</p>}><OperationsReports key={datesKey(datesOf(2))} session={session} reportId="timing" ReportSection={ReportSection} initialFrom={datesOf(2).from} initialTo={datesOf(2).to}/></Suspense></SrPanel>}
    {ReportSection&&<SrPanel sr={3} chosen={sr} opened={opened}><ManpowerReports key={datesKey(datesOf(3))} session={session} reportId="ot" ReportSection={ReportSection} embedded initialFrom={datesOf(3).from} initialTo={datesOf(3).to}/></SrPanel>}
    {ReportSection&&<SrPanel sr={4} chosen={sr} opened={opened}><Suspense fallback={<p role="status" className="lb-muted">Loading the Loading Equipment-wise Report (Chart)…</p>}><OperationsReports key={datesKey(datesOf(4))} session={session} reportId="loading" ReportSection={ReportSection} initialFrom={datesOf(4).from} initialTo={datesOf(4).to}/></Suspense></SrPanel>}

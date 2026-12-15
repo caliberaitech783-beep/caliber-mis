@@ -6,7 +6,6 @@ import {displaySiteName} from '../shared/region-scope.mjs';
 import {STAGE_LABELS,PENDING_STAGES,TARGET_HOURS,GOOD_PERCENT,POOR_PERCENT,MAX_DAYS,displayDate,sitesInsights,shiftsInsight,batchDetailHere,detailWithItems} from '../shared/batch-status-report.mjs';
 import {startVisiblePoll} from './visible-poll.mjs';
 import {LIVE_REFRESH_MS,siteLiveCells,siteLockCells,lastLockLabel,batchLiveCell,liveSummary,agoLabel} from '../shared/batch-status-live.mjs';
-import {RECENT_WINDOWS} from '../shared/recent-activity.mjs';
 import './production-reports.css';
 import './batch-status-report.css';
 
@@ -27,14 +26,18 @@ const stageBadge=r=><span className={'bs-stage bs-stage-'+r.stage}>{r.stageLabel
 const flagged=(text,bad)=>bad?<span className="bs-late">{text}</span>:text;
 
 const rated=(r,text)=>r.rating?<span className={'bs-rating bs-rating-'+r.rating}>{text}</span>:text;
-// Batches locked in the last 6, 12 and 24 hours: a 0 is red, so a site that saves but locks nothing stands out.
-const lockColumn=hours=>({...column('locked'+hours,'Batches locked, last '+hours+' h',r=>r.locksRead?r['locked'+hours]:'…',r=>!r.locksRead?'…':r['locked'+hours]||<span className="bs-late">0</span>),sortValue:r=>r.locksRead?r['locked'+hours]:-1});
-const lastLockColumn={...column('lastLockMinutes','Last batch locked',r=>r.locksRead?lastLockLabel(r.lastLockMinutes):'…',r=>!r.locksRead?'…':flagged(lastLockLabel(r.lastLockMinutes),r.lastLockMinutes===null||r.lastLockMinutes>TARGET_HOURS*60)),
+// Last batch / shift locked: the batch of the site's latest lock, named with its shift, and how long ago (owner, 16 Dec 2026).
+const lastLockText=r=>[r.lastLockBatch,lastLockLabel(r.lastLockMinutes)].filter(Boolean).join(' · ');
+const lastLockColumn={...column('lastLockMinutes','Last batch / shift locked',r=>r.locksRead?lastLockText(r):'…',r=>!r.locksRead?'…':<>{r.lastLockBatch?<strong className="bs-last-batch">{r.lastLockBatch}</strong>:null}{flagged(lastLockLabel(r.lastLockMinutes),r.lastLockMinutes===null||r.lastLockMinutes>TARGET_HOURS*60)}</>),
  sortValue:r=>!r.locksRead?-1:r.lastLockMinutes??Number.MAX_SAFE_INTEGER};
+// Total batches / shifts = every shift of every day up to today (16 days × 3 = 48); Completed = locked; Balance = the rest.
+const totalText=r=>blank(r.totalBatches)?'—':r.totalBatches+(r.id!=='all-sites'&&r.totalDays&&r.totalBatches%r.totalDays===0?` (${r.totalDays} days × ${r.totalBatches/r.totalDays})`:'');
+const figure=key=>({sortValue:r=>blank(r[key])?-1:r[key]});
+const batchColumns=[{...column('totalBatches','Total batches / shifts',totalText),...figure('totalBatches')},{...column('completed','Batches / shifts completed till date'),...figure('completed')},{...column('balanceBatches','Balance batches / shifts'),...figure('balanceBatches')}];
 export const siteColumns=[column('rank','Rank',null,r=>blank(r.rank)?'—':rated(r,r.rank)),column('site','Site'),column('workingNow','Working now'),column('lastAction','Last action'),
- lastLockColumn,...RECENT_WINDOWS.map(lockColumn),column('due','Shifts due'),column('locked','Locked'),
- column('percentDone','Done (% of shifts due)',r=>blank(r.percentDone)?'—':r.percentDone+'%',r=>blank(r.percentDone)?'—':rated(r,r.percentDone+'%')),
- column('ratingLabel','Performance',null,r=>r.ratingLabel?rated(r,r.ratingLabel):'—'),column('balance','Balance'),column('notCreated','Batch not created'),
+ lastLockColumn,...batchColumns,
+ column('percentDone','Done (% of total batches / shifts)',r=>blank(r.percentDone)?'—':r.percentDone+'%',r=>blank(r.percentDone)?'—':rated(r,r.percentDone+'%')),
+ column('ratingLabel','Performance',null,r=>r.ratingLabel?rated(r,r.ratingLabel):'—'),column('notCreated','Batch not created'),
  column('oldestPending','Oldest pending shift'),
  column('withinTargetPercent','Locked within '+TARGET_HOURS+' h of shift end',r=>blank(r.withinTargetPercent)?'—':r.withinTargetPercent+'%'),
  column('averageLockHours','Average hours, shift end to locked',null,r=>blank(r.averageLockHours)?'—':flagged(r.averageLockHours,r.averageLockHours>TARGET_HOURS)),
@@ -142,13 +145,14 @@ export default function BatchStatusReport({session,ReportSection,embedded=false,
    {liveError&&<p role="alert" className="production-error">Working now could not be read: {liveError}</p>}
    <ReportSection key="bs-live" title={'Live now · '+(live?live.count+' working'+(embedded?' · as on '+when(live.asOf):''):'reading…')} category="batch-status-live" description={embedded?'':liveSummary(live)+(live?' As on '+when(live.asOf)+'. Refreshes every minute while this page is on screen. Press a line to open that site.':'')}
     rows={live?.people||[]} columns={liveColumns} rowKey={r=>r.id} showSearch={false} onRowClick={r=>r.siteKey&&openSite(r.siteKey)} emptyMessage={live?'Nobody has saved anything in a batch in the last '+live.windowMinutes+' minutes.':'Reading who is working now…'}/>
-   <ReportSection key={'bs-sites-'+query} title={'Step 1 · All sites · '+period} category="batch-status-sites" description={'One line per site, best first'+asOf+'. Done = Locked out of Shifts due. Green = '+GOOD_PERCENT+'% or more done, orange = '+POOR_PERCENT+'% to '+(GOOD_PERCENT-1)+'%, red = below '+POOR_PERCENT+'%. Balance = shifts due not yet locked, Batch not created among them. Batches locked in the last 6, 12 and 24 hours count by the time of the lock, whatever the date on the batch; red = none. Press a site to see it shift by shift, with VLB, LMV and ELB open.'}
+   <ReportSection key={'bs-sites-'+query} title={'Step 1 · All sites · '+period} category="batch-status-sites" description={'One line per site, best first'+asOf+'. Total batches / shifts = every shift of every day of the dates up to today, today counted whole (16 days × 3 shifts = 48). Completed = batches locked till date. Balance = Total less Completed. Done = Completed out of Total. Green = '+GOOD_PERCENT+'% or more done, orange = '+POOR_PERCENT+'% to '+(GOOD_PERCENT-1)+'%, red = below '+POOR_PERCENT+'%. Batch not created = shifts already over with no batch. Last batch / shift locked names the batch of the site\'s latest lock with its shift. Press a site to see it shift by shift, with VLB, LMV and ELB open.'}
     rows={report.sites.length?[...report.sites.map(s=>({...s,...siteLiveCells(live,s.siteKey),...siteLockCells(live,s.siteKey)})),{...report.total,...siteLiveCells(live,''),...siteLockCells(live,'')}]:[]} columns={siteColumns} rowKey={r=>r.id} showSearch={!embedded} isTotalRow={r=>r.id==="all-sites"} rowClassName={r=>(r.id==='all-sites'?'bs-total ':'')+(r.rating?'bs-band-'+r.rating:'')+(siteKey&&(r.id==='all-sites'?siteKey===EVERY:r.siteKey===siteKey)?' report-row-picked':'')} onRowClick={r=>openSite(r.siteKey||EVERY)} emptyMessage="No batch has been created at your sites up to this date."/>
    {!embedded&&<details className="bs-notes"><summary>How this report counts</summary><ul>
-    <li>A site is counted from the date of its first batch. A shift is counted once its end time (from the Shift Master) has passed, so Shifts due grows during the day: each shift of today is added the moment it ends.</li>
-    <li>Done is Locked as a percentage of Shifts due. Rank 1 is the site with the highest Done; sites with the same percentage share a rank. Performance: Good (green) from {GOOD_PERCENT}%, Average (orange) from {POOR_PERCENT}% to {GOOD_PERCENT-1}%, Poor (red) below {POOR_PERCENT}%.</li>
+    <li>A site is counted from the date of its first batch. Total batches / shifts is every shift of every day of the dates up to today, by the site's Shift Master (three shifts a day, or two at a day / night site): today is counted whole from midnight, so 16 days of three shifts are 48. Completed is the batches locked till date and Balance is Total less Completed.</li>
+    <li>Batch not created and Oldest pending shift count only shifts whose end time (from the Shift Master) has passed.</li>
+    <li>Done is Completed as a percentage of Total batches / shifts. Rank 1 is the site with the highest Done; sites with the same percentage share a rank. Performance: Good (green) from {GOOD_PERCENT}%, Average (orange) from {POOR_PERCENT}% to {GOOD_PERCENT-1}%, Poor (red) below {POOR_PERCENT}%.</li>
     <li>Locked within {TARGET_HOURS} h of shift end and the average are measured from the end of the shift to the time the batch was locked.</li>
-    <li>Batches locked in the last 6, 12 and 24 hours and Last batch locked count whole batches saved and locked, by the time of the lock and whatever the date on the batch, so they agree with Batches locked on the dashboard. A 0 is red, and so is a last lock more than {TARGET_HOURS} hours ago: the site may be saving cards but is not closing batches. They refresh every minute with Working now.</li>
+    <li>Last batch / shift locked is the batch the site locked last, named with its shift, by the time of the lock and whatever the date on the batch. A last lock more than {TARGET_HOURS} hours ago is red: the site may be saving cards but is not closing batches. It refreshes every minute with Working now.</li>
     <li>Slowest stage is the stage with the highest average clock time among the locked batches of the site.</li>
     <li>If a batch was unlocked or reopened, the times shown are its final lock times; the last column counts how often that happened.</li>
     <li>Working now lists the people who saved something in a batch at the site in the last 10 minutes: a trip card, an LMV log book, a machine entry, a lock or an unlock. Someone checking a card without saving it is not shown until they save. Last action is the time of the latest save at the site in the last 24 hours. Both refresh every minute while this page is on screen.</li>

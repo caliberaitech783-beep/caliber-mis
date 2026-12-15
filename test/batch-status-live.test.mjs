@@ -56,6 +56,13 @@ test('batches locked in the last 6, 12 and 24 hours and the last lock, site by s
  assert.deepEqual(siteLockCells(live,jayant),{locksRead:true,locked6:0,locked12:0,locked24:0,lastLockMinutes:1860});
  assert.deepEqual(siteLockCells(live,''),{locksRead:true,locked6:1,locked12:2,locked24:4,lastLockMinutes:90},'ALL SITES');
  assert.deepEqual(siteLockCells(live,'nowhere'),{locksRead:true,locked6:0,locked12:0,locked24:0,lastLockMinutes:null},'never locked');
+ // 16 Dec 2026: the last lock names its batch with the shift, the latest lock of the site's spellings.
+ const named=buildRecentLocks({now,rows:[{site:'Sasti',h6:1,h12:1,h24:1,last_at:ago(90),last_name:'CMLL/SASTI OC/10TH -NOV-26/S2/B01',last_shift:'S2'},
+  {site:'SASTI OC',h6:0,h12:0,h24:1,last_at:ago(20*60),last_name:'CMLL/SASTI OC/9TH -NOV-26/S1/B01',last_shift:'S1'},{site:'Jayant',h6:0,h12:0,h24:0,last_at:ago(31*60),last_name:'CMLL/JAYANT OC/9TH -NOV-26/N/B01',last_shift:'N'}]});
+ assert.equal(named[sasti].lastBatch,'CMLL/SASTI OC/10TH -NOV-26/S2/B01 / Shift B');
+ assert.equal(siteLockCells({locks:named},jayant).lastLockBatch,'CMLL/JAYANT OC/9TH -NOV-26/N/B01 / Shift Night');
+ assert.equal(siteLockCells({locks:named},'').lastLockBatch,'CMLL/SASTI OC/10TH -NOV-26/S2/B01 / Shift B','ALL SITES names the latest lock of all');
+ assert.equal('lastLockBatch' in siteLockCells(live,sasti),false,'a server that names no batch shows the time alone');
  assert.deepEqual([lastLockLabel(null),lastLockLabel(0),lastLockLabel(90),lastLockLabel(1860),lastLockLabel(3000)],['—','just now','1 h 30 min ago','1 day 7 h 0 min ago','2 days 2 h 0 min ago']);
 });
 
@@ -119,7 +126,10 @@ test('the screen shows Live now, Working now and Last action, refreshing once a 
  // 13 Nov 2026: the owner removed Of which today's shifts and VLB / LMV / ELB open from Step 1 (still one click away in Step 2).
  const step1=source.slice(source.indexOf('export const siteColumns'),source.indexOf('export const shiftColumns'));
  for(const gone of ["Of which today's shifts","'VLB open'","'LMV open'","'ELB open'"])assert.equal(step1.includes(gone),false,gone);
- assert.match(step1,/lastLockColumn,\.\.\.RECENT_WINDOWS\.map\(lockColumn\)/);
+ // 16 Dec 2026: the owner replaced Batches locked, last 6 / 12 / 24 h and Shifts due / Locked / Balance with the three batch columns.
+ assert.match(step1,/lastLockColumn,\.\.\.batchColumns,/);
+ for(const gone of ['RECENT_WINDOWS',"'Shifts due'","column('locked','Locked')","column('balance','Balance')"])assert.equal(step1.includes(gone),false,gone);
+ for(const label of ['Last batch / shift locked','Total batches / shifts','Batches / shifts completed till date','Balance batches / shifts','Done (% of total batches / shifts)'])assert.ok(source.includes("'"+label+"'"),label);
  assert.match(source,/listed\.map\(r=>\(\{\.\.\.r,workingNow:batchLiveCell\(live,r\.batchId\)\}\)\)/);
  assert.doesNotMatch(source,/setInterval\(/);
  const policy=readFileSync(new URL('../server/rules/vlb-batch-policy.mjs',import.meta.url),'utf8');
