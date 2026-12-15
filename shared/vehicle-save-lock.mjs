@@ -4,3 +4,15 @@
 export const VEHICLE_SAVE_LOCK_KEY=709224300;
 export const VEHICLE_SAVE_LOCK_SQL='SELECT pg_advisory_xact_lock($1::int,hashtext($2))';
 export const lockVehicleForSave=(client,assetId)=>client.query(VEHICLE_SAVE_LOCK_SQL,[VEHICLE_SAVE_LOCK_KEY,'vlb-vehicle:'+String(assetId)]);
+
+// Only for one validation inside an explicit transaction. A transaction-scoped
+// advisory lock remains held until COMMIT/ROLLBACK. Never reuse across saves.
+export function transactionVehicleLocks(){
+ const held=new Set();
+ return async (client,id)=>{
+  const key=String(id);
+  if(held.has(key))return;
+  await lockVehicleForSave(client,id);
+  held.add(key);
+ };
+}

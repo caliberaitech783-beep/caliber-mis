@@ -4,7 +4,7 @@ import express from 'express';
 import {PGlite} from '@electric-sql/pglite';
 import {randomUUID} from 'node:crypto';
 import {insertLogBook,registerLogBooks,resolveLogBookData} from '../server/routes/log-book.mjs';
-import {assertSingleVlbCardPerShift,findVlbSheetTarget} from '../server/rules/vlb-duplicate-card.mjs';
+import {findOtherVlbCards,assertSingleVlbCardPerShift,findVlbSheetTarget} from '../server/rules/vlb-duplicate-card.mjs';
 import {joinVlbCardSheet} from '../server/routes/log-book.mjs';
 import {parseTripCardSheet,isMultiSheet,savedCardSheets} from '../shared/trip-card-sheet.mjs';
 import {readTripCardSheet} from '../server/services/trip-card-sheet-reading.mjs';
@@ -180,4 +180,17 @@ test('a joined sheet still obeys the shift HMR limit',async t=>{
  const target=await findVlbSheetTarget(db,sheet2);
  await assert.rejects(()=>joinVlbCardSheet(db,target,sheet2,{actor:'alice'}),error=>/8\.5 hours|limit/i.test(error.message));
  assert.equal((await db.query('SELECT data FROM mis_log_books WHERE id=$1',[first.data.id])).rows[0].data.closingHmr,106);
+});
+
+test('vehicle lookup uses the numeric key without rounding or accepting alternate ID spellings',async()=>{
+ const calls=[];
+ const client={async query(sql,args){if(sql.includes('ORDER BY id'))calls.push({sql,args});return {rows:[]};}};
+ const find=assetId=>findOtherVlbCards(client,{assetId,bookDate:'2026-12-01',cardShift:'I',location:'Sasti OC'},'42');
+ for(const bad of ['01','+1','-0','1.0',' 1','abc','9223372036854775808','-9223372036854775809'])assert.deepEqual(await find(bad),[]);
+ assert.equal(calls.length,0);
+ for(const key of ['9223372036854775807','-9223372036854775808','0',123]){
+  await find(key);
+  assert.ok(calls.at(-1).sql.includes('asset_id=$2::bigint'));
+  assert.deepEqual(calls.at(-1).args,['2026-12-01',String(key),'42']);
+ }
 });

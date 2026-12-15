@@ -30,7 +30,7 @@ export function vlbPageReuseMs(env=process.env){
  return raw&&Number.isInteger(value)&&value>0&&value<=120_000?value:PAGE_REUSE_MAX_AGE_MS;
 }
 
-const entriesMark=table=>`(SELECT count(*)||':'||coalesce(sum(l.revision),0)||':'||coalesce(max(l.updated_at)::text,'')||':'||count(l.deleted_at)||':'||coalesce(max(e.logbook_id),0) FROM ${table} e JOIN mis_log_books l ON l.id=e.logbook_id WHERE e.batch_id=$1)`;
+const entriesMark=table=>`(SELECT count(*)||':'||coalesce(sum(l.revision),0)||':'||coalesce(max(l.updated_at)::text,'')||':'||count(l.deleted_at)||':'||coalesce(max(e.logbook_id),0) FROM ${table} e JOIN LATERAL (SELECT l.revision,l.updated_at,l.deleted_at FROM mis_log_books l WHERE l.id=e.logbook_id OFFSET 0) l ON TRUE WHERE e.batch_id=$1)`;
 const rowsMark=(table,alias)=>`(SELECT md5(coalesce(string_agg(${alias}::text,'|' ORDER BY ${alias}::text),'')) FROM ${table} ${alias} WHERE ${alias}.batch_id=$1)`;
 // Every table read here is made by the batch routes' schema (VLB_BATCH_SCHEMA, BATCH_MACHINE_ANSWER_SCHEMA) before
 // any page is read. A mark that fails anyway is not used: the page is built as before.

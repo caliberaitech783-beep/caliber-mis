@@ -325,6 +325,24 @@ jobs:
 
       # Keep the complete workspace format that Azure already runs.
       # Build and deployment share one runner, avoiding the large artifact transfer.
+      - name: Compare isolated shift against the live revision
+        if: steps.test-plan.outputs.lane != 'fast'
+        timeout-minutes: 45
+        run: |
+          set -euo pipefail
+          [[ "$PREVIOUS_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          git cat-file -e "$PREVIOUS_COMMIT^{commit}" || git fetch --no-tags origin "$PREVIOUS_COMMIT"
+          control="$(mktemp -d "$RUNNER_TEMP/mis-control-XXXXXX")"
+          git archive "$PREVIOUS_COMMIT" | tar -x -C "$control"
+          ln -s "$PWD/node_modules" "$control/node_modules"
+          cp scripts/mis-isolated-shift.mjs "$control/scripts/"
+          cp test/speed-gate.test.mjs "$control/test/"
+          cp test/operational-fixture.mjs "$control/test/"
+          (cd "$control" && node scripts/mis-isolated-shift.mjs)
+          node scripts/mis-isolated-shift.mjs
+          mv shift-results.json "$RUNNER_TEMP/candidate.json"
+          node scripts/mis-release-guard.mjs compare "$control/shift-results.json" "$RUNNER_TEMP/candidate.json"
+
       - name: Login to Azure
         uses: azure/login@v2
         with:
@@ -389,6 +407,10 @@ jobs:
         run: |
           az webapp log config --resource-group coalmine-fleet-maintenance-rg --name caliber-mis-783 \
             --slot "$MIS_STAGING_SLOT" --docker-container-logging filesystem --output none
+
+      - name: Require production connection headroom before warmup
+        if: steps.ui-delta.outputs.applied != 'true'
+        run: node scripts/mis-release-guard.mjs health "$PREVIOUS_COMMIT"
 
       - name: Start the staging slot
         id: start-slot
@@ -456,6 +478,10 @@ jobs:
         if: steps.ui-delta.outputs.applied != 'true'
         run: node scripts/sync-production-slot-data.mjs to-staging
 
+      - name: Recheck database headroom after sync
+        if: steps.ui-delta.outputs.applied != 'true'
+        run: node scripts/mis-release-guard.mjs health "$PREVIOUS_COMMIT"
+
       - name: Swap the release into production
         id: swap-slot
         if: steps.ui-delta.outputs.applied != 'true'
@@ -502,6 +528,15 @@ jobs:
 
       # There is no release schedule any more (5 Dec 2026), so no "outside the schedule" notice:
       # the release report below tells the owner about every release.
+      - name: Verify recovery after old instance drains
+        if: always() && steps.swap-slot.outcome == 'success'
+        run: |
+          if ! node scripts/mis-release-guard.mjs health "$RELEASE_COMMIT" after; then
+            echo "::error::Rollback review required. Check files and schema compatibility before restoring $PREVIOUS_COMMIT."
+            echo "Rollback review required. Last revision: $PREVIOUS_COMMIT" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
       - name: Stop staging if validation failed before the swap
         if: failure() && steps.start-slot.outcome == 'success' && steps.swap-slot.outcome == 'skipped'
         run: az webapp stop --resource-group coalmine-fleet-maintenance-rg --name caliber-mis-783 --slot "$MIS_STAGING_SLOT"

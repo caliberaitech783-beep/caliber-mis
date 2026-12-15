@@ -98,12 +98,12 @@ export function meterContinuityIssues(data,{previous,next},{waived=new Set(),rea
 
 // Answers the difference lines that passed with a reason. With no reasons given, the reasons the card already holds
 // (data.meterGaps) are used, so a correction of a saved card keeps them.
-export async function assertMeterContinuity(client,data,{recordId=null,reasons,list,requestCorrection=false}={}){
+export async function assertMeterContinuity(client,data,{recordId=null,lock=lockVehicleForSave,reasons,list,requestCorrection=false}={}){
  if(!data||!data.assetId||!/^\d{4}-\d{2}-\d{2}$/.test(String(data.bookDate||'')))return [];
  if(!vlbRecordShift(data)||!newRulesApply(data))return [];
  if(!reasons){reasons=savedGapReasons(data.meterGaps);list=Object.values(reasons).map(entry=>entry.reason);}
  const gaps=[];
- await lockVehicleForSave(client,data.assetId);
+ await lock(client,data.assetId);
  const cards=(await activeBookReader(client).query(METER_NEIGHBOUR_SQL,[data.assetId,data.bookDate,recordId])).rows;
  const neighbours=meterNeighbours(data,cards);
  // The 1 Dec closing is the baseline for scan corrections. Still protect any saved next opening.

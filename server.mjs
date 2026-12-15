@@ -202,6 +202,7 @@ import {registerOemEmailAdmin} from './server/routes/oem-email-admin.mjs';
 import {requireUserSessionView,isSessionViewOnlyUser,canForceCloseUserSessions,canMessageUsers} from './shared/user-session-access.mjs';
 import {bdAgeingReportHandler} from './shared/bd-ageing-report.mjs';
 import {backupDiagnostic,deliveryDiagnostic,diagnosticState,formatBytes,runDiagnostics} from './server/services/system-diagnostics.mjs';
+import {releaseMonitor} from './server/services/mis-release-monitor.mjs';
 import {workflowAction,workflowSamples} from './shared/mis-workflow-targets.mjs';
 import {requestMetrics,timingHeader} from './server/services/mis-workflow-performance.mjs';
 import {createPerformanceMonitor,performanceDiagnostic,trackPoolClients,normalizeRoutePath} from './server/services/performance-monitor.mjs';
@@ -292,10 +293,12 @@ app.use(compression({
     return compression.filter(req,res);
   }
 }));
+const releaseHealth=releaseMonitor();
 const workflowTimings=workflowSamples({onSlow:sample=>console.warn(JSON.stringify({event:'mis_speed_limit',...sample}))});
 const slowRequestThresholdMs=Math.max(250,Number(process.env.SLOW_REQUEST_THRESHOLD_MS||1000));
 app.use((req,res,next)=>{
   const startedAt=process.hrtime.bigint();req.requestStartedNs=startedAt;
+  if(req.path.startsWith('/api/')&&req.path!=='/api/health')res.once('finish',()=>releaseHealth.record(res.statusCode));
   if(/^\/api\/(?:scan-|vlb-|log-books|elb-|lmv-|dlb-)/.test(req.path))req.misMetrics=requestMetrics();
   // 'close' also fires for requests the browser abandoned, so none stay "running".
   if(req.misMetrics||req.path==='/api/dashboard'){
@@ -3816,7 +3819,7 @@ app.get('/api/health',async(_req,res)=>{
       crmAdminLockPolicyPaused:ADMIN_LOCK_POLICY_PAUSED,
       oemEmailSchedule:{enabled:scheduledJobsEnabled,mailConfigured:ticketEmailConfiguration().configured,timeZone:'Asia/Kolkata',hour:17},
       cdirRosterRevision,
-      performance:{databasePool:{total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount},reportLane:reportLane.stats(),attendanceCache:attendanceAnswerCache.stats(),attendanceAnswers:attendanceReadyAnswers.stats(),attendanceDays:attendanceDayPieces.stats(),otDays:otDayCards.stats(),attendanceReads:attendanceReadTimes.stats(),otReads:otWeekReadTimes.stats(),requestFeedCache:requestFeedCache.stats,slowRequestThresholdMs,prebuild:prebuildStats(),otSteps:otStepsStats()},
+      performance:{rollbackReview:releaseHealth.review(workflowTimings.snapshot()),databasePool:{total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount},reportLane:reportLane.stats(),attendanceCache:attendanceAnswerCache.stats(),attendanceAnswers:attendanceReadyAnswers.stats(),attendanceDays:attendanceDayPieces.stats(),otDays:otDayCards.stats(),attendanceReads:attendanceReadTimes.stats(),otReads:otWeekReadTimes.stats(),requestFeedCache:requestFeedCache.stats,slowRequestThresholdMs,prebuild:prebuildStats(),otSteps:otStepsStats()},
     });
   }catch(error){
     databaseReady=false;

@@ -1,3 +1,4 @@
+import {SITE_ALIASES,canonicalSiteName} from '../shared/site-location.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import {PGlite} from '@electric-sql/pglite';
 import {rowSecurityPool,rowSecurityContext,initializeRowSecurity} from '../server/services/row-security.mjs';
 import {requireHrAttendance} from '../server/routes/hr-attendance-access.mjs';
@@ -27,6 +28,9 @@ test('forced database RLS isolates sites, rejects cross-site writes and never le
  INSERT INTO mis_log_books(site) VALUES('Sasti OC'),('SASTI II'),('Jayant OB 2nd');CREATE VIEW mis_log_book_view AS SELECT * FROM mis_log_books;`);
  const native={query:(...args)=>db.query(...args),connect:async()=>({query:(...args)=>db.query(...args),release(){}})};
  await initializeRowSecurity(native,{enabled:true});
+ const values=[...SITE_ALIASES.keys(),...SITE_ALIASES.values(),' Sasti OC ','Site-99','Jayant OB 2nd'];
+ const names=(await db.query('SELECT mis_security.canonical_site(site) AS name FROM unnest($1::text[]) AS cases(site)',[values])).rows;
+ assert.deepEqual(names.map(row=>row.name),values.map(value=>canonicalSiteName(value)));
  const pool=rowSecurityPool(native,{enabled:true,resolveScope:async req=>req.scope});
  const request=(scope,task)=>new Promise((resolve,reject)=>rowSecurityContext({securitySession:{login:'user'},scope},null,()=>Promise.resolve().then(task).then(resolve,reject)));
  assert.deepEqual((await request({sites:['sasti ob']},()=>pool.query('SELECT site FROM mis_log_books ORDER BY id'))).rows.map(x=>x.site),['Sasti OC','SASTI II']);

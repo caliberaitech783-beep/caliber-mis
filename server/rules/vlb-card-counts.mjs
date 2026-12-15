@@ -1,7 +1,8 @@
 import {activeBookReader} from '../../shared/active-log-books.mjs';
 // Count saved VLB records, not scan images or retained deletion snapshots.
 // Keep this predicate shared by the list, detail and lightweight count endpoint.
-export const ACTIVE_VLB_ENTRY_FROM='mis_vlb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id';
+// Drive the read from this batch, even when the planner estimates very few visible books.
+export const ACTIVE_VLB_ENTRY_FROM='mis_vlb_batch_entries e JOIN LATERAL (SELECT l.* FROM mis_log_books l WHERE l.id=e.logbook_id OFFSET 0) l ON TRUE';
 export const ACTIVE_VLB_ENTRY_FILTER="l.deleted_at IS NULL AND l.book_type='vehicle' AND l.book_date>=$$2026-11-01$$";
 // Only count the caller's visible batches; the list's global stage/owner metadata
 // is read separately. Keep the same active-record predicates as the old list.

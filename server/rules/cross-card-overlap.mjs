@@ -85,11 +85,11 @@ export function crossCardConflicts(kind,data,others){
  return out;
 }
 
-export async function assertNoCrossCardOverlap(client,kind,data,{recordId=null}={}){
+export async function assertNoCrossCardOverlap(client,kind,data,{recordId=null,lock=lockVehicleForSave}={}){
  if(!data||!newRulesApply(data)||!cardIntervals(kind,data).length)return;
  // The vehicle first, then the person: every save takes them in this order, so two saves never wait on each other in a ring.
- if(data.assetId)await lockVehicleForSave(client,data.assetId);
- if(personOf(data))await lockVehicleForSave(client,'person:'+personOf(data));
+ if(data.assetId)await lock(client,data.assetId);
+ if(personOf(data))await lock(client,'person:'+personOf(data));
  const rows=(await activeBookReader(client).query(OVERLAP_CANDIDATES_SQL,[data.bookDate,String(data.assetId??''),personOf(data),recordId])).rows;
  const conflicts=crossCardConflicts(kind,data,rows);
  if(conflicts.length)fail(conflicts.slice(0,5).map(row=>row.message).join(' ')+(conflicts.length>5?` And ${conflicts.length-5} more.`:''));

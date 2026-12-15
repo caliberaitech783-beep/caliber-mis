@@ -22,12 +22,12 @@ export async function readGapReasonList(client){
 }
 
 // Judges the card's openings and answers the lines to keep on it (data.meterGaps). Throws when a reason is missing.
-export async function openingGapRecords(client,kind,data,input,{recordId=null}={}){
+export async function openingGapRecords(client,kind,data,input,{recordId=null,lock}={}){
  const saved=recordId?(await activeBookReader(client).query('SELECT data->\'meterGaps\' AS gaps FROM mis_log_books WHERE id=$1',[recordId])).rows[0]?.gaps:null;
  const kept=savedGapReasons(saved),reasons={...kept,...cleanGapReasons(input?.meterGapReasons)};
  // A reason the card already holds stays valid after the list is edited.
  const list=[...await readGapReasonList(client),...Object.values(kept).map(entry=>entry.reason)];
- if(kind==='vehicle')return assertMeterContinuity(client,data,{recordId,reasons,list});
+ if(kind==='vehicle')return assertMeterContinuity(client,data,{recordId,reasons,list,lock});
  if(recordId)return Array.isArray(saved)?saved:[];
  if(!data?.assetId||String(data.bookDate||'')<GAP_BOOKS_FROM)return [];
  if(kind==='equipment'&&data.shiftStatus&&data.shiftStatus!=='working')return [];

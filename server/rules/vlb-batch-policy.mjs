@@ -147,11 +147,22 @@ export async function assertVlbBatchWrite(client,data,actor,recordId,{adding=fal
 export async function lockSavedVlbBatches(){
  return [];
 }
-export async function syncVlbBatchRecord(client,record,actor,{relock=true}={}){
+// Reopen already holds the batch lock and the unlinked rows FOR UPDATE.
+ // Validate and audit each attachment, then compute the final totals once
+ // per affected batch before the surrounding transaction can commit.
+export async function syncReopenedVlbRecords(client,records,actor){
+ const refresh=new Map();
+ for(const record of records)await syncVlbBatchRecord(client,record,actor,{relock:false,refresh});
+ if(refresh.size){
+  const {refreshLateVlbTrips}=await import('./vlb-batch-stages.mjs');
+  for(const batch of refresh.values())await refreshLateVlbTrips(client,batch);
+ }
+}
+export async function syncVlbBatchRecord(client,record,actor,{relock=true,refresh=null}={}){
  if(record.book_type!=='vehicle')return;
  const before=(await client.query('SELECT snapshot FROM mis_vlb_batch_entries WHERE logbook_id=$1',[record.id])).rows[0]?.snapshot;
  const batch=await assertVlbBatchWrite(client,record.data,actor,record.id,{adding:!before});if(!batch)return;
- return writeBatchEntry(client,batch,record,actor,before,relock);
+ return writeBatchEntry(client,batch,record,actor,before,relock,false,refresh);
 }
 // Only insertLogBook may use this path, immediately after INSERT on the same
 // transaction client that acquired the site/day/shift lock. A fresh id cannot
@@ -161,12 +172,14 @@ export async function attachNewVlbRecord(client,batch,record,actor,{relock=true}
  if(!batch||record.book_type!=='vehicle'||canonicalSiteName(batch.site)!==canonicalSiteName(data.location)||batch.report_date!==data.bookDate||batch.shift!==vlbRecordShift(data))batchFail('The inserted card does not match its locked batch.');
  return writeBatchEntry(client,batch,record,actor,null,relock,true);
 }
-async function writeBatchEntry(client,batch,record,actor,before,relock,fresh=false){
+async function writeBatchEntry(client,batch,record,actor,before,relock,fresh=false,refresh=null){
  const conflict=fresh?'':' ON CONFLICT(logbook_id) DO UPDATE SET snapshot=EXCLUDED.snapshot';
  await client.query('INSERT INTO mis_vlb_batch_entries(batch_id,logbook_id,snapshot) VALUES($1,$2,$3::jsonb)'+conflict,[batch.id,record.id,JSON.stringify(record)]);
  await auditVlbBatch(client,batch,actor,before?'card_updated':'card_added',{logbookId:record.id,before:before||null,after:record});
  // A card saved after Lock VLB updates the batch's machine trips; while locking is paused a changed card does too.
  const afterLock=batch.closed_at||batch.stage==='elb_open'||batchLocksPaused()&&batch.stage==='lmv_open';
- if(twoStageEnabled()&&afterLock&&(!before||batchLocksPaused())){const {refreshLateVlbTrips}=await import('./vlb-batch-stages.mjs');await refreshLateVlbTrips(client,batch);}
+ if(twoStageEnabled()&&afterLock&&(!before||batchLocksPaused())){
+  if(refresh){refresh.set(batch.id,batch);return;}
+  const {refreshLateVlbTrips}=await import('./vlb-batch-stages.mjs');await refreshLateVlbTrips(client,batch);}
  if(relock)await lockSavedVlbBatches(client,actor,[record.id]);
 }

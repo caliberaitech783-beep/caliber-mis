@@ -35,6 +35,7 @@ import {cardOnShiftClock,tripTimeConflicts} from '../../shared/shift-clock.mjs';
 import {withoutEstimatedTimes} from '../../shared/trip-time-estimate.mjs';
 import {assertTripsFinished,addManualUnloading,openTripBefore,openTripAnswer} from '../rules/vlb-unfinished-trip.mjs';
 import {assertMeterContinuity} from '../rules/vlb-meter-continuity.mjs';
+import {transactionVehicleLocks} from '../../shared/vehicle-save-lock.mjs';
 import {assertNoCrossCardOverlap} from '../rules/cross-card-overlap.mjs';
 import {registerMeterFault,attachMeterFaultApproval} from './vlb-meter-fault.mjs';
 import {registerTripExceptions,approvedExceptionRules} from './trip-exceptions.mjs';
@@ -218,7 +219,8 @@ const woNumber=r=>text(r.workOrderNo||r.workOrderNumber||r.woNo||r.contractNo||r
 // savedManualShift: the Day / Night choice of the saved card this save belongs to, when the caller has read it (the ELB
 // Manual machine entry: the machine's saved card, also for its relief card). Otherwise it is read from the edited card.
 // savedShift: the shift labels and Shift Hrs of that saved card, for the strict shift rule (shared/duty-shift.mjs).
-export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null,transfers:knownTransfers=null,recordId:editedId=null,requestKey=null,savedManualShift,savedShift=null,gapRecordId=null}={}){
+export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null,transfers:knownTransfers=null,recordId:editedId=null,requestKey=null,savedManualShift,savedShift=null,gapRecordId=null,transactional=false}={}){
+ const lock=transactional?transactionVehicleLocks():undefined;
  requireOperationalDate(input.bookDate||systemBookDate());
  // A retried save (the same save reference) is judged as the card it already saved, never against itself (owner, 1 Dec
  // 2026: the cross-card checks below read the vehicle's and the driver's other cards).
@@ -333,7 +335,7 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  // and the written time stays on the row. The minutes of each row and the gap between rows follow the saved times.
  // Owner, 7 Dec 2026 (Sl. No. 8): the unloading time of the previous card's open trip, typed by MIS when it is not on
  // this card, becomes the first row (server/rules/vlb-unfinished-trip.mjs) before the times are judged.
- if(kind==='vehicle'&&await addManualUnloading(client,data,input,{recordId})){
+ if(kind==='vehicle'&&await addManualUnloading(client,data,input,{recordId,lock})){
   data.trips.forEach((row,index)=>{row.gapMinutes=interTripGap(data.trips,index);});
   data.totalRecords=data.trips.length;data.endingTrips=data.trips.reduce((sum,row)=>sum+(row.unloadingTime?row.tripCount:0),0);
  }
@@ -346,9 +348,9 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  // with or without trip times, under one lock on the vehicle.
  // Owner, 7 Dec 2026 (Sl. No. 12): an opening that does not continue from the previous card is kept on the card as a
  // difference with its reason (server/rules/meter-gap.mjs); for a VLB this is the meter continuity check itself.
- await keepOpeningGaps(client,kind,data,input,{recordId:recordId||gapRecordId});
- if(kind==='vehicle')await assertTripsFinished(client,data,{recordId});
- await assertNoCrossCardOverlap(client,kind,data,{recordId});
+ await keepOpeningGaps(client,kind,data,input,{recordId:recordId||gapRecordId,lock});
+ if(kind==='vehicle')await assertTripsFinished(client,data,{recordId,lock});
+ await assertNoCrossCardOverlap(client,kind,data,{recordId,lock});
  // LMV follows the same transfer-time split as VLB and ELB (owner, 16 Nov 2026); an LMV entry with no shift start keeps the date check above.
  if(kind!=='lmv'||data.masterShiftStart){
   const windows=assignmentWindows(historicalRecord||{...asset,id:data.assetId},historicalRecord?.transferHistory||[]);
