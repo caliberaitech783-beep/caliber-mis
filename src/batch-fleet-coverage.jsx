@@ -1,7 +1,7 @@
 import React,{useState} from 'react';
 import {coverageStopNote} from '../shared/batch-coverage-stop.mjs';
 
-// Machine roster of the batch (owner, 25-26 Nov 2026; DLB added 15 Dec 2026, optional: it never stops a lock or a close).
+// Machine roster of the batch (owner, 25-26 Nov 2026; DLB added 15 Dec 2026, required from the DLB stop day).
 // Every VLB, ELB and LMV machine of the site needs an answer for the
 // shift. Each machine shows its code: T trip card, BD breakdown / maintenance (Pulse-1, the ELB list, or by hand), ID idle
 // (Pulse-1 or by hand), NA no answer yet. What Pulse-1 holds is read by itself. Step 1 has one line per book; pressing a
@@ -85,7 +85,7 @@ export default function BatchFleetCoverage({coverage,ReportSection,batch,session
   {key:'total',label:'Machines at site',value:row=>row.total,render:figure('all')},
   ...CODES.map(code=>({key:'code'+code,label:CODE_LABELS[code],value:row=>row.codes?.[code]??0,render:figure(code)})),
   {key:'otherSite',label:'Card of a machine from another site',value:row=>row.otherSite??0},
-  {key:'state',label:'Status',value:row=>row.complete?'Complete':'Not complete: '+row.remaining+' NA'+(row.optional?' (optional, does not stop Close)':'')},
+  {key:'state',label:'Status',value:row=>row.complete?'Complete':'Not complete: '+row.remaining+' NA'+(row.optional?' (optional for this batch, does not stop Close)':'')},
  ];
  const call=async(method,path,body)=>{
   const response=await fetch('/api/vlb-batches/'+encodeURIComponent(batch.id)+'/machines/'+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+session.token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});

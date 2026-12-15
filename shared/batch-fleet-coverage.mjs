@@ -12,8 +12,9 @@ export const COVERAGE_BOOKS=Object.freeze([
  {key:'elb',kind:'equipment',label:'ELB'},
  {key:'lmv',kind:'lmv',label:'LMV'},
  // Owner, 15 Dec 2026: "I NEED THE MACHINE ROASTER FOR LMV AND DLV", chosen "Batch page: add DLB". The drills of the site
- // are listed and answered like the other books, but a Drill Log Book stays optional (27 Nov 2026): DLB never stops
- // Lock VLB, Lock LMV or Close batch (`optional`). Shown only in a batch a drill shift starts in (drill-batch-shift.mjs).
+ // are listed and answered like the other books. The same day, "Haan, DLB zaroori": from the DLB stop day
+ // (batch-coverage-stop.mjs) the book is required (`dlbRequired`) and stops Lock DLB and Close batch; in a batch before it
+ // DLB stays optional (`optional`). Shown only in a batch a drill shift starts in (drill-batch-shift.mjs).
  {key:'dlb',kind:'dlb',label:'DLB',optional:true},
 ]);
 
@@ -165,7 +166,7 @@ function cardAnswers(records){
 // VLB, ELB and LMV machines, [{book,assetId,status,reason,breakdownHours,...}].
 // pulse: Pulse-II's copy of Pulse's breakdown list and the batch's shift, {rows,window,now,readAt,error}; without it the
 // page says Pulse-1 could not be read and machines are answered by card or by hand only.
-export function batchFleetCoverage({assets=[],site,vlbRecords=[],lmvRecords=[],elbFleet=[],elbRecords=[],dlbRecords=[],answers=[],pulse=null,includeLmv=true,includeDlb=false}={}){
+export function batchFleetCoverage({assets=[],site,vlbRecords=[],lmvRecords=[],elbFleet=[],elbRecords=[],dlbRecords=[],answers=[],pulse=null,includeLmv=true,includeDlb=false,dlbRequired=false}={}){
  const index=new Map(assets.map(asset=>[String(asset.id),asset]));
  const roster=siteRoster(assets,site);
  const savedFor=book=>new Map(answers.filter(one=>one.book===book).map(one=>[String(one.assetId),one]));
@@ -190,7 +191,7 @@ export function batchFleetCoverage({assets=[],site,vlbRecords=[],lmvRecords=[],e
   vlb:bookCoverage(COVERAGE_BOOKS[0],roster.vehicle,cardAnswers(vlbRecords),index,savedFor('vlb'),pulseFor(roster.vehicle)),
   elb:bookCoverage(COVERAGE_BOOKS[1],elbRoster,elbAnswers,index,savedFor('elb'),pulseFor(elbRoster)),
   ...(includeLmv?{lmv:bookCoverage(COVERAGE_BOOKS[2],roster.lmv,cardAnswers(lmvRecords),index,savedFor('lmv'),pulseFor(roster.lmv))}:{}),
-  ...(includeDlb?{dlb:bookCoverage(COVERAGE_BOOKS[3],roster.dlb,cardAnswers(dlbRecords),index,savedFor('dlb'),pulseFor(roster.dlb))}:{}),
+  ...(includeDlb?{dlb:bookCoverage(dlbRequired?{...COVERAGE_BOOKS[3],optional:false}:COVERAGE_BOOKS[3],roster.dlb,cardAnswers(dlbRecords),index,savedFor('dlb'),pulseFor(roster.dlb))}:{}),
  };
  // `complete` and `warnings` count only the books that need an answer; an optional book (DLB) has a line of its own.
  const warnings=Object.values(books).filter(book=>!book.optional&&!book.complete).map(coverageWarning);
@@ -198,7 +199,7 @@ export function batchFleetCoverage({assets=[],site,vlbRecords=[],lmvRecords=[],e
  return {mode:'warning',books,complete:!warnings.length,warnings,optionalWarnings,idleReasons:HAND_ANSWERS,rosterCodes:ROSTER_CODES,answerLabels:ANSWER_LABELS,pulseRead};
 }
 
-export const OPTIONAL_NOTE='A Drill Log Book is optional: DLB does not stop Lock or Close batch.';
+export const OPTIONAL_NOTE='DLB is optional for this batch: it does not stop Lock or Close batch.';
 export function coverageWarning(book){
  const shown=book.missing.slice(0,25).map(row=>row.door||row.assetId);
  const more=book.missing.length-shown.length;
