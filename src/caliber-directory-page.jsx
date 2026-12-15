@@ -9,6 +9,7 @@ import {buildCdirOrganisation,cdirPersonId} from '../shared/cdir-organisation.mj
 import './caliber-directory-page.css';
 import {directoryLeadership} from './cdir-overview.mjs';
 import CdirEmployeeEdit from './cdir-employee-edit.jsx';
+import CdirHrPeople from './cdir-hr-people.jsx';
 import EmployeeTransferTrail from './employee-transfer-trail.jsx';
 import TableSmartPrint from './table-smart-print.jsx';
 import ActionsTable from './actions-table.jsx';
@@ -158,7 +159,7 @@ export function OrganisationView({model,rootPerson,rootIds,onSelect,onShowAll,fi
   return <section className="cdir-section cdir-organisation"><div className="cdir-section-head"><div><h2>{focused?`${focused.name}'s Organisation`:'Organisation Chart'}</h2><p>{focused?`${reports} employee${reports===1?'':'s'} report under this person.`:filtered?'Reporting managers matching the selected filters are shown with their complete downstream teams.':'All employees who have reporting teams, with everyone under them. Reporting lines use C-Directory first and the User Master Superior field as a fallback.'}</p></div>{focused&&<button type="button" onClick={onShowAll}><Network/>Show full chart</button>}</div>{roots.length?<><TableSmartPrint row title={focused?`${focused.name}'s Organisation`:'Organisation Chart'+printScope} rows={organisationPrintRows(model,roots)} columns={ORGANISATION_PRINT_COLUMNS}/><div className="cdir-org-forest" role="region" aria-label="Top-down organisation chart" tabIndex={0}>{roots.map(rootId=><ul className="cdir-org-tree" key={rootId}><OrganisationBranch personId={rootId} model={model} onSelect={onSelect}/></ul>)}</div></>:<div className="cdir-empty">{filtered?'No employee with a reporting team matches the selected filters.':'No employee reporting relationships are recorded in Masters.'}</div>}</section>;
 }
 
-export default function CaliberDirectoryPage({token,ReportSection}){
+function StaffDirectory({token,ReportSection}){
   const [editing,setEditing]=useState(null);
   const [state,setState]=useState({loading:true,error:'',directory:null});
   const [attempt,setAttempt]=useState(0),[scope,setScope]=useState('all'),[accessTab,setAccessTab]=useState('all'),[view,setView]=useState('dashboard'),[selected,setSelected]=useState(null),[organisationRoot,setOrganisationRoot]=useState(null);
@@ -262,4 +263,13 @@ export default function CaliberDirectoryPage({token,ReportSection}){
     {view==='matrix'&&<MatrixView directory={{...directory,sites:scopedSites}} rows={filteredRows} printScope={printScope} onSite={site=>openFiltered({site})} onCategory={category=>openFiltered({category})}/>} {view==='organisation'&&<OrganisationView model={organisationRoot?organisation:organisationScope} rootPerson={organisationRoot} rootIds={organisationRoot?undefined:organisationFilterRoots} filtered={!organisationRoot&&(organisationFilterActive||organisationGeographyFiltered)} onSelect={setSelected} onShowAll={()=>setOrganisationRoot(null)} printScope={printScope}/>}<ProfileDrawer token={token} person={editing?null:selected} onClose={()=>setSelected(null)} onEdit={viewer.canEditEmployees?setEditing:undefined}/>
     {editing&&viewer.canEditEmployees&&<CdirEmployeeEdit person={editing} token={token} onClose={()=>setEditing(null)} onSaved={()=>{setEditing(null);setSelected(null);setOrganisationRoot(null);setAttempt(value=>value+1);}}/>}
   </section>;
+}
+
+// Two sub-tabs (owner, 5 Dec 2026: "give me both the options … two sub-tabs and we can see whatever we want to see"):
+// the directory C-Dir keeps, with its own category A, B … people, and every working person HR Pulse holds.
+const CDIR_BOOKS=[['staff','Staff by category (A, B …)','The directory C-Dir keeps',BookUser],['hr','All employees (HR Pulse)','Every working person in HR Pulse',UsersRound]];
+export default function CaliberDirectoryPage({token,ReportSection}){
+  const [book,setBook]=useState('staff');
+  return <><div className="cdir-module-tabs cdir-book-tabs" role="tablist" aria-label="C-Directory people">{CDIR_BOOKS.map(([key,label,detail,Icon])=><button key={key} type="button" role="tab" aria-selected={book===key} title={detail} className={book===key?'active':''} onClick={()=>setBook(key)}><Icon/>{label}</button>)}</div>
+    {book==='hr'?<section className="caliber-directory-page" aria-label="All employees (HR Pulse)"><CdirHrPeople token={token} ReportSection={ReportSection}/></section>:<StaffDirectory token={token} ReportSection={ReportSection}/>}</>;
 }
