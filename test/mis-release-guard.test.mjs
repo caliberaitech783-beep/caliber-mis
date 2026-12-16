@@ -50,3 +50,24 @@ test('error burst or sustained slow saves require review, stale server errors ex
  assert.equal(monitor.review([{...saves,count:19}]),false);
  assert.equal(monitor.review([{...saves,p95:3000}]),false);
 });
+
+import {probeLine} from '../scripts/mis-release-guard.mjs';
+test('the review says why, in fixed words, and the release log names it on every read',()=>{
+ let time=0;
+ const monitor=releaseMonitor(()=>time);
+ assert.deepEqual(monitor.reasons([]),[]);
+ for(let i=0;i<95;i++)monitor.record(200);
+ for(let i=0;i<5;i++)monitor.record(500);
+ const open={name:'Open batch',count:24,p95:4100},fast={name:'Card auto-save',count:40,p95:900};
+ const why=monitor.reasons([open,fast]);
+ assert.deepEqual(why,['5 of 100 requests failed with a server error in the last 5 minutes','Open batch: 95% within 4100 ms, target 3000 ms (24 in the last 30 minutes)']);
+ assert.equal(monitor.review([open,fast]),true);
+ assert.ok(!why.join(' ').match(/\/api|login|site/i));
+ const sha='a'.repeat(40),health={status:'ok',database:'connected',commit:sha,performance:{databasePool:{total:12,idle:11,waiting:0},rollbackReview:true,rollbackReasons:why}};
+ assert.equal(probeLine(health,sha,true),'commit aaaaaaaa · status ok · database connected · pool 12 total, 11 idle, 0 waiting · review needed: '+why.join('; '));
+ assert.match(probeLine({...health,performance:{...health.performance,rollbackReview:false,rollbackReasons:[]}},sha,true),/review not needed$/);
+ assert.doesNotMatch(probeLine(health,sha),/review/);
+ assert.match(probeLine({...health,commit:'b'.repeat(40)},sha),/commit bbbbbbbb \(expected aaaaaaaa\)/);
+ assert.match(probeLine({status:'ok',database:'connected',commit:sha,performance:{rollbackReview:true}},sha,true),/pool not reported · review needed: reason not reported/);
+ assert.equal(probeLine(null,sha),'No health answer.');
+});
