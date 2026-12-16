@@ -29,11 +29,20 @@ function levelCell(day,level){
  return '—';
 }
 const lastBy=(day,level)=>[...day.trail].reverse().find(t=>t.level===level&&t.action==='approved');
+const indiaMonth=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}).slice(0,7);
+export function attendanceApprovalMonths(from,until){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(String(from||''))||!/^\d{4}-\d{2}-\d{2}$/.test(String(until||''))||until<from)return [];
+ const months=[],end=until.slice(0,7);let month=from.slice(0,7);
+ while(month<=end){months.push(month);const [year,number]=month.split('-').map(Number),next=new Date(Date.UTC(year,number,1));month=next.toISOString().slice(0,7);}
+ return months;
+}
+const monthLabel=month=>new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN',{timeZone:'UTC',month:'long',year:'numeric'});
 
 export default function AttendanceApproval({session,ReportSection}){
  const [data,setData]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [site,setSite]=useState(''),[date,setDate]=useState(''),[detail,setDetail]=useState(null),[reason,setReason]=useState(''),[acting,setActing]=useState(false);
  const [selectedDates,setSelectedDates]=useState([]),[reopened,setReopened]=useState('');
+ const [month,setMonth]=useState('');
  const run=useRef(0);
  const headers={Authorization:`Bearer ${session.token}`,'Content-Type':'application/json'};
  const load=async()=>{
@@ -55,9 +64,11 @@ export default function AttendanceApproval({session,ReportSection}){
   return()=>{live=false};
  },[site,date]);
 
- const days=data?.days||[];
+ const months=useMemo(()=>attendanceApprovalMonths(data?.from,data?.until),[data?.from,data?.until]);
+ const activeMonth=months.includes(month)?month:(months.includes(indiaMonth())?indiaMonth():months.at(-1)||'');
+ const days=(data?.days||[]).filter(day=>!activeMonth||day.date.startsWith(activeMonth));
  // Dates with no batch and no "No work at site" mark (owner, 30 Nov 2026); Site HR marks them in Step 2.
- const noBatch=data?.noBatch||[];
+ const noBatch=(data?.noBatch||[]).filter(day=>!activeMonth||day.date.startsWith(activeMonth));
  const sites=useMemo(()=>{
   const map=new Map();
   const blank=(key,name,region)=>({key,site:name,region,days:0,notReady:0,l1:0,l2:0,l3:0,l4:0,back:0,locked:0,mine:0,noBatch:0});
@@ -136,6 +147,11 @@ export default function AttendanceApproval({session,ReportSection}){
    <div><h1>Attendance Approval (Trip Cards)</h1>
     <p>Trip card batches from {data?displayDate(data.from):'01-11-2026'} to {data?displayDate(data.until):'30-11-2026'}, day by day for every site: Level 1 Site HR verifies attendance, Level 2 Office HR cross-checks and validates, Level 3 RHR reviews, Level 4 Directors give final approval, and the day is locked. A day starts at Site HR when every batch of it is closed. Each approver also gets one Telegram summary per site with every day waiting for them, each day with its own Approve (and Send back at Site HR). A day Site HR sends back returns to the batch creators; when they reopen, correct and close the batch it starts again at Site HR. Once Site HR approves, the day is frozen: nobody, neither the batch creators nor any approver, can reopen its batches or change its cards. Only a Director can reopen it: the user writes why, the Directors get an OTP, and the OTP entered reopens the day, which then goes through the four levels again. A date with no batch at all never reaches Site HR by itself: once the date has ended, Site HR marks it "No work at site" with a reason in Step 2. That mark is Site HR's approval, so no batch can be made for that date any more, and it goes on to Office HR, RHR and Directors like any day.</p></div>
    <div className="cr-actions">
+    <label>Month
+     <select aria-label="Attendance approval month" value={activeMonth} disabled={!months.length||busy} onChange={event=>{setMonth(event.target.value);setSite('');setDate('');setSelectedDates([]);setReopened('');}}>
+      {months.map(one=><option key={one} value={one}>{monthLabel(one)}</option>)}
+     </select>
+    </label>
     <button type="button" disabled={acting} onClick={()=>void sendSample()}>Send sample to my Telegram</button>
     <button type="button" disabled={busy} onClick={()=>void load()}>{busy?'Reading…':'Refresh'}</button>
    </div>

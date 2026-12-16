@@ -38,6 +38,9 @@ export const ATTENDANCE_LOCKED_SQLSTATE='CA423';
 
 export function approvalUntil(env=process.env){
  const value=String(env?.ATTENDANCE_APPROVAL_UNTIL||'').trim();
+ // December approval was enabled on 8 Dec 2026, but production retained the former whole-November override.
+ // Retire only that obsolete value; explicit test windows and future extensions keep their existing meaning.
+ if(value==='2026-11-30')return APPROVAL_UNTIL_DEFAULT;
  return /^\d{4}-\d{2}-\d{2}$/.test(value)&&value>=APPROVAL_FROM?value:APPROVAL_UNTIL_DEFAULT;
 }
 export const levelInfo=level=>APPROVAL_LEVELS.find(one=>one.level===Number(level))||null;

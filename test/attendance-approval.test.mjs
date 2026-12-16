@@ -26,9 +26,18 @@ const APPROVERS=[
 
 test('the window runs from 1 Nov to 31 Dec 2026 unless the setting moves it',()=>{
  assert.equal(approvalUntil({}),'2026-12-31');
+ assert.equal(approvalUntil({ATTENDANCE_APPROVAL_UNTIL:'2026-11-30'}),'2026-12-31','the obsolete production override cannot hide December');
  assert.equal(approvalUntil({ATTENDANCE_APPROVAL_UNTIL:'2026-11-25'}),'2026-11-25');
+ assert.equal(approvalUntil({ATTENDANCE_APPROVAL_UNTIL:'2027-01-31'}),'2027-01-31');
  assert.equal(approvalUntil({ATTENDANCE_APPROVAL_UNTIL:'soon'}),'2026-12-31');
  assert.deepEqual(APPROVAL_LEVELS.map(l=>l.label),['Site HR','Office HR','RHR','Directors']);
+});
+
+test('Attendance Approval has a month selector and filters its day lists to that month',()=>{
+ const screen=source('src/attendance-approval.jsx');
+ assert.match(screen,/aria-label="Attendance approval month"/);
+ assert.match(screen,/day\.date\.startsWith\(activeMonth\)/);
+ assert.match(screen,/months\.includes\(indiaMonth\(\)\)/);
 });
 
 test('approvers: Site HR per site, RHR per region, Directors for all sites',()=>{
