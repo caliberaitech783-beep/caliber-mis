@@ -26,6 +26,9 @@
     z-index: 7;
     box-shadow: 0 6px 12px -8px rgba(23, 35, 60, .25);
   }
+  /* Owner, 16 Dec 2026: the heading of Batch Status Step 1 goes up with the page (its text is long and covered the
+     table); its column headings stay in view (SCROLLING_STEP_HEADS in step-table-heads.js). */
+  .generated-report-section[data-step-look][data-category="batch-status-sites"] > .reports-section-heading { position: static; box-shadow: none; }
   /* A dashboard Sr No tab scrolled sideways on its own, which held every heading inside it instead of under the top bar.
      Its reports now keep to its width (above), so it no longer needs to. */
   .lb-reports > .lb-sr:not([hidden]) > section { overflow-x: visible; }

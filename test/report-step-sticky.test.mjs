@@ -75,6 +75,25 @@ test('a step table that fits keeps its column headings under the step heading wi
  assert.equal(wideTable.styles.get('--head-shift'),'960px','it stops at the last line of the table');
  wideTable.getBoundingClientRect=()=>({top:400,height:1000});shiftStepTableHeads(section);
  assert.equal(wideTable.styles.get('--head-shift'),'0px','before the table reaches the top it stays where it is written');
+ // Owner, 16 Dec 2026: the heading of Batch Status Step 1 goes up with the page; its column headings stay under the
+ // dashboard's pinned Sr No strip (here 210 px from the top of the screen), or under the top bar where there is no strip.
+ const {SCROLLING_STEP_HEADS}=await import('../src/step-table-heads.js');
+ assert.deepEqual(SCROLLING_STEP_HEADS,['batch-status-sites']);
+ assert.match(wide,/\[data-category="batch-status-sites"\] > \.reports-section-heading \{ position: static; box-shadow: none; \}/);
+ section.setAttribute('data-category','batch-status-sites');
+ head.getBoundingClientRect=()=>({height:300,bottom:-500});
+ globalThis.document={querySelector:q=>q.includes('data-stuck')?{getBoundingClientRect:()=>({bottom:210})}:{offsetHeight:96},documentElement:{}};
+ placeStepTableHeads(section);
+ assert.equal(section.styles.get('--step-head'),'96px','a table that fits sits under the Sr No strip, not under a heading that has gone up');
+ wideTable.getBoundingClientRect=()=>({top:-300,height:1000});shiftStepTableHeads(section);
+ assert.equal(wideTable.styles.get('--head-shift'),'510px','the heading has gone up with the page; the heading row stays under the strip');
+ globalThis.document={querySelector:()=>null,documentElement:{}};
+ globalThis.getComputedStyle=()=>({borderLeftWidth:'1px',borderRightWidth:'1px',overflowY:'auto',getPropertyValue:()=>'64px'});
+ shiftStepTableHeads(section);
+ assert.equal(wideTable.styles.get('--head-shift'),'364px','with no strip (the Reports page) it stays under the top bar');
+ head.getBoundingClientRect=()=>({height:300,bottom:400});wideTable.getBoundingClientRect=()=>({top:420,height:1000});shiftStepTableHeads(section);
+ assert.equal(wideTable.styles.get('--head-shift'),'0px','while the heading is on screen nothing moves');
+ delete globalThis.document;
  delete globalThis.getComputedStyle;
 });
 

@@ -129,6 +129,9 @@ test('the screen shows Live now, Working now and Last action, refreshing once a 
  // 16 Dec 2026: the owner replaced Batches locked, last 6 / 12 / 24 h and Shifts due / Locked / Balance with the three batch columns.
  assert.match(step1,/lastLockColumn,\.\.\.batchColumns,/);
  for(const gone of ['RECENT_WINDOWS',"'Shifts due'","column('locked','Locked')","column('balance','Balance')"])assert.equal(step1.includes(gone),false,gone);
+ // 16 Dec 2026, his photo of the columns after Performance: "Delete it. Not required."
+ for(const gone of ["'Batch not created'","'Oldest pending shift'",'Locked within',"'Average hours, shift end to locked'","'Slowest stage'","'Unlocked or reopened (times)'"])assert.equal(step1.includes(gone),false,gone);
+ assert.match(step1,/column\('ratingLabel','Performance',null,r=>r\.ratingLabel\?rated\(r,r\.ratingLabel\):'—'\)\];/,'Performance is the last column');
  for(const label of ['Last batch / shift locked','Total batches / shifts','Batches / shifts completed till date','Balance batches / shifts','Done (% of total batches / shifts)'])assert.ok(source.includes("'"+label+"'"),label);
  assert.match(source,/listed\.map\(r=>\(\{\.\.\.r,workingNow:batchLiveCell\(live,r\.batchId\)\}\)\)/);
  assert.doesNotMatch(source,/setInterval\(/);

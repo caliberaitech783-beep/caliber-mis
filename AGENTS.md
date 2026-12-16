@@ -1,3 +1,13 @@
+# Batch Status Step 1: the heading goes up with the page, and six columns removed (16 December 2026)
+
+Owner, 16 December 2026, with three photos of the live Sr 1 table: "step number 1 is not getting scrolled down. So please fix this error. Photo number 3. Delete it. Not required." Photo 3 showed the columns after Performance.
+
+- **Step 1 ends at Performance.** Removed from the screen and Smart Print: Batch not created, Oldest pending shift, Locked within 24 h of shift end, Average hours shift end to locked, Slowest stage, Unlocked or reopened (times). The report still works them out (`siteSummary`); the summary lines above the table and Step 2 read them.
+- **Its heading is not pinned** (`[data-category="batch-status-sites"]` in `src/report-step-sticky.css`): the long description covered half a tablet screen under the Sr No strip. This is an exception to his 19 Nov 2026 rule for this one step, on his word; every other step heading stays pinned.
+- **Its column headings still stay in view** (`SCROLLING_STEP_HEADS` in `src/step-table-heads.js`): under the dashboard's pinned Sr No strip where there is one, otherwise under the top bar.
+- Checked in a browser on a stand-in page (heading gone up, heading row under the strip), not on the live dashboard, which needs a login.
+- Tests: `test/report-step-sticky.test.mjs`, `test/batch-status-live.test.mjs`.
+
 # Batch Status Step 1: total, completed and balance batches / shifts (16 December 2026)
 
 Owner, 16 December 2026, on the dashboard's Sr 1 Step 1 table: "after the rank site working now, then last action, then last batch closed. After that, I need it to be changed to total number of batches. That batches will be 16 into 3 because 16 days are complete. Then how many batches till date has been completed ... and balance batches should come, and in every batches name oblique shift also should come". Shown a picture and five points, he ruled: **"Count 16 days, both headings and batch name, go ahead"**.
