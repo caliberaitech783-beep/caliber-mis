@@ -3823,7 +3823,7 @@ app.get('/api/health',async(_req,res)=>{
       crmAdminLockPolicyPaused:ADMIN_LOCK_POLICY_PAUSED,
       oemEmailSchedule:{enabled:scheduledJobsEnabled,mailConfigured:ticketEmailConfiguration().configured,timeZone:'Asia/Kolkata',hour:17},
       cdirRosterRevision,
-      performance:{...(()=>{const rollbackReasons=releaseHealth.reasons(workflowTimings.snapshot());return {rollbackReview:rollbackReasons.length>0,rollbackReasons};})(),databasePool:{total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount},reportLane:reportLane.stats(),attendanceCache:attendanceAnswerCache.stats(),attendanceAnswers:attendanceReadyAnswers.stats(),attendanceDays:attendanceDayPieces.stats(),otDays:otDayCards.stats(),attendanceReads:attendanceReadTimes.stats(),otReads:otWeekReadTimes.stats(),requestFeedCache:requestFeedCache.stats,slowRequestThresholdMs,prebuild:prebuildStats(),otSteps:otStepsStats()},
+      performance:{...releaseHealth.health(workflowTimings.snapshot()),databasePool:{total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount},reportLane:reportLane.stats(),attendanceCache:attendanceAnswerCache.stats(),attendanceAnswers:attendanceReadyAnswers.stats(),attendanceDays:attendanceDayPieces.stats(),otDays:otDayCards.stats(),attendanceReads:attendanceReadTimes.stats(),otReads:otWeekReadTimes.stats(),requestFeedCache:requestFeedCache.stats,slowRequestThresholdMs,prebuild:prebuildStats(),otSteps:otStepsStats()},
     });
   }catch(error){
     databaseReady=false;

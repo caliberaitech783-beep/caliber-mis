@@ -410,6 +410,8 @@ jobs:
 
       - name: Require production connection headroom before warmup
         if: steps.ui-delta.outputs.applied != 'true'
+        env:
+          RELEASE_BASELINE_FILE: ${{ runner.temp }}/release-baseline.json
         run: node scripts/mis-release-guard.mjs health "$PREVIOUS_COMMIT"
 
       - name: Start the staging slot
@@ -480,6 +482,8 @@ jobs:
 
       - name: Recheck database headroom after sync
         if: steps.ui-delta.outputs.applied != 'true'
+        env:
+          RELEASE_BASELINE_FILE: ${{ runner.temp }}/release-baseline.json
         run: node scripts/mis-release-guard.mjs health "$PREVIOUS_COMMIT"
 
       - name: Swap the release into production
@@ -530,6 +534,8 @@ jobs:
       # the release report below tells the owner about every release.
       - name: Verify recovery after old instance drains
         if: always() && steps.swap-slot.outcome == 'success'
+        env:
+          RELEASE_BASELINE_FILE: ${{ runner.temp }}/release-baseline.json
         run: |
           if ! node scripts/mis-release-guard.mjs health "$RELEASE_COMMIT" after; then
             echo "::error::Rollback review required. Check files and schema compatibility before restoring $PREVIOUS_COMMIT."
