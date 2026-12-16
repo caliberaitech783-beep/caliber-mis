@@ -32,6 +32,14 @@ Owner, 15 December 2026, on the Sr 7 Shift Chart of Dhoptala OC (2nd), 04-12-26 
 - **Not built:** the proposal's phase 2 (queue beside the driver's delay in Sr 2, tipper moves in the Sr 7 AI commentary), usual return per hour, anything at Sr 8. The figures were tested on made-up cards only, not on live cards.
 - `test/shift-edge-report.test.mjs` and `test/shift-edge-screen.test.mjs` check it; `test/dashboard-sr-tabs.test.mjs` and `test/mis-report-controls.test.mjs` its place on the dashboard and its download.
 
+# Card auto-save, step by step (16 December 2026)
+
+Owner, 16 December 2026, after card auto-save read 4.2 s for 95 of 100 saves (limit 3 s) and kept the release's rollback review on: "Yes, do it" (step timings, then fix the slow part).
+
+- `POST /api/scan-cards/:id/auto-save` notes each step's time (`createSaveTimer`, `server/services/auto-save-steps.mjs`): card, prefetch (and its four side-by-side reads `prefetch.fleet`, `.breakdowns`, `.issueMasters`, `.equipment`), connection, locks, lockedCard, context, check, issues, hours, sheet, insert (with `insert.batch`, `.meters`, `.number`, `.row`, `.verify`, `.attach` from `insertLogBook`'s `lap` option), cardUpdate, archiveQueue, commit, remaining, archive.
+- The last 200 saves per server are in Admin › Diagnostics › Speed test as `autoSaveSteps` (median, p95 and max per step, the five slowest saves); a save of 3 s or more is logged as `scan_auto_save_timing`. It only measures. `test/auto-save-steps.test.mjs` checks it.
+- The fix of the slow step follows once live figures name it.
+
 # VLB batch page: the handover partner cards are kept between reads (15 December 2026)
 
 Owner, 15 December 2026, after the release check read Open VLB batch at 3.9 s (95% of tries, limit 3 s) on live: "Yes, look into it". On live the page's slowest step was the trip handovers (1 s typical, 2.6 s at worst): for every vehicle of the batch with a trip waiting for its other half, every such card of that vehicle since 1 Nov was read in full and parsed again at every build.
