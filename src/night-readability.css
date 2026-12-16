@@ -1,0 +1,20 @@
+/* Night theme: readable text on every dark panel (owner, 16 Dec 2026, on dashboard Sr 2 Trip Timing & Gap Report in Night:
+   "the attached photo is not readable ... change the complete readable format of the complete website").
+   Cause: 36 rules across the site write their text as var(--text, <dark ink>) on var(--panel). Night darkens --panel
+   but no theme ever set --text, so the dark ink fallback sat on the dark panel. Night now sets --text to its own ink,
+   which fixes every one of them at once. Light theme and printed / exported copies are unchanged (screen only). */
+@media screen {
+  :root[data-theme="dark"] { --text: var(--ink, #f6f0f7); }
+
+  /* Report shells: the heading, its path, the dates line, the filter labels and the loading line. */
+  :root[data-theme="dark"] :is(.operations-reports, .production-reports, .mp-reports) { color: var(--ink, #f6f0f7); border-color: var(--line, #64546f); }
+  :root[data-theme="dark"] .operations-reports > header { border-bottom-color: var(--line, #64546f); }
+  :root[data-theme="dark"] :is(.operations-reports, .production-reports, .mp-reports) > header :is(h1, h2) { color: #ffffff; }
+  :root[data-theme="dark"] :is(.operations-reports, .production-reports, .mp-reports) > header small { color: var(--night-link, #d6b7ff); }
+  :root[data-theme="dark"] :is(.operations-reports, .production-reports, .mp-reports) > header p,
+  :root[data-theme="dark"] .operations-reports > :is(.op-filter-summary, .op-load-clock, p[role="status"]) { color: var(--muted, #c4b8ca); }
+  :root[data-theme="dark"] :is(.operations-reports, .production-reports, .mp-reports) :is(.op-filters, .op-report-picker) label { color: var(--ink, #f6f0f7); }
+  :root[data-theme="dark"] :is(.operations-reports, .production-reports, .mp-reports) > p[role="alert"] { color: #ffb4b4; }
+  :root[data-theme="dark"] .op-actions button { background: #7b4fc0; border-color: #bd94eb; color: #ffffff; }
+  :root[data-theme="dark"] .op-actions button:disabled { opacity: .7; }
+}
