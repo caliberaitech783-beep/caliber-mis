@@ -1,5 +1,6 @@
 import {readEntryTransfers} from './server/services/log-book-transfer-history.mjs';
 import {useHandoverPartnerCache,handoverPartnerCacheStats} from './shared/vlb-trip-handover.mjs';
+import {autoSaveStepStats} from './server/services/auto-save-steps.mjs';
 import {activeBookReader} from './shared/active-log-books.mjs';
 import {registerLmvImport} from './server/routes/lmv-import.mjs';
 import {reportLane} from './server/services/report-lane.mjs';
@@ -8471,7 +8472,7 @@ const healthReporter=createHealthReporter({pool,telegram:telegramOutboxSender(po
 const speedAlarm=createSpeedAlarm({monitor:performanceMonitor,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),recipients:()=>healthReportLogins(pool)});
 app.get('/api/diagnostics/speed-test',requireSession,requireMisAdministrator,async(req,res,next)=>{
  try{
-  res.set('Cache-Control','no-store').json({...await healthReporter.preview(),speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats(),readLane:readLane.status(),workPriority:workPriorityQueue?.status(),vlbSideReads:sideReadStatus(),vlbPageReuse:pageReuseStatus(),handoverPartners:handoverPartnerCacheStats()});
+  res.set('Cache-Control','no-store').json({...await healthReporter.preview(),speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats(),readLane:readLane.status(),workPriority:workPriorityQueue?.status(),vlbSideReads:sideReadStatus(),vlbPageReuse:pageReuseStatus(),handoverPartners:handoverPartnerCacheStats(),autoSaveSteps:autoSaveStepStats()});
  }catch(error){next(error);}
 });
 registerAutomationCentre(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram,exchangeFilingWatch});
@@ -8486,7 +8487,7 @@ if(isLiveSlot())speedHistory.start();
 // Fix it on the Speed report: requests kept here, the AI agent runs on GitHub (server/routes/speed-fix.mjs).
 const speedFix=registerSpeedFix(app,{pool,requireSession,verifyAgentIdentity:speedFixAgentIdentity,history:speedHistory,
  recipients:()=>speedFixPeopleLogins(pool),drain:()=>misTelegram.drain(),autoOn:()=>automationOn('speed-fix'),startedAt:Date.now()-Math.round(process.uptime()*1000),
- context:async()=>({speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats(),slowestRoutes:performanceMonitor.snapshot().slowestRoutes}),
+ context:async()=>({speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats(),autoSaveSteps:autoSaveStepStats(),slowestRoutes:performanceMonitor.snapshot().slowestRoutes}),
  audit:(req,{action,reference,details})=>{req.audit={eventType:'Release',module:'Speed fix',action,targetType:'Speed fix request',targetReference:reference,details};}});
 // Automatic Fix it (A35): a red 2-hour block starts a fix by itself, on the live server only.
 if(isLiveSlot())speedFix.start();

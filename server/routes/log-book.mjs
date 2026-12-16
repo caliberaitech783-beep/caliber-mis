@@ -365,20 +365,23 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
 }
 export async function insertLogBook(client,kind,data,requestKey,createdBy,batchOptions){
  requireOperationalDate(data.bookDate);
+ // batchOptions.lap: the card auto-save's step timer (server/services/auto-save-steps.mjs); it only measures.
+ const lap=typeof batchOptions?.lap==='function'?batchOptions.lap:()=>{};
  // Each trip of a scanned card remembers its scan, page and printed row (owner's brief, 1 Dec 2026, error 2).
  if(kind==='vehicle'&&data.scanCardId)data.trips=tagSheetTrips(data.trips,{scanCardId:data.scanCardId,sheetNo:parseTripCardSheet(data.tripCardSheet)?.sheetNo??null});
        let meterBatch=null,lockedBatch;
        if(kind==='vehicle'){const batch=await assertVlbBatchWrite(client,data,createdBy,undefined,{adding:true});lockedBatch=batch;await assertSingleVlbCardPerShift(client,data,{batch,actor:createdBy});}
        else if(kind==='equipment')meterBatch=await assertElbBatchWrite(client,data,{adding:true});
        else if(kind==='lmv'){const batch=await assertLmvBatchWrite(client,data);if(batch)data.batchId=batch.id;}
-       await assertCombinedShiftMeters(client,kind,data,null,meterBatch);
+       lap('insert.batch');
+       await assertCombinedShiftMeters(client,kind,data,null,meterBatch);lap('insert.meters');
        const id=(await activeBookReader(client).query("SELECT nextval(pg_get_serial_sequence('mis_log_books','id')) AS id")).rows[0].id;
-       const bookNo=kind==='vehicle'?await allocateVlbCardNumber(client,data):formatBookNumber(kind,data.bookDate,(await client.query('INSERT INTO mis_log_book_counters(book_type,book_date,last_number) VALUES($1,$2,1) ON CONFLICT(book_type,book_date) DO UPDATE SET last_number=mis_log_book_counters.last_number+1 RETURNING last_number',[kind,data.bookDate])).rows[0].last_number);
-       const result=await client.query('INSERT INTO mis_log_books(id,book_no,book_type,book_date,site,asset_id,data,request_key,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9) RETURNING id,book_no,book_type,data,revision,created_at,updated_at',[id,bookNo,kind,data.bookDate,data.location,data.assetId,JSON.stringify(data),requestKey,createdBy]);
- await enqueueTripVerification(client,result.rows[0]);
+       const bookNo=kind==='vehicle'?await allocateVlbCardNumber(client,data):formatBookNumber(kind,data.bookDate,(await client.query('INSERT INTO mis_log_book_counters(book_type,book_date,last_number) VALUES($1,$2,1) ON CONFLICT(book_type,book_date) DO UPDATE SET last_number=mis_log_book_counters.last_number+1 RETURNING last_number',[kind,data.bookDate])).rows[0].last_number);lap('insert.number');
+       const result=await client.query('INSERT INTO mis_log_books(id,book_no,book_type,book_date,site,asset_id,data,request_key,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9) RETURNING id,book_no,book_type,data,revision,created_at,updated_at',[id,bookNo,kind,data.bookDate,data.location,data.assetId,JSON.stringify(data),requestKey,createdBy]);lap('insert.row');
+ await enqueueTripVerification(client,result.rows[0]);lap('insert.verify');
  if(lockedBatch&&batchOptions?.scanTransaction)await attachNewVlbRecord(client,lockedBatch,result.rows[0],createdBy,batchOptions);
  else await syncVlbBatchRecord(client,result.rows[0],createdBy,batchOptions);
- await syncElbBatchRecord(client,result.rows[0],createdBy);
+ await syncElbBatchRecord(client,result.rows[0],createdBy);lap('insert.attach');
  return result.rows[0];
 }
 // A later sheet of a saved trip card (found by findVlbSheetTarget): its trip rows are added to that
