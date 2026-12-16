@@ -9,6 +9,19 @@ import { useRef } from "react";
 //    is moved down as the page scrolls (--head-shift), as far as the table's last line.
 export const STEP_TABLE_BOXES = ".reports-detail-table, .ar-grid-wrap, .report-totals-scroll, .mp-category";
 
+// Owner, 16 Dec 2026, on Sr 1 · Batch Status Step 1: "step number 1 is not getting scrolled down ... fix this error". The
+// heading of these steps goes up with the page (report-step-sticky.css); their column headings still stay in view, under
+// the dashboard's pinned Sr No strip where there is one, otherwise under the top bar.
+export const SCROLLING_STEP_HEADS = ["batch-status-sites"];
+const headScrolls = (section) => SCROLLING_STEP_HEADS.includes(section.getAttribute?.("data-category"));
+const srStrip = (stuckOnly) => typeof document === "undefined" ? null : document.querySelector(stuckOnly ? ".lb-sr-tabs[data-stuck=true]" : ".lb-sr-tabs");
+function pinnedTop() {
+  if (typeof document === "undefined") return 0;
+  const strip = srStrip(true);
+  if (strip) return strip.getBoundingClientRect().bottom;
+  return parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--mis-top-stick")) || 0;
+}
+
 function boxFits(box) {
   // A box may show an upright scroll bar, which takes width the table would have once the box stops scrolling: that
   // width counts as room, or a table that fits would be held in the box for good.
@@ -27,7 +40,9 @@ const ownTables = (section) => [...section.querySelectorAll("table")].filter((ta
 
 export function placeStepTableHeads(section) {
   const head = section.querySelector(":scope > .reports-section-heading");
-  section.style.setProperty("--step-head", (head ? Math.ceil(head.getBoundingClientRect().height) : 0) + "px");
+  // A heading that goes up with the page leaves only the Sr No strip above the column headings.
+  const above = headScrolls(section) ? (srStrip(false)?.offsetHeight || 0) : head ? Math.ceil(head.getBoundingClientRect().height) : 0;
+  section.style.setProperty("--step-head", above + "px");
   const watched = [];
   for (const table of ownTables(section)) {
     const boxes = [];
@@ -42,7 +57,8 @@ export function placeStepTableHeads(section) {
 // Moves the heading row of each wide table (data-head="shift") to the line under the step heading.
 export function shiftStepTableHeads(section) {
   const head = section.querySelector(":scope > .reports-section-heading");
-  const line = head ? head.getBoundingClientRect().bottom : 0;
+  const under = head ? head.getBoundingClientRect().bottom : 0;
+  const line = headScrolls(section) ? Math.max(under, pinnedTop()) : under;
   for (const table of ownTables(section)) {
     if (table.getAttribute("data-head") !== "shift") continue;
     // A box with its own upright scroll already holds the row at its top (Batch Status on the Reports page).
