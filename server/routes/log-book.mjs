@@ -923,8 +923,18 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
      await ensure();
      client=await pool.connect();
      await client.query('BEGIN');
-     await client.query('SELECT pg_advisory_xact_lock(709224102)');
-     await lockVlbBatchWrites(client);
+     const links=kind==='vehicle'?'mis_vlb_batch_entries':'mis_elb_batch_entries';
+     let lockedBatch;
+     if(kind==='lmv'){
+       await client.query('SELECT pg_advisory_xact_lock(709224102)');
+       await lockVlbBatchWrites(client);
+     }else{
+       // Match the save path's lock order. Only this shift needs to wait for trip recalculation.
+       await client.query('SELECT pg_advisory_xact_lock_shared(709224102)');
+       lockedBatch=(await client.query('SELECT b.id,b.site,b.book_date::text AS day,b.shift FROM '+links+' e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id=$1',[id])).rows[0];
+       if(!lockedBatch)fail('Use Deletion to review and verify deletion of records outside the open batch stage.',403);
+       await lockVlbBatchScope(client,{site:lockedBatch.site,bookDate:lockedBatch.day,shift:lockedBatch.shift});
+     }
      const record=(await activeBookReader(client).query('SELECT * FROM mis_log_books WHERE id=$1 AND book_type=$2 AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ FOR UPDATE',[id,kind])).rows[0];
      if(!record)fail('Log book is unavailable.',404);
      requireLogBookSite(req.logBookScope,record.site);
@@ -940,9 +950,10 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
        await client.query('COMMIT');
        return res.json({deleted:true});
      }
-     const links=kind==='vehicle'?'mis_vlb_batch_entries':'mis_elb_batch_entries';
-     const batch=(await client.query('SELECT b.* FROM '+links+' e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id=$1',[id])).rows[0];
-     if(!await isOpenBatchForDeletion(client,batch,kind,actor))
+
+     // A batch could have changed while we waited. Recheck membership and scope under the lock.
+     const batch=(await client.query('SELECT b.* FROM '+links+' e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id=$1 AND b.id=$2 AND b.site=$3 AND b.book_date=$4 AND b.shift=$5',[id,lockedBatch.id,lockedBatch.site,lockedBatch.day,lockedBatch.shift])).rows[0];
+     if(!await isOpenBatchForDeletion(client,batch,kind,actor,{savedCard:true}))
        fail('Use Deletion to review and verify deletion of records outside the open batch stage.',403);
      if(record.revision!==req.body?.revision)fail('This log book changed. Reload it before deleting.',409);
      await client.query('UPDATE mis_log_books SET deleted_at=NOW(),revision=revision+1 WHERE id=$1',[id]);
@@ -952,6 +963,10 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
       FROM mis_elb_batch_entries e JOIN mis_log_books l ON l.id=e.logbook_id
       WHERE e.batch_id=$1 AND l.asset_id=$3 AND l.deleted_at IS NULL ORDER BY l.id DESC LIMIT 1
      ) WHERE batch_id=$1 AND logbook_id=$2`,[batch.id,id,record.asset_id]);
+     if(kind==='vehicle'&&twoStageEnabled()&&['lmv_open','dlb_open','elb_open'].includes(batch.stage)){
+       const {refreshLateVlbTrips}=await import('../rules/vlb-batch-stages.mjs');
+       await refreshLateVlbTrips(client,batch);
+     }
      await client.query('DELETE FROM mis_pulse_trip_verifications WHERE logbook_id=$1',[id]);
      await auditVlbBatch(client,batch,actor,'card_deleted',{kind,logbookId:id,revision:record.revision});
      await client.query('COMMIT');

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {inspectDeletionBackup,removeDeletionBackups} from '../src/log-book-deletion-backups.mjs';
+import {confirmLogBookDeletion,inspectDeletionBackup,removeDeletionBackups} from '../src/log-book-deletion-backups.mjs';
 import {sha256} from '../src/scan-backup-files.mjs';
 import {createScanBlobStorage} from '../server/services/scan-blob-storage.mjs';
 
@@ -35,4 +35,15 @@ test('cloud deletion is conditional on the exact previewed image version',async(
  const preview=await storage.stat(key);assert.equal(preview.etag,'"v1"');assert.equal(preview.bytes,4);assert.equal(preview.sha256,'abc');
  await assert.rejects(()=>storage.remove(key,{etag:'"v2"'}),e=>e.status===412);
  await storage.remove(key,{etag:preview.etag});assert.equal(calls.at(-1).headers['If-Match'],'"v1"');assert.equal(calls.at(-1).headers['x-ms-delete-snapshots'],'include');
+});
+
+test('manual deletion sends the exact approval and verified files without an OTP',async()=>{
+ const preview={id:randomUUID(),manifest:{localFiles:[]}};
+ const calls=[];
+ const api=async(path,body)=>{calls.push({path,body});return {complete:true}};
+ const approval='Approve deletion of '+preview.id;
+ assert.deepEqual(await confirmLogBookDeletion(api,preview,approval,async()=>[]),{complete:true});
+ assert.deepEqual(calls,[{path:preview.id+'/confirm',body:{approval,files:[]}}]);
+ await assert.rejects(confirmLogBookDeletion(api,preview,approval,async()=>[{key:'new',exists:true}]),/SSD files changed/);
+ assert.equal(calls.length,1);
 });
