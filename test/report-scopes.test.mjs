@@ -90,3 +90,28 @@ test('a failed warm is counted and the rest goes on; the warm stops when told to
  const waiting=await runWarm(tasks,reads,{busy:()=>true,log:quiet});
  assert.equal(waiting.stopped,true);assert.deepEqual(done,[]);
 });
+
+// Release #1746 (16 Dec 2026): two servers making app_settings at once, PostgreSQL 16 told the second "type already exists"
+// (42710). That was taken as a failure and the second server's note was dropped. Each "already exists" answer of a race
+// now asks the CREATE once more, and the note is written.
+test('a server that loses the race to make the table still notes its scope, whatever "already exists" it is told',async()=>{
+ for(const code of ['42P07','42710','23505']){
+  const db=fakeSettings(),plain=db.pool.query;let raced=false;
+  db.pool.query=async(sql,params)=>{if(!raced&&/CREATE TABLE/.test(sql)){raced=true;throw Object.assign(new Error('already exists'),{code});}return plain(sql,params);};
+  const warned=[];const scopes=createReportScopes({pool:db.pool,log:{warn:(...m)=>warned.push(m)}});
+  assert.equal(scopes.note(['sasti ob']),true);
+  for(let i=0;i<5;i++)await settle();
+  assert.deepEqual(Object.keys(db.value||{}),[scopeId(['sasti ob'])],code+': the note is written');
+  assert.deepEqual(warned,[],code+': nothing is warned');
+  assert.equal(db.queries.filter(sql=>/CREATE TABLE/.test(sql)).length,1,code+': the CREATE is asked again once (the first threw before it was counted)');
+ }
+ // Any other fault of the CREATE is still a failure: no note, and the next read tries the table again.
+ const db=fakeSettings(),plain=db.pool.query;let fail=true;
+ db.pool.query=async(sql,params)=>{if(fail&&/CREATE TABLE/.test(sql))throw Object.assign(new Error('permission denied'),{code:'42501'});return plain(sql,params);};
+ const scopes=createReportScopes({pool:db.pool,log:quiet});
+ scopes.note(['sasti ob']);for(let i=0;i<5;i++)await settle();
+ assert.equal(db.value,null,'a real fault writes no note');
+ fail=false;assert.equal(scopes.note(['sasti ob']),true,'the note is tried again by the next read');
+ for(let i=0;i<5;i++)await settle();
+ assert.deepEqual(Object.keys(db.value),[scopeId(['sasti ob'])]);
+});
