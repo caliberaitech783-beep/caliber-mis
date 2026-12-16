@@ -14,7 +14,7 @@ const rule=selector=>{
 
 test('dashboard readability loads before the final dashboard spacing overrides for every role',()=>{
   const imports=[...client.matchAll(/import ["'](.+\.css)["'];/g)].map(match=>match[1]);
-  assert.deepEqual(imports.slice(-5),['./dashboard-readability.css','./dashboard-spacing.css','./mobile-phone-optimization.css','./dashboard-night.css','./no-motion.css']);
+  assert.deepEqual(imports.slice(-6),['./dashboard-readability.css','./dashboard-spacing.css','./mobile-phone-optimization.css','./dashboard-night.css','./night-readability.css','./no-motion.css']);
   assert.equal(imports.filter(path=>path==='./dashboard-readability.css').length,1);
   assert.match(css,/:is\(\.mine-dashboard, \.manager-dashboard\)\s*\{/);
   const normal=client.slice(client.indexOf('function Normal('),client.indexOf('function App('));
