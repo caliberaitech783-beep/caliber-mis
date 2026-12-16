@@ -69,7 +69,7 @@ import {formatTripCardSheet,savedCardSheets,savedCardPages,parseTripCardSheet,tr
 import {newRulesApply,newRulesApplyOn} from '../../shared/duty-date-rules.mjs';
 import {dayNightEntryIssue,strictShiftIssue,lmvBatchDuty} from '../../shared/duty-shift.mjs';
 import {otherSiteSameShift,otherSiteSameShiftMessage,assertOneSitePerShift} from '../rules/driver-one-site-per-shift.mjs';
-import {twoStageEnabled,FLEET_STATUSES,NON_WORKING_STATUSES} from '../rules/vlb-two-stage.mjs';
+import {twoStageEnabled,loaderSiteHolds,FLEET_STATUSES,NON_WORKING_STATUSES} from '../rules/vlb-two-stage.mjs';
 import {assertLmvBatchWrite,assertElbBatchWrite,syncElbBatchRecord} from '../rules/vlb-batch-stages.mjs';
 import {VLB_CARD_COUNTER_SCHEMA,allocateVlbCardNumber} from '../../shared/vlb-card-number.mjs';
 import {registerLogBookDeletion} from '../rules/log-book-deletion.mjs';
@@ -310,7 +310,7 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
      const historicalAsset=historicalRecord&&enterableAtSiteOnDate(historicalRecord,historicalRecord.transferHistory,data.location,data.bookDate);
      const hasExactTransfer=kind!=='lmv'&&assignmentWindows(historicalRecord||{...asset,id:data.assetId},historicalRecord?.transferHistory||[]).length>0;
      if(!hasExactTransfer&&assetSite&&canonicalSiteName(assetSite)!==canonicalSiteName(data.location)&&!historicalAsset){if(kind==='lmv'||!twoStageEnabled())fail('The selected asset is assigned to a different location.');siteHolds.push({role:kind==='vehicle'?'vlb_door':'elb_door',assetId:String(data.assetId),assetSite,label:text(asset.door||asset.doorNo||equipmentDoorNumber(asset))});}
-     if(kind==='vehicle'&&twoStageEnabled())for(const row of data.trips)if(row.equipmentSite&&canonicalSiteName(row.equipmentSite)!==canonicalSiteName(data.location))siteHolds.push({role:'vlb_loader',assetId:String(row.equipmentId),assetSite:row.equipmentSite,label:row.equipmentName,trips:row.tripCount});
+     if(kind==='vehicle'&&twoStageEnabled())siteHolds.push(...loaderSiteHolds(data));
      data.siteHolds=siteHolds;
      if(kind!=='lmv'&&shiftSite&&canonicalSiteName(shiftSite)!==canonicalSiteName(data.location))fail('The selected shift is assigned to a different location.');
      const manualLmvShift=kind==='lmv'&&optionalShift&&!shift?input.manualShift:'';
@@ -404,8 +404,11 @@ export async function joinVlbCardSheet(client,target,sheetData,{actor='',applyHo
  const joined={sheet:label,scanCardId:sheetData.scanCardId,scanBatchId:sheetData.scanBatchId,scanCardNumber:sheetData.scanCardNumber||null,tripRows:(sheetData.trips||[]).length,totalTrips:sheetData.totalTrips??null,openingHmr:sheetData.openingHmr??null,closingHmr:sheetData.closingHmr??null,openingKmr:sheetData.openingKmr??null,closingKmr:sheetData.closingKmr??null,...(sheetData.scanSaveMode?{scanSaveMode:sheetData.scanSaveMode}:{}),joinedBy:actor,joinedAt:new Date().toISOString()};
  const normalized=normalizeLogBook('vehicle',{...saved,...meters,trips,scanMachineSummary:[...summary.values()]});
  assertTripTimesInOrder({...saved,...normalized});
- const loaderHolds=(sheetData.siteHolds||[]).filter(hold=>hold.role==='vlb_loader');
- const next={...saved,...normalized,joinedSheets:[...(Array.isArray(saved.joinedSheets)?saved.joinedSheets:[]),joined],siteHolds:[...(saved.siteHolds||[]),...loaderHolds]};
+ // The loading-machine holds are worked out again from the joined trips, never stacked on the saved ones,
+ // so a trip the joining dropped or merged leaves no hold behind (16 Dec 2026).
+ const joinedCard={...saved,...normalized};
+ const loaderHolds=twoStageEnabled()?loaderSiteHolds(joinedCard):[];
+ const next={...joinedCard,joinedSheets:[...(Array.isArray(saved.joinedSheets)?saved.joinedSheets:[]),joined],siteHolds:[...(saved.siteHolds||[]).filter(hold=>hold?.role!=='vlb_loader'),...loaderHolds]};
  // The first sheet saved before its box was read: with two sheets, it is sheet 1 of 2.
  if(!heldNumbers.length&&sheet.sheetTotal===2)next.tripCardSheet='1/2';
  if(applyHours)await applyHours(next);

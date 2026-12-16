@@ -1,3 +1,14 @@
+# A trip row loaded nothing on this card holds no transfer (16 December 2026)
+
+Dudhichua OC, 16 December 2026 (report "VPC46 Batch Lock Issue"): Lock VLB of CMLL/DUDHICHUA OC/9TH-DEC-26/S1/B01 waited on "Awaiting transfer: VPC46-80102 from Jayant OC (1 card, 1 trips)", and deleting the trip did not clear it. Read on live: the first row of VLB_S/9TH-DEC26/S1/351 (door V463) was the unloading (05:29) of the trip the 8 Dec Shift C card VLB_S/8TH-DEC26/S3/328 loaded with Vpc 52; it was written "Vpc 46", which matched Jayant's VPC46 (no transfer history: never at Dudhichua). Clearing the name left the row linked to VPC46, so the hold stayed with no label. Owner: "fix this issue and it should not repeat again".
+
+- **An unloading-only row holds nothing** (`loaderSiteHolds` in `server/rules/vlb-two-stage.mjs`): the trip and its loading count on the card that loaded it, so a loading machine of another site written on that row raises no "Awaiting transfer". A trip loaded on the card by another site's machine still holds the batch, as before.
+- **A stored hold is judged again from the card's trips** (`activeSiteHolds`): a `vlb_loader` hold stands only while a trip loaded on the card names that machine, so a card saved before this day stops holding without being saved again.
+- **The machine link follows what is written** (`validateTripEquipment` in `shared/trip-equipment-validation.mjs`): a trip row whose written machine no longer matches drops `equipmentId`, `equipmentSite` and `equipmentSource`; before, an unloading-only row kept the old link.
+- **Joining a later sheet works the holds out again** from the joined trips (`joinVlbCardSheet`), never stacking them on the saved ones.
+- Not changed: the handover row does not take the earlier trip's machine by itself (the user writes or corrects it); a loading machine of another site on a loaded row is still taken as a site hold and waits for Express transfer (OTP).
+- `test/vlb-loader-hold-unloading-row.test.mjs` checks it, with the card as saved on live.
+
 # Batch Status Step 1: total, completed and balance batches / shifts (16 December 2026)
 
 Owner, 16 December 2026, on the dashboard's Sr 1 Step 1 table: "after the rank site working now, then last action, then last batch closed. After that, I need it to be changed to total number of batches. That batches will be 16 into 3 because 16 days are complete. Then how many batches till date has been completed ... and balance batches should come, and in every batches name oblique shift also should come". Shown a picture and five points, he ruled: **"Count 16 days, both headings and batch name, go ahead"**.

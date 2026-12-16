@@ -84,4 +84,9 @@ export function resolveTripEquipment(row={},assets=[],location='',{anySite=false
  const record=unique[0],label=labels(record).map(parse).find(p=>p&&families[p.prefix]);
  return {equipmentName:label&&label.prefix!=='DEMO'?families[label.prefix]+' '+label.number:clean(labels(record)[0]),equipmentId:String(record.id),originalEquipmentName:clean(row.originalEquipmentName||row.equipmentNotation?.original||original),...(anySite?{equipmentSite:clean(record.currentLocation||record.site||record.location)}:{})};
 }
-export function validateTripEquipment(draft={},assets=[],options={}){const issues={},result={...draft};for(const field of ['trips','scanMachineSummary'])result[field]=(draft[field]||[]).map((row,i)=>{const match=resolveTripEquipment(row,assets,draft.location,options);if(match.error){if(field!=='trips'||tripEquipmentRequired(row,draft.timeMode))issues[field+'.'+i+'.equipmentName']=match.error;return row;}return {...row,...match};});return {draft:result,issues};}
+// A trip row whose written machine no longer matches (its name cleared or changed) drops the machine it was
+// linked to before: the link follows what is written, never an older match. Before 16 Dec 2026 an unloading-only
+// row kept it, so clearing "Vpc 46" left the row on Jayant's VPC46 and Lock VLB at Dudhichua OC waiting for it.
+const STALE_LINK=['equipmentId','equipmentSite','equipmentSource'];
+const withoutStaleLink=row=>{const next={...row};for(const field of STALE_LINK)delete next[field];return next;};
+export function validateTripEquipment(draft={},assets=[],options={}){const issues={},result={...draft};for(const field of ['trips','scanMachineSummary'])result[field]=(draft[field]||[]).map((row,i)=>{const match=resolveTripEquipment(row,assets,draft.location,options);if(match.error){if(field!=='trips'||tripEquipmentRequired(row,draft.timeMode))issues[field+'.'+i+'.equipmentName']=match.error;return field==='trips'?withoutStaleLink(row):row;}return {...row,...match};});return {draft:result,issues};}
