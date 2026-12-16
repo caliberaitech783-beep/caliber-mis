@@ -10,7 +10,7 @@ const icons=read('../src/motion-icons.jsx');
 const directory=read('../public/cd/caliber-directory.html');
 
 test('the application permanently resolves CSS motion without changing component styling',()=>{
-  assert.match(main,/import "\.\/dashboard-night\.css";\nimport "\.\/no-motion\.css";/,'the no-motion layer loads after the application styles');
+  assert.match(main,/import "\.\/dashboard-night\.css";\nimport "\.\/night-readability\.css";\nimport "\.\/no-motion\.css";/,'the no-motion layer loads after the application styles');
   assert.match(noMotion,/:root \*,\n:root \*::before,\n:root \*::after \{/);
   assert.match(noMotion,/animation-duration: 0s !important;/);
   assert.match(noMotion,/animation-iteration-count: 1 !important;/);

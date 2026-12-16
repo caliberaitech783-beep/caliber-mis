@@ -10,7 +10,7 @@ test('the dashboard filter bar stylesheet loads before readability and the final
   const at=imports.indexOf('./dashboard-bar-motion.css');
   assert.ok(at>imports.indexOf('./dashboard-concept-a.css')&&at>imports.indexOf('./brand-theme.css')&&at>imports.indexOf('./nav-motion.css'));
   assert.ok(at<imports.indexOf('./workspace-readability.css'));
-  assert.deepEqual(imports.slice(-6),['./workspace-readability.css','./dashboard-readability.css','./dashboard-spacing.css','./mobile-phone-optimization.css','./dashboard-night.css','./no-motion.css']);
+  assert.deepEqual(imports.slice(-7),['./workspace-readability.css','./dashboard-readability.css','./dashboard-spacing.css','./mobile-phone-optimization.css','./dashboard-night.css','./night-readability.css','./no-motion.css']);
 });
 
 test('the bar keeps its size and brand mark: only decoration, hover and motion are added',()=>{
