@@ -76,8 +76,9 @@ const tablePresent=async(pool,name)=>(await pool.query(`SELECT to_regclass('${na
 // absent and there are no aliases. Only active aliases resolve a written label; a suspended
 // alias still indexes so the matcher reports the key as ambiguous beside the real door.
 export async function loadEquipmentAliases(pool,{statuses=['active','suspended']}={}){
- if(!await tablePresent(pool,'mis_equipment_aliases'))return [];
- const links=await tablePresent(pool,'pulse_master_links');
+ // The two table checks do not depend on each other: asked side by side, one round trip less on every card save.
+ const [aliasTable,links]=await Promise.all([tablePresent(pool,'mis_equipment_aliases'),tablePresent(pool,'pulse_master_links')]);
+ if(!aliasTable)return [];
  return (await pool.query(`SELECT a.*,${links?'l.source_id':'NULL::text AS source_id'} FROM mis_equipment_aliases a ${links?LINK_SQL:''} WHERE a.status=ANY($1::text[]) ORDER BY a.created_at`,[statuses])).rows;
 }
 // All-site letter rules come from active aliases whose written number equals the Pulse door
