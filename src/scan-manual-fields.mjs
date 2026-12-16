@@ -5,8 +5,24 @@ import {scanFieldIssues} from './scan-field-review.mjs';
 import {machineDiscrepancies,machineTripTotal,tripEquipmentRequired,ignoreScanLoadingWithoutEquipment} from '../shared/trip-card-rules.mjs';
 import {scanTripTimeInputs} from './scan-time-input.mjs';
 import {withScannedDoor} from './scan-door-field.mjs';
+import {assetForSiteOnDate} from '../shared/equipment-transfer-history.mjs';
+
+// 16 Dec 2026 (V-746 at DCH East, 08-12-2026, since moved to Jayant): the door and loading machine checks below
+// judged each machine by the site it holds today, so a card of a vehicle that has since left the site was refused
+// ("The door number must uniquely match the linked vehicle …") while the save check, judged by the card's date,
+// took it. A machine with transfer history is placed at its site on the card's date, as the save check places it.
+// The list is kept per master list, site and date, so a screen of many cards builds it once.
+const datedLists=new WeakMap();
+export function assetsOnCardDate(assets,site,bookDate){
+ if(!Array.isArray(assets)||!site||!/^\d{4}-\d{2}-\d{2}$/.test(String(bookDate||''))||!assets.some(asset=>asset?.transferHistory?.length))return assets;
+ let byKey=datedLists.get(assets);if(!byKey){byKey=new Map();datedLists.set(assets,byKey);}
+ const key=site+'\0'+bookDate;
+ if(!byKey.has(key)){if(byKey.size>50)byKey.clear();byKey.set(key,assets.map(asset=>asset?.transferHistory?.length?assetForSiteOnDate(asset,site,bookDate):asset));}
+ return byKey.get(key);
+}
 
 export function manualScanIssues(input={},kind='vehicle',raw={},options=null,lmv=false){
+ if(options&&Array.isArray(options.assets))options={...options,assets:assetsOnCardDate(options.assets,input.location,input.bookDate)};
  if(kind==='vehicle')input=ignoreScanLoadingWithoutEquipment(input);
  const draft=normalizeScanEquipmentRows({...withScannedDoor(input,raw,kind),...(raw?.machineNotation?.version===1?{machineNotationRuleVersion:1}:{}),trips:scanTripTimeInputs(input.trips)},options?.assets||[]);
  // A generic "check extracted handwriting" marker does not mean a value needs

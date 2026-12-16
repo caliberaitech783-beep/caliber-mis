@@ -66,10 +66,18 @@ export function scanFleetIssues(rows,draft={},raw={},localDoor=''){
 }
 // A failed connection is not a permanent fact about the card. Retain successful
 // checks and assignment issues; retry failed reads at a bounded rate.
+// A hold (machine not at the site) is checked again once it is HOLD_RECHECK_MS old (16 Dec 2026): it was never
+// checked again by itself, so a card held while its vehicle's transfer was waiting, or not yet recorded, stayed
+// held after the transfer was completed, its values all read, until someone pressed Recheck Pulse.
+export const HOLD_RECHECK_MS=10*60000;
 export function scanFleetReviewNeedsRefresh(card,actor,now=Date.now()){
  const review=card.raw_fields?.fleetReview;
  if(!review||review.signature!==scanFleetSignature(card.draft))return true;
- if(!review.error)return false;
+ if(!review.error){
+  if(!review.issues?.length)return false;
+  const held=Date.parse(review.checkedAt);
+  return !Number.isFinite(held)||now-held>=HOLD_RECHECK_MS;
+ }
  if(review.actor&&String(review.actor).toLowerCase()!==String(actor||'').toLowerCase())return true;
  const checked=Date.parse(review.checkedAt);
  return !Number.isFinite(checked)||now-checked>=30000;
