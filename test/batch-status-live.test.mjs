@@ -130,6 +130,9 @@ test('the screen shows Live now, Working now and Last action, refreshing once a 
  assert.match(step1,/lastLockColumn,\.\.\.batchColumns,/);
  for(const gone of ['RECENT_WINDOWS',"'Shifts due'","column('locked','Locked')","column('balance','Balance')"])assert.equal(step1.includes(gone),false,gone);
  for(const label of ['Last batch / shift locked','Total batches / shifts','Batches / shifts completed till date','Balance batches / shifts','Done (% of total batches / shifts)'])assert.ok(source.includes("'"+label+"'"),label);
+ // 16 Dec 2026: the owner removed the four turnaround columns from Step 1.
+ for(const gone of ['withinTargetPercent','averageLockHours',"'Slowest stage'","column('rework'"])assert.equal(step1.includes(gone),false,gone);
+ assert.match(step1,/column\('oldestPending','Oldest pending shift'\)\];/);
  assert.match(source,/listed\.map\(r=>\(\{\.\.\.r,workingNow:batchLiveCell\(live,r\.batchId\)\}\)\)/);
  assert.doesNotMatch(source,/setInterval\(/);
  const policy=readFileSync(new URL('../server/rules/vlb-batch-policy.mjs',import.meta.url),'utf8');

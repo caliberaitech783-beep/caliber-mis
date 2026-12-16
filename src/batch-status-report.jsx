@@ -38,10 +38,9 @@ export const siteColumns=[column('rank','Rank',null,r=>blank(r.rank)?'—':rated
  lastLockColumn,...batchColumns,
  column('percentDone','Done (% of total batches / shifts)',r=>blank(r.percentDone)?'—':r.percentDone+'%',r=>blank(r.percentDone)?'—':rated(r,r.percentDone+'%')),
  column('ratingLabel','Performance',null,r=>r.ratingLabel?rated(r,r.ratingLabel):'—'),column('notCreated','Batch not created'),
- column('oldestPending','Oldest pending shift'),
- column('withinTargetPercent','Locked within '+TARGET_HOURS+' h of shift end',r=>blank(r.withinTargetPercent)?'—':r.withinTargetPercent+'%'),
- column('averageLockHours','Average hours, shift end to locked',null,r=>blank(r.averageLockHours)?'—':flagged(r.averageLockHours,r.averageLockHours>TARGET_HOURS)),
- column('slowestStage','Slowest stage',r=>r.slowestStage?`${r.slowestStage} (${r.slowestStageHours} h)`:'—'),column('rework','Unlocked or reopened (times)')];
+// 16 Dec 2026: the owner removed Locked within 24 h, Average hours to locked, Slowest stage and Unlocked or reopened
+// from Step 1; the hours of each stage and the rework count stay in Step 2 and Step 3.
+ column('oldestPending','Oldest pending shift')];
 export const shiftColumns=allSites=>[...(allSites?[column('site','Site')]:[]),column('date','Date',r=>displayDate(r.date)),column('shiftLabel','Shift'),column('stageLabel','Stage now',null,stageBadge),column('workingNow','Working now'),
  column('pendingHours','Pending for (hours since shift ended)'),column('waitHours','Wait before batch created (hours)'),column('vlbHours','VLB stage (hours)'),column('lmvHours','LMV stage (hours)'),column('dlbHours','DLB stage (hours)',r=>r.dlbUnverified?'Unverified':blank(r.dlbHours)?'—':r.dlbHours),column('elbHours','ELB stage (hours)',r=>r.dlbUnverified?'Unverified':blank(r.elbHours)?'—':r.elbHours),
  column('lockHours','Shift end to locked (hours)',null,r=>blank(r.lockHours)?'—':flagged(r.lockHours,r.lockHours>TARGET_HOURS)),column('workHours','Work on website (hours)'),
@@ -151,10 +150,7 @@ export default function BatchStatusReport({session,ReportSection,embedded=false,
     <li>A site is counted from the date of its first batch. Total batches / shifts is every shift of every day of the dates up to today, by the site's Shift Master (three shifts a day, or two at a day / night site): today is counted whole from midnight, so 16 days of three shifts are 48. Completed is the batches locked till date and Balance is Total less Completed.</li>
     <li>Batch not created and Oldest pending shift count only shifts whose end time (from the Shift Master) has passed.</li>
     <li>Done is Completed as a percentage of Total batches / shifts. Rank 1 is the site with the highest Done; sites with the same percentage share a rank. Performance: Good (green) from {GOOD_PERCENT}%, Average (orange) from {POOR_PERCENT}% to {GOOD_PERCENT-1}%, Poor (red) below {POOR_PERCENT}%.</li>
-    <li>Locked within {TARGET_HOURS} h of shift end and the average are measured from the end of the shift to the time the batch was locked.</li>
     <li>Last batch / shift locked is the batch the site locked last, named with its shift, by the time of the lock and whatever the date on the batch. A last lock more than {TARGET_HOURS} hours ago is red: the site may be saving cards but is not closing batches. It refreshes every minute with Working now.</li>
-    <li>Slowest stage is the stage with the highest average clock time among the locked batches of the site.</li>
-    <li>If a batch was unlocked or reopened, the times shown are its final lock times; the last column counts how often that happened.</li>
     <li>Working now lists the people who saved something in a batch at the site in the last 10 minutes: a trip card, an LMV log book, a machine entry, a lock or an unlock. Someone checking a card without saving it is not shown until they save. Last action is the time of the latest save at the site in the last 24 hours. Both refresh every minute while this page is on screen.</li>
    </ul></details>}
   </>}
