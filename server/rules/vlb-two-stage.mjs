@@ -66,13 +66,30 @@ export const assetDoor=asset=>text(asset?.door||asset?.doorNo||equipmentDoorNumb
 export const assetLabel=asset=>assetDoor(asset)||text(asset?.equipmentName||asset?.equipment||asset?.name);
 export const machineKey=asset=>String(asset?.id??'');
 
+// A VLB card's loading-machine holds, worked out from its trip rows: one for every trip LOADED on this
+// card by a machine booked at another site. An unloading-only row (it finishes the previous card's trip)
+// loaded nothing here: that trip and its loading count on the card that loaded it, so it holds nothing.
+// VPC46 at Dudhichua OC, 16 Dec 2026: the first row of VLB_S/9TH-DEC26/S1/351 (unloading 05:29 of the
+// Vpc 52 trip of the 8 Dec Shift C card) was written "Vpc 46", and Lock VLB waited for a Jayant transfer.
+// The card save and the joining of a later sheet both use it, so a trip that is gone takes its hold with it.
+const loadsHere=row=>Boolean(row)&&!isUnloadingOnlyTrip(row);
+export function loaderSiteHolds(data){
+ const site=canonicalSiteName(data?.location);
+ return (Array.isArray(data?.trips)?data.trips:[]).filter(row=>loadsHere(row)&&row.equipmentId&&row.equipmentSite&&canonicalSiteName(row.equipmentSite)!==site)
+  .map(row=>({role:'vlb_loader',assetId:String(row.equipmentId),assetSite:row.equipmentSite,label:row.equipmentName,trips:row.tripCount}));
+}
+// A loading-machine hold stored on a card stands only while a trip loaded on the card still names that
+// machine, so a card saved before 16 Dec 2026 with a hold of an unloading-only row, or of a trip no
+// longer on it, stops holding the batch without being saved again.
+const loaderStillOnCard=(hold,data)=>hold?.role!=='vlb_loader'||!Array.isArray(data.trips)||data.trips.some(row=>loadsHere(row)&&String(row.equipmentId??'')===String(hold.assetId));
+
 // Holds recorded on a card at save time are re-evaluated against the current Equipment
 // master, so a completed transfer clears every card naming the asset without any action.
 export function activeSiteHolds(record,assets){
  const data=record?.data||record||{},holds=Array.isArray(data.siteHolds)?data.siteHolds:[];
  if(!holds.length)return [];
  const site=canonicalSiteName(data.location),index=new Map(assets.map(asset=>[machineKey(asset),asset]));
- return holds.filter(hold=>{const asset=index.get(String(hold.assetId));if(!asset)return true;const current=assetSite(asset);return !current||canonicalSiteName(current)!==site;})
+ return holds.filter(hold=>loaderStillOnCard(hold,data)).filter(hold=>{const asset=index.get(String(hold.assetId));if(!asset)return true;const current=assetSite(asset);return !current||canonicalSiteName(current)!==site;})
   .map(hold=>{const asset=index.get(String(hold.assetId));return {...hold,label:assetLabel(asset)||hold.label||'',currentSite:assetSite(asset)||hold.assetSite||''};});
 }
 
