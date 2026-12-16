@@ -491,10 +491,13 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   const attach=await equipmentAliasAttacher(client);
   return {transfers,attach,equipment:attach(attachTransferHistory(scanEquipmentMasters(rows),transfers)),assets:attach(attachTransferHistory(rows.filter(r=>r.master_name==='Equipment master').map(r=>({...r.record_data,id:String(r.id)})),transfers))};
  };
- const scanIssueOptions=async(client,batch,masters,attach=null)=>{
+ // saveAssets: the save's Equipment master with its transfer history (readSaveEquipment), so the door check of
+ // manualScanIssues places each machine at its site on the card's date (16 Dec 2026, V-746).
+ const scanIssueOptions=async(client,batch,masters,attach=null,saveAssets=null)=>{
   const rows=scanMastersForBook(masters,batch);
   const hasEmployees=rows.some(r=>r.master_name==='C-Dir Employee master');
-  const equipment=rows.filter(r=>r.master_name==='Equipment master').map(r=>({...r.record_data,id:String(r.id),kind:assetBookKind(r.record_data),site:r.record_data.currentLocation||r.record_data.site||r.record_data.location||''}));
+  const histories=new Map((saveAssets||[]).filter(asset=>asset.transferHistory?.length).map(asset=>[String(asset.id),asset.transferHistory]));
+  const equipment=rows.filter(r=>r.master_name==='Equipment master').map(r=>({...r.record_data,id:String(r.id),kind:assetBookKind(r.record_data),site:r.record_data.currentLocation||r.record_data.site||r.record_data.location||'',...(histories.has(String(r.id))?{transferHistory:histories.get(String(r.id))}:{})}));
   return {assets:attach?attach(equipment):await withEquipmentAliases(client,equipment),
    employees:rows.filter(r=>['Employee master','ERP Employee master','C-Dir Employee master'].includes(r.master_name)||(!hasEmployees&&r.master_name==='Users & employees')).map(r=>({id:String(r.id)})),
    shifts:rows.filter(r=>r.master_name==='Shift Master').map(r=>({id:String(r.id)}))};
@@ -899,7 +902,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
     card.draft=await applyBatchContext(c,batch.expected_context,card.draft);
     requireLogBookSite(req.logBookScope,card.draft.location);
     const check=await checkScanCard(c,batch.kind,card,undefined,{enforceEmployeeSite:req.logBookScope.sites!==null,context:batch.expected_context,masters,transactional:true});
-    const issueOptions=await scanIssueOptions(c,batch,issueMasters,masters.attach);
+    const issueOptions=await scanIssueOptions(c,batch,issueMasters,masters.attach,masters.assets);
     if(!canAutoSaveScanCard({...card,checks:check},batch.kind,issueOptions,isLmvScan(batch)))fail('Correct the card before saving: '+[...new Set([...check.errors,...check.warnings,...Object.values(manualScanIssues(card.draft,batch.kind,card.raw_fields,issueOptions,isLmvScan(batch)))])].join(' '),409);
     const data={...check.data,...scanSheetField(batch,card.draft),meterCorrectionHistory:card.raw_fields?.meterCorrectionHistory||[],scanCardNumber:check.number||null,scanCardId:card.id,scanBatchId:batch.id,scanEntrySource:card.raw_fields?.entrySource||undefined,scanSaveMode:'automatic-validation',autoSavedBy:actor,autoSavedAt:new Date().toISOString()};
     const hours={readHours:lockedReadHours(input=>readHours({...input,client:c,entryTransfers:masters.transfers}),prefetched),actor};

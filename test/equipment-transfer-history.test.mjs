@@ -14,7 +14,11 @@ test('source can enter through transfer date and destination afterwards',()=>{
  assert.equal(assetAtSiteOnDate(asset,[transfer],'Gauri Pauni','2026-11-11'),false);
 });
 test('only completed, matching and continuous transfers are used',()=>{
- assert.equal(assetAtSiteOnDate(asset,[{...transfer,status:'Awaiting source approval'}],'Majari','2026-11-12'),false);
+ // 16 Dec 2026: a transfer waiting for its approvals while the master already holds the machine at its destination
+ // keeps the source through the transfer date (fix 3 of the scan transfer dates). A rejected one is no evidence.
+ assert.equal(assetAtSiteOnDate(asset,[{...transfer,status:'Awaiting source approval'}],'Majari','2026-11-12'),true);
+ assert.equal(assetAtSiteOnDate(asset,[{...transfer,status:'Awaiting source approval'}],'Majari','2026-11-13'),false);
+ assert.equal(assetAtSiteOnDate(asset,[{...transfer,status:'Rejected'}],'Majari','2026-11-12'),false);
  assert.equal(transferForAsset({...transfer,equipmentMasterId:'99'},asset),false);
  assert.equal(assetAtSiteOnDate(asset,[{...transfer,destination:'Other'}],'Majari','2026-11-12'),false);
 });

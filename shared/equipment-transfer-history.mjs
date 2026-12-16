@@ -78,6 +78,16 @@ export function assetAtSiteOnDate(asset={},transfers=[],site='',bookDate=''){
  if(!current)return false;
  const pending=pendingTransfers(asset,transfers).sort((a,b)=>a.transferDate.localeCompare(b.transferDate))[0];
  if(pending&&day>=pending.transferDate)return target===canonicalSiteName(pending.destination)||(day===pending.transferDate&&target===current);
+ // 16 Dec 2026: a transfer still waiting for its approvals while the Vehicle Master already holds the machine at its
+ // destination. The source keeps its cards through the transfer date; before it the walk goes on from the source.
+ // It only adds the source's dates: every other answer is the one given before.
+ if(!pending&&target!==current){
+  const early=transfers.filter(t=>transferForAsset(t,asset)&&PENDING.has(String(t.status||'').trim())&&date(t.transferDate)
+   &&canonicalSiteName(t.destination)===current&&canonicalSiteName(t.source)&&canonicalSiteName(t.source)!==current)
+   .sort((a,b)=>b.transferDate.localeCompare(a.transferDate))[0];
+  // Read as if the master still held it at the source: the waiting transfer is then an ordinary pending one.
+  if(early&&day<=early.transferDate&&assetAtSiteOnDate({...asset,transferCurrentSite:early.source},transfers,site,day))return true;
+ }
  const history=transfersInOrder(transfers.filter(t=>transferForAsset(t,asset)&&(!t.status||t.status==='Completed')&&date(t.transferDate)&&canonicalSiteName(t.source)&&canonicalSiteName(t.destination))).reverse();
  for(const transfer of history){
   const source=canonicalSiteName(transfer.source),destination=canonicalSiteName(transfer.destination);
