@@ -25,14 +25,20 @@ const SETTINGS_SCHEMA="CREATE TABLE IF NOT EXISTS app_settings(setting_key TEXT 
 // One scope is merged into the object, so notes from two servers at once both stay.
 const NOTE_SQL=`INSERT INTO app_settings(setting_key,setting_value,updated_at) VALUES($1,jsonb_build_object($2::text,$3::jsonb),NOW())
  ON CONFLICT(setting_key) DO UPDATE SET setting_value=app_settings.setting_value||jsonb_build_object($2::text,$3::jsonb),updated_at=NOW()`;
+const RACE_CODES=['42P07','42710','23505'];
 const READ_SQL='SELECT setting_value FROM app_settings WHERE setting_key=$1';
 const PRUNE_SQL=`UPDATE app_settings SET setting_value=(SELECT COALESCE(jsonb_object_agg(e.key,e.value),'{}'::jsonb)
  FROM jsonb_each(app_settings.setting_value) AS e WHERE e.value->>'seenAt'>=$2),updated_at=NOW() WHERE setting_key=$1`;
 
 export function createReportScopes({pool,now=()=>Date.now(),everyMs=HOUR_MS,keepDays=14,log=console}){
  const noted=new Map();let ready=null;
- // Two servers making the table at the same moment: the second is told it exists (42P07) or that its type does (23505).
- const ensure=()=>ready??=pool.query(SETTINGS_SCHEMA).catch(error=>{if(['42P07','23505'].includes(error?.code))return;ready=null;throw error;});
+ // Two servers making the table at the same moment: the second is told the table exists (42P07), its type exists
+ // (42710, seen on PostgreSQL 16 about once in 60 races) or the type's name is taken (23505). The other server has then
+ // made it, so the same CREATE ... IF NOT EXISTS is asked once more and finds it; only then is a note written. Before,
+ // a 42710 was taken as a failure and that server's note was dropped (16 Dec 2026, release #1746).
+ const ensure=()=>ready??=pool.query(SETTINGS_SCHEMA)
+  .catch(error=>{if(RACE_CODES.includes(error?.code))return pool.query(SETTINGS_SCHEMA);throw error;})
+  .catch(error=>{ready=null;throw error;});
  return {
   // A read's scope: the login's sites as the read uses them, or null for every site. Never waits for the write and never
   // fails the read; a note that could not be written is tried again by the next read.
