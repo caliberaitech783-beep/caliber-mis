@@ -2,7 +2,7 @@ import SmartSelect from './smart-select.jsx';
 import React,{useEffect,useState,useRef} from 'react';
 import {StepBackButton} from './step-back.jsx';
 import './log-book-deletion.css';
-import {inspectDeletionBackup,removeDeletionBackups,sameDeletionFiles} from './log-book-deletion-backups.mjs';
+import {confirmLogBookDeletion,inspectDeletionBackup,removeDeletionBackups,sameDeletionFiles} from './log-book-deletion-backups.mjs';
 import {DeletionManifest,DeletionCleanup} from './log-book-deletion-manifest.jsx';
 import TableSmartPrint from './table-smart-print.jsx';
 import {SortableHeader,sortRowsBlanksLast} from './sortable-table.jsx';
@@ -65,7 +65,7 @@ export default function LogBookDeletion({session,context,onDeleted}){
  const finalizeFiles=()=>run(async()=>{const checks=await inspectAll();const p=await api(preview.id+'/files',{scopeHash:preview.scopeHash,files:checks});setPreview(p);setFileChecks(checks);setApproval('');});
  const filesReady=Boolean(preview?.filesReady&&sameDeletionFiles(fileChecks,preview.manifest.localFiles));
  const finishLocal=async state=>{let latest=state;await removeDeletionBackups({state,folders:folders.current,onReceipt:async receipt=>{latest=await api(state.id+'/local-receipts',{approval:state.approval,receipts:[receipt]});setCleanup(latest);}});latest=await api(state.id+'/status');setCleanup(latest);await loadPending();setNotice(latest.complete?'Every approved deletion step is complete.':'Cleanup is pending; see the remaining cloud images and SSD files below.');};
- const confirm=()=>run(async()=>{const files=await inspectAll();if(!sameDeletionFiles(files,preview.manifest.localFiles))throw Error('SSD files changed after approval. Prepare a fresh exact list.');const state=await api(preview.id+'/confirm',{approval,otp,files});setCleanup(state);reset();setSelected(new Set());setReason('');onDeleted?.();await load();await loadPending();if(state.pendingFiles.length)await finishLocal(state);else setNotice(state.complete?'Every approved deletion step is complete.':'Database records removed. Cloud image cleanup is still pending.');});
+ const confirm=()=>run(async()=>{const state=await confirmLogBookDeletion(api,preview,approval,inspectAll);setCleanup(state);reset();setSelected(new Set());setReason('');onDeleted?.();await load();await loadPending();if(state.pendingFiles.length)await finishLocal(state);else setNotice(state.complete?'Every approved deletion step is complete.':'Database records removed. Cloud image cleanup is still pending.');});
  const download=()=>{const blob=new Blob([JSON.stringify({requestId:preview.id,scopeHash:preview.scopeHash,reason:preview.reason,impact:preview.impact,approval:preview.approval,...preview.manifest},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='deletion-'+preview.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
  return <section className="logbook-deletion">
   <header><div><small>PULSE-II / MIS</small><h1>Deletion</h1><p>{scope?`Manual ELBs for ${scope.site} · ${scope.date} · ${scope.shift}, across batches and unbatched entries.`:"Bulk deletion for scanned and manually entered VLB and ELB records."}</p></div><button disabled={busy||!!preview} onClick={()=>run(async()=>{setSelected(new Set());await load();})}>Refresh entries</button></header>

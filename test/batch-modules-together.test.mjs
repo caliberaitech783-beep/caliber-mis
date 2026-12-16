@@ -108,6 +108,34 @@ test('in one open batch VLB, LMV, DLB and ELB cards are saved by different users
  assert.equal(late.status,409);assert.match(late.data.error,/closed\. Reopen it/);
 });
 
+test('the saved card exception does not change scan deletion permissions',async t=>{
+ setting(t,undefined);
+ const {isOpenBatchForDeletion}=await import('../server/rules/vlb-batch-policy.mjs');
+ const batch={stage:'elb_open'};
+ assert.equal(await isOpenBatchForDeletion(null,batch,'vehicle','alice'),false);
+ assert.equal(await isOpenBatchForDeletion(null,batch,'vehicle','alice',{savedCard:true}),true);
+});
+
+test('a VLB can be deleted in a reopened ELB stage while modules work together',async t=>{
+ setting(t,undefined);
+ const {db,call,card,selection}=await site(t);
+ const created=await call('/api/vlb-batches','POST',{...selection,requestKey:randomUUID()});
+ const id=created.data.id;
+ const tipper=await call('/api/log-books/vehicle','POST',card('V1',[{equipmentName:'VPC 019',tripCount:3}]));
+ assert.equal(tipper.status,201);
+ const remove=()=>call('/api/log-books/vehicle/'+tipper.data.id,'DELETE',{revision:tipper.data.revision});
+ await db.query('CREATE TABLE IF NOT EXISTS mis_pulse_trip_verifications(logbook_id bigint)');
+ await db.query("UPDATE mis_vlb_batches SET stage='elb_open',closed_at=now() WHERE id=$1",[id]);
+ assert.equal((await remove()).status,403);
+ await db.query("UPDATE mis_vlb_batches SET closed_at=NULL WHERE id=$1",[id]);
+ const stale=await call('/api/log-books/vehicle/'+tipper.data.id,'DELETE',{revision:tipper.data.revision+1});
+ assert.equal(stale.status,409);
+ assert.equal((await call('/api/vlb-batches/'+id)).data.records.length,1);
+ const result=await remove();
+ assert.equal(result.status,200,JSON.stringify(result.data));
+ assert.equal((await call('/api/vlb-batches/'+id)).data.records.length,0);
+});
+
 test('Close batch still needs an ELB for every loading machine, whatever the stage',async t=>{
  setting(t,undefined);
  const {call,card,elb,selection}=await site(t);

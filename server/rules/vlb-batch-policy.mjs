@@ -116,8 +116,10 @@ export async function matchingVlbBatch(client,data){
  if(matching.length>1)batchFail('Multiple historical batches exist for this site/date/shift. They require separate review; no batches or cards were changed.');
  return matching[0]||null;
 }
-export async function isOpenBatchForDeletion(client,batch,kind,actor){
+export async function isOpenBatchForDeletion(client,batch,kind,actor,{savedCard=false}={}){
  if(!batch||batch.deleted_at||batch.archived_at||batch.closed_at)return false;
+ if(savedCard&&twoStageEnabled()&&batchLocksPaused()&&['vehicle','equipment'].includes(kind))
+  return ['vlb_open','lmv_open','dlb_open','elb_open'].includes(batch.stage);
  if(twoStageEnabled()&&batch.stage==='lmv_open')return false;
  if(twoStageEnabled()&&(batch.stage==='elb_open')!==(kind==='equipment'))return false;
  if(twoStageEnabled()&&await readBatchStageWait(client,batch))return false;

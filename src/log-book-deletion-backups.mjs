@@ -34,6 +34,12 @@ export async function removeDeletionBackups({state,folders,onReceipt}){
  }
 }
 
+export async function confirmLogBookDeletion(api,preview,approval,inspectAll){
+ const files=await inspectAll();
+ if(!sameDeletionFiles(files,preview.manifest.localFiles))throw Error('SSD files changed after approval. Prepare a fresh exact list.');
+ return api(preview.id+'/confirm',{approval,files});
+}
+
 export function sameDeletionFiles(left,right){
  const canonical=rows=>JSON.stringify([...rows].sort((a,b)=>a.key.localeCompare(b.key)).map(({key,exists,bytes,sha256})=>({key,exists,bytes,sha256})));
  return canonical(left)===canonical(right);
