@@ -331,3 +331,15 @@ test('Request correction accepts the 1 Dec Shift C baseline but protects the 2 D
  const wrongOpen=await call(request(current,[{field:'openingHmr',value:27644}],options));
  assert.match(wrongOpen.data.error,/Opening HMR .* does not continue from closing HMR/);
 });
+
+test('save both HMR corrections from scan review without changing KMR',async t=>{
+ const {db,add,call}=await harness(t);
+ const scanCardId=randomUUID();
+ await db.query('ALTER TABLE mis_scan_cards ADD COLUMN draft JSONB');
+ await db.query('INSERT INTO mis_scan_cards(id,draft) VALUES($1,$2)',[scanCardId,JSON.stringify({bookDate:'2026-12-11',location:'Sasti OC'})]);
+ const id=await add('VLB_S/10TH-DEC26/S2/587','vehicle','2026-12-10',vlb({bookDate:'2026-12-10',openingHmr:18494,closingHmr:18497,totalWorkingHmr:3,openingKmr:222997,closingKmr:223039,totalRunningKmr:42}),118,'mis_vlb_batch_entries');
+ const result=await call(request(id,[{field:'openingHmr',value:26159},{field:'closingHmr',value:26162}],{source:'request-correction',scanCardId}));
+ assert.equal(result.status,200,JSON.stringify(result.data));
+ const {openingHmr,closingHmr,openingKmr,closingKmr}=(await db.query('SELECT data FROM mis_log_books WHERE id=$1',[id])).rows[0].data;
+ assert.deepEqual([openingHmr,closingHmr,openingKmr,closingKmr].map(Number),[26159,26162,222997,223039]);
+});

@@ -5,7 +5,7 @@
 // edited, and the panel says so by book number, date and shift; the card under review is not changed here.
 // Saving is the one-card correction of server/routes/vlb-card-correction.mjs: MIS only, no OTP, the batch stays
 // closed, and who, when, why, the source checked and the old and new values are kept.
-import React,{useEffect,useState} from 'react';
+import React,{useRef,useEffect,useState} from 'react';
 import {loadSourceScanPages,revokeSourceScanPages} from './source-scan-pages.mjs';
 import {bookShiftCode} from '../shared/trip-card-rules.mjs';
 import {CORRECTION_METER_FIELDS,CORRECTION_BOOK_LABELS,correctionHasTrips,mentionedBooks,correctionForm,correctionChanges,blankCorrectionTrip,blankCorrectionSummary,correctionCardShift,correctionCardDate} from '../shared/request-correction.mjs';
@@ -56,8 +56,17 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
  const toggleRow=(list,position)=>()=>setForm(current=>({...current,[list]:current[list].flatMap((row,i)=>i!==position?[row]:row.index===null?[]:[{...row,removed:!row.removed}])}));
  const addRow=(list,blank)=>()=>setForm(current=>({...current,[list]:[...current[list],blank()]}));
  const original=key=>String(data[key]??'');
- const ready=changes.length>0&&reason.trim().length>=10&&evidence.trim().length>=5;
+ const reasonInput=useRef(null),sourceInput=useRef(null);
+ const missing=reason.trim().length<10?'Enter a correction reason of at least 10 characters.':
+  evidence.trim().length<5?'Enter the source checked (at least 5 characters).':'';
  const save=async()=>{
+  if(busy||!changes.length)return;
+  if(missing){
+   const input=reason.trim().length<10?reasonInput.current:sourceInput.current;
+   input.focus();
+   input.scrollIntoView({block:'center'});
+   return;
+  }
   setBusy(true);setError('');
   try{
    const saved=await api('/api/log-books/card-corrections',{method:'POST',body:JSON.stringify({logbookId:record.id,revision:record.revision,changes,reason,evidence,requestKey,source:'request-correction',reviewDate:draft.bookDate,scanCardId})});
@@ -82,10 +91,12 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
     {!scan.loading&&!scan.error&&!scan.pages.length&&<p className="scan-correction-noscan">This saved card has no scan (it was entered by hand). Correct it from its paper card.</p>}
     {scan.pages.filter(page=>page.url).map(page=><a key={page.page} href={page.url} target="_blank" rel="noopener noreferrer" title="Open full size"><img src={page.url} alt={'Original scan of saved card '+record.book_no+(scan.pages.length>1?' · '+page.label:'')}/></a>)}
    </section>
-   <fieldset disabled={busy} className="scan-correction-fields">
+   <fieldset onChange={()=>setError('')} disabled={busy} className="scan-correction-fields">
     <div className="scan-correction-identity"><label>Caliber ID<input readOnly value={data.caliberId||''}/></label><label>Name<input readOnly value={data.employeeName||data.operatorName||''}/></label></div>
     <h3>Readings</h3>
     <div className="scan-fields">{(CORRECTION_METER_FIELDS[bookKind]||[]).map(([key,label])=><label key={key}>{label}<input type="number" step="0.001" inputMode="decimal" value={form.meters[key]} onChange={setMeter(key)}/>{form.meters[key]!==original(key)&&<small>was {original(key)||'blank'}</small>}</label>)}</div>
+    <label>Why is it corrected? *<textarea ref={reasonInput} rows={2} maxLength={1000} value={reason} onChange={event=>setReason(event.target.value)}/><small>At least 10 characters.</small></label>
+    <label>Source checked (original paper, its photo, or both) *<input ref={sourceInput} placeholder="At least 5 characters" maxLength={1000} value={evidence} onChange={event=>setEvidence(event.target.value)}/></label>
     {trips&&<>
      <h3>Trip entry details</h3>
      {form.trips.length?<div className="scan-correction-table-scroll"><table className="logbook-table scan-correction-table"><thead><tr><th>Trip</th><th>Machine no.</th>{!without&&<th>Loading</th>}{!without&&<th>Unloading</th>}<th>Trips</th><th></th></tr></thead><tbody>{form.trips.map((row,position)=>{
@@ -110,11 +121,11 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
      <button type="button" onClick={addRow('summary',blankCorrectionSummary)}>Add a summary line written on the card</button>
      <p className="scan-correction-note">The machine-wise summary is compared with the trip entry details when either is corrected. Write only what the card shows; leave a time the card does not show blank.</p>
     </>}
-    <label>Why is it corrected? *<textarea rows={2} maxLength={1000} value={reason} onChange={event=>setReason(event.target.value)}/><small>At least 10 letters.</small></label>
-    <label>Source checked (original paper, its photo, or both) *<input maxLength={1000} value={evidence} onChange={event=>setEvidence(event.target.value)}/></label>
    </fieldset>
-   {error&&<p className="scan-error" role="alert">{error}</p>}
-   <div className="scan-actions scan-entry-footer"><button type="button" className="scan-correction-save" disabled={busy||!ready} onClick={save}>{busy?'Saving…':'Save '+(changes.length||'')+' correction'+(changes.length===1?'':'s')+' to '+record.book_no}</button><button type="button" disabled={busy} onClick={onClose}>Cancel</button></div>
+   <div className="scan-actions scan-entry-footer">
+    {changes.length>0&&missing?<div className="scan-save-refusal" role="status">{missing}</div>:
+     error&&<div className="scan-error scan-save-refusal" role="alert">{error}</div>}
+    <button type="button" className="scan-correction-save" disabled={busy||!changes.length} onClick={save}>{busy?'Saving…':'Save '+(changes.length||'')+' correction'+(changes.length===1?'':'s')+' to '+record.book_no}</button><button type="button" disabled={busy} onClick={onClose}>Cancel</button></div>
    <p className="scan-correction-note">No OTP is asked. Your login, the date and time, the reason, the source and the old and new values are recorded. A day already approved by HR stays locked and refuses the change.</p>
   </>}
  </div></div>;
