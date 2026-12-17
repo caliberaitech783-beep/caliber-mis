@@ -107,6 +107,8 @@ export const scanReadSlots=(env=process.env)=>{const n=Number(String(env.MIS_SCA
 // every 4 s while cards are being read, and tabs showing the same entry share one read.
 export const scanProgressSlots=(env=process.env)=>{const n=Number(String(env.MIS_SCAN_PROGRESS_SLOTS??'').trim());return Number.isInteger(n)&&n>=1&&n<=50?n:4;};
 export const SCAN_PROGRESS_SHARE_MS=2000;
+const READER_INFO_KEEP_MS=(()=>{const n=Number(process.env.MIS_READER_INFO_KEEP_MS??3000);return Number.isFinite(n)&&n>=0&&n<=30000?n:3000;})();
+const readerOutageKept=new Map();
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status})};
 const cardKey=v=>String(v||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
 function decodeScanRow(row){
@@ -1010,7 +1012,12 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  }
  const readerInfo=async(client,batch)=>{
   if(!geminiEnabled(process.env))return null;
-  let outage=null;try{outage=await readerOutageFor(client,batch.expected_context?.location);}catch{}
+  // The outage note is the same for every poll of a site: kept a few seconds so each 4 s poll of
+  // each open entry does not ask the database again. MIS_READER_INFO_KEEP_MS=0 asks every time.
+  const place=String(batch.expected_context?.location||''),kept=readerOutageKept.get(place);
+  let outage=null;
+  if(READER_INFO_KEEP_MS>0&&kept&&Date.now()-kept.at<READER_INFO_KEEP_MS)outage=kept.outage;
+  else{try{outage=await readerOutageFor(client,batch.expected_context?.location);if(READER_INFO_KEEP_MS>0){if(readerOutageKept.size>200)readerOutageKept.clear();readerOutageKept.set(place,{at:Date.now(),outage});}}catch{}}
   return {provider:'gemini',model:MODEL,...(outage?{outage}:{})};
  };
  // Pulse-II keeps the list for /api/health and tells the administrators once per outage.
