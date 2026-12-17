@@ -1,3 +1,13 @@
+# Slow VLB pages: the dashboard's re-check and the freeze log (17 December 2026)
+
+Owner, 17 December 2026: "fix the slow VLB batch pages too" (Card auto-save, Open scan batch and Open batch over 3 s in the release speed review). The live log of that afternoon showed the server's event loop held for about a third of the time (211 freezes in 8 minutes, 160 s), while the Log Book dashboard's Caliber ID Re-check was asked 221 times: it judges every date since 1 Nov afresh each time an administrator opens the dashboard.
+
+- **The dashboard's first reading shares**: it asks `GET /api/caliber-recheck?…&shared=1` (only the reading that may reuse the browser's kept answers); the server gives a date judged for the same sites in the last 2 minutes again, and judges at most two such dates at a time (`dashboardLane` in `server/routes/caliber-recheck.mjs`). The Caliber ID Re-check page, and the dashboard after a pick, shift or confirm, always judge afresh. Never add `shared=1` to a reading made after a change.
+- **Shift Master by id**: `attendanceFacts` looked up a card's saved shift with a find over every master line, for each card; it now reads an index made once per reading of the masters (`shiftsById`).
+- **The freeze log names the real work**: `GET /api/notifications` waits up to 25 s for news on purpose, so a dozen of them filled the ten places of every `server_freeze` line. Such waits (`LONG_WAITS` in `server/services/performance-monitor.mjs`) are counted as `waiting`, not listed; what finished during the freeze comes first, then the running requests, newest first. Read the next slow release's `server_freeze` lines before changing more.
+- The card save itself (the `check` step, 4–6 s of an auto-save) was changed the same day in 605ebd2 (repeat draft writes, full fleet reads); not touched here.
+- `test/caliber-recheck.test.mjs` and `test/performance-monitor.test.mjs` check it.
+
 # Site Sheet vs Trip Card: a sheet person's duty at another site is purple for every login (17 December 2026)
 
 Owner, 17 December 2026, with two checks of Dudhichua OC's "ELB & VLB - DCH WEST DEC 2026.xlsx": the same people's P days were purple (another site) in one and orange (no trip card) in the other. The register reads only the sites of the login, so a login of Dudhichua OC alone never saw their duties at Dudhichua OB East and took them for missing cards. Asked whether such a login should see those duties, site name and shift only: "Yes, show them".
