@@ -11,6 +11,7 @@ import {siteAllowed,requireLogBookSite} from '../../shared/log-book-access.mjs';
 import {sharedLogBookSites} from '../services/log-book-site-list.mjs';
 import {directLane,reportKey} from '../services/report-lane.mjs';
 import {sheetCut} from '../../shared/site-sheet-cut.mjs';
+import {sheetLoginCut} from '../rules/site-sheet-login.mjs';
 import {OT_STEP_FIELDS} from '../../shared/ot-steps.mjs';
 import {SHEET_MAX_PEOPLE} from '../../shared/attendance-sheet-check.mjs';
 import {buildReportInWorker} from '../services/report-build-pool.mjs';
@@ -619,7 +620,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    const sheet=!hr&&!otPay&&req.sheetCut?req.sheetCut:null;
    await ensureBooks();
    // The register's site list is noted for the 4 a.m. warm; the warm's own reads (req.warm) and HR Pulse's are not.
-   if(!hr&&!req.warm)scopes?.note(req.logBookScope?.sites??null);
+   if(!hr&&!req.warm&&!req.quiet)scopes?.note(req.logBookScope?.sites??null);
    // steps: where this read's time went (server/services/attendance-read-times.mjs); none when another read's answer is shared.
    let steps=null;
    const body=await lane.run(sheet?reportKey('manpower-attendance',req,{sheet}):reportKey(hr?'hr-attendance':'manpower-attendance',req),async()=>{
@@ -903,7 +904,13 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
   if(!siteAllowed(req.logBookScope,site))return res.status(403).json({error:'This location is not assigned to your login.'});
   if(!Array.isArray(ids)||ids.length>SHEET_MAX_PEOPLE)return res.status(400).json({error:`Check up to ${SHEET_MAX_PEOPLE} employees at a time.`});
   // fresh: asked right after an OTP change of that screen (see the lane note in readAttendance).
-  return readAttendance(false)({query:{from:req.body?.from,to:req.body?.to},logBookScope:req.logBookScope,sheetCut:sheetCut(site,ids),fresh:req.body?.fresh===true},res,next);
+  const cut=sheetCut(site,ids),ask={query:{from:req.body?.from,to:req.body?.to},sheetCut:cut,fresh:req.body?.fresh===true};
+  if(req.logBookScope?.sites===null)return readAttendance(false)({...ask,logBookScope:req.logBookScope},res,next);
+  // A login of some sites (owner, 17 Dec 2026: "Yes, show them"): read as for every site, so a sheet person's duty at a
+  // site the login does not have turns purple, not orange; then cut to the login (limitSheetAnswerToLogin in
+  // shared/site-sheet-cut.mjs): of such a site only the date, site, shift and kind of log book of the sheet's own people.
+  // quiet: this read is not a site list the login uses, so the 4 a.m. warm does not take it up.
+  return readAttendance(false)({...ask,logBookScope:{sites:null},quiet:true},sheetLoginCut(res,next,cut,name=>siteAllowed(req.logBookScope,name)),next);
  };
  app.get('/api/integrations/hr/attendance',requireHrAttendance(),readAttendance(true));
  // What the HR feed signs now for every site, at most 31 days, asked by this server itself (no request, so every site):

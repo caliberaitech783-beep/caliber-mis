@@ -35,3 +35,39 @@ export function cutAnswerToSheet(answer,cut){
   exceptions:(answer.exceptions||[]).filter(exception),
   generatedAt:answer.generatedAt};
 }
+
+// Owner, 17 Dec 2026, on a Dudhichua OC sheet whose P days were orange ("no trip card") for people who had worked at
+// another site, purple for a login of every site: "Yes, show them". The register reads only the sites of the login, so a
+// login of one site never saw a sheet person's duty at another site. The check of a login of some sites is now read as
+// for every site and then cut here to the login:
+//  - the lines at the login's sites, the review items there and the sheet site's locked days, as before;
+//  - a line at a site the login does not have, only when it is a person of the sheet, and only its date, site, shift, the
+//    person and the kind of log book (VLB / ELB / LMV, so a per-log-book sheet still places it), never the trip card or
+//    log book numbers, the vehicle, the batch, the trips or the hours;
+//  - nothing else of such a site (its review items, its own people).
+// allowed(site): the login may see that site (siteAllowed with the login's scope).
+const BOOK_KINDS=new Set(['VLB','ELB','LMV']);
+const kindsOf=line=>{
+ const listed=Array.isArray(line?.logBooks)&&line.logBooks.length?line.logBooks:String(line?.logBook||line?.machineBook||'').split(/\s*[;+]\s*/);
+ return [...new Set(listed.map(value=>String(value??'').trim().toUpperCase()).filter(value=>BOOK_KINDS.has(value)))];
+};
+export function outsideLoginLine(line){
+ const kept={};
+ for(const field of ['date','shift','site','siteKey','employeeKey','employeeId','caliberCode','employeeName','source'])if(line?.[field]!==undefined)kept[field]=line[field];
+ return {...kept,logBooks:kindsOf(line),outsideLogin:true};
+}
+export function limitSheetAnswerToLogin(answer,cut,allowed){
+ const {numbers}=sheetCutTests(cut);
+ const lineAllowed=row=>allowed(row?.siteKey||row?.site)||allowed(row?.site);
+ let outside=0;
+ const lines=rows=>(rows||[]).flatMap(row=>{
+  if(lineAllowed(row))return [row];
+  if(!numbers.has(lineNumber(row)))return [];
+  outside++;return [outsideLoginLine(row)];
+ });
+ const otDuties=lines(answer.otDuties),attendanceEquipment=lines(answer.attendanceEquipment);
+ return {...answer,otDuties,attendanceEquipment,
+  lockedDays:(answer.lockedDays||[]).filter(key=>allowed(String(key).slice(0,String(key).lastIndexOf('|')))),
+  exceptions:(answer.exceptions||[]).filter(lineAllowed),
+  sheetCut:{...(answer.sheetCut||{}),outsideLogin:outside}};
+}
