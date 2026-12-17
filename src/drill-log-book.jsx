@@ -3,6 +3,7 @@ import {Plus,Save,Trash2} from 'lucide-react';
 import SmartSelect from './smart-select.jsx';
 
 import {canonicalSiteName} from '../shared/site-location.mjs';
+import {assetForSiteOnDate} from '../shared/equipment-transfer-history.mjs';
 import {logBookEmployees} from '../shared/log-book-employees.mjs';
 import {matchingWorkOrders} from '../shared/trip-card-rules.mjs';
 import {bookShiftCode} from '../shared/trip-card-rules.mjs';
@@ -38,7 +39,13 @@ export default function DrillLogBook({session,onExit,initialRecord=null,inlineEd
  useEffect(()=>{void load()},[session.token]);
  const update=(key,value)=>{setNotice('');setForm(current=>({...current,[key]:value}))};
  const sameSite=row=>!form.location||canonicalSiteName(row.site)===canonicalSiteName(form.location);
- const rigs=useMemo(()=>(options?.assets||[]).filter(row=>isDrillMachine(row)&&sameSite(row)),[options,form.location]);
+ // The drills at this site on the card's date (17 Dec 2026): one transferred since is still listed for its earlier cards.
+ // A saved card keeps its own rig in the list, so editing it never clears the rig.
+ const rigs=useMemo(()=>{
+  const list=(options?.assets||[]).map(row=>assetForSiteOnDate(row,form.location,form.bookDate)).filter(row=>isDrillMachine(row)&&sameSite(row));
+  const saved=initialRecord?.data;
+  return saved?.assetId&&!list.some(row=>String(row.id)===String(saved.assetId))?[...list,{id:String(saved.assetId),door:saved.rigNo,name:saved.rigName}]:list;
+ },[options,form.location,form.bookDate,initialRecord]);
  const employees=useMemo(()=>logBookEmployees(options?.employees,form.location,form.bookDate),[options,form.location,form.bookDate]);
  const shifts=useMemo(()=>(options?.shifts||[]).filter(sameSite),[options,form.location]);
  const drillPeriods=useMemo(()=>initialRecord?[initialRecord.data?.shiftPeriod].filter(Boolean):drillShiftsOf(batch),[batch,initialRecord]);
