@@ -1,3 +1,7 @@
+# Staging database budget (17 December 2026)
+
+Production headroom passed before staging warmup and failed after the full staging/sync period. Before starting staging, configure-staging-capacity.mjs sets MIS_DATABASE_POOL_MAX=4 with --slot-settings, verifies it is sticky, and verifies the production value did not change. Never let this small validation budget swap into production. Keep the pre/post headroom and performance gates unchanged. test/staging-capacity.test.mjs verifies the write targets staging only.
+
 # Connection pressure and speed (17 December 2026)
 
 The owner requires deployment and read-only E56/E57/E58 checks without reducing scan, upload, extraction, save/next or batch speed. Fleet reconciliation indexes normalized breakdown chassis/door keys once, retaining chassis precedence, feed order and duplicate rows. Notification polling selects the newest 50 recipient rows before detail joins, using crm_notifications_latest_idx (recipient_login, created_at DESC, id DESC). No notification result cache or entry mutation is added. Keep release health and isolated before/after performance limits unchanged. Synthetic fleet benchmark: 500 machines / 40,000 requests, identical results, 785 ms before / 180 ms after. Tests: notification-bounded-read and fleet-reconciliation.

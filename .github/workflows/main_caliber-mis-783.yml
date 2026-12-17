@@ -412,6 +412,10 @@ jobs:
         if: steps.ui-delta.outputs.applied != 'true'
         run: node scripts/mis-release-guard.mjs health "$PREVIOUS_COMMIT"
 
+      - name: Reserve production database capacity during staging warmup
+        if: steps.ui-delta.outputs.applied != 'true'
+        run: node scripts/configure-staging-capacity.mjs
+
       - name: Start the staging slot
         id: start-slot
         if: steps.ui-delta.outputs.applied != 'true'
