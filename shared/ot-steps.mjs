@@ -10,7 +10,7 @@ import {canonicalSiteName} from './site-location.mjs';
 
 export const EVERY='*';
 export const OT_MODES=['dates','shift'];
-export const OT_LOG_BOOKS=['','VLB','ELB','LMV'];
+export const OT_LOG_BOOKS=['','VLB','ELB','LMV','DLB'];
 export const noOtPick={siteKey:'',filter:'',scope:false,date:'',shift:'',equipment:'',flag:''};
 export const noOsPick={siteKey:'',shift:'',flag:'',equipment:'',driver:'',duty:''};
 // What the steps read of the joined OT answer, and what an answer sends besides. The attendance lists of the other Manpower

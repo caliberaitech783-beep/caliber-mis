@@ -127,3 +127,13 @@ test('Dhruv lines follow the open site and the category picked',()=>{
  assert.equal(file.lines.length,284);
  assert.deepEqual(otDayFile(dateReport,{...oneDay,sites:dateSites,pick:noOtPick}).lines,[],'no site open: nothing to print');
 });
+
+// Owner, 17 Dec 2026: a Drill (DLB) choice beside VLB, ELB and LMV. E2's two duties are on Drill Log Book cards here.
+test('the DLB (Drill) choice keeps only the duties saved in the Drill Log Book',()=>{
+ const onDrill=r=>r.employeeKey==='E2'?{...r,logBooks:['DLB'],logBook:'DLB'}:r;
+ const drill={...report,otDuties:report.otDuties.map(onDrill),ot:report.ot.map(onDrill)};
+ const press=logBook=>otStepsAnswer(drill,{...range,mode:'shift',logBook,pick:{...noOsPick,siteKey:'jayant ob',shift:'S2'}});
+ assert.deepEqual(press('DLB').view.drivers.map(r=>r.employeeId),['E2'],'only the Drill operator of Shift B');
+ assert.deepEqual(press('VLB').view.drivers.map(r=>r.employeeId),['E1'],'VLB leaves the Drill duties out');
+ assert.deepEqual(press('').view.drivers.map(r=>r.employeeId).sort(),['E1','E2'],'All log books holds both');
+});

@@ -59,7 +59,7 @@ test('the OT tab offers the Date by shift and Shift-wise OT drivers sub-tabs',as
 test('a mine, then a shift: every red, orange and brown driver of that shift, then his dates, the case and its cards',async()=>{
  const view=await mount({});
  const sites=section(view(),'manpower-ot-shift-sites');
- assert.equal(sites.title,'Step 1 · All sites · shift-wise OT drivers · 01-11-26 to 02-11-26 · VLB, ELB and LMV');
+ assert.equal(sites.title,'Step 1 · All sites · shift-wise OT drivers · 01-11-26 to 02-11-26 · VLB, ELB, LMV and DLB');
  assert.deepEqual(sites.rows.map(r=>[r.site,r.drivers,r.red,r.orange,r.review,r.ot,r.duties]),[['Jayant OC',3,2,1,1,7,9],['Sasti OC',0,0,0,0,0,0],['All sites',3,2,1,1,7,9]],'drivers are counted once; E1 is in Red and in Orange');
  press(view,'2 Red drivers · Jayant OC');
  const shifts=section(view(),'manpower-ot-shift-shifts');
