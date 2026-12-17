@@ -32,7 +32,10 @@ export const MANPOWER_RULES=codeVersion({follow:[new URL('../services/report-bui
 const todayIst=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 // Slim read for OT look-backs: only the card fields that decide a duty, from all three log books.
 // withBatches adds each card's batches (for the Source batches column and the batch filter).
-const REPORT_BATCH_LINKS=`(SELECT batch_id,logbook_id FROM mis_vlb_batch_entries UNION SELECT batch_id,logbook_id FROM mis_elb_batch_entries)`;
+const REPORT_BATCH_LINKS=`(SELECT batch_id,logbook_id FROM mis_vlb_batch_entries UNION SELECT batch_id,logbook_id FROM mis_elb_batch_entries UNION SELECT batch_id,logbook_id FROM mis_dlb_batch_entries)`;
+// The log books an OT read takes (owner, 17 Dec 2026: Drill OT in OT & Multiple Duties): VLB, ELB, LMV and DLB, the same
+// cards the attendance reads and the card signatures hold. The other Manpower views keep to VLB, ELB and LMV.
+const REPORT_BOOK_TYPES="'vehicle','equipment','lmv'",OT_BOOK_TYPES=REPORT_BOOK_TYPES+",'dlb'";
 const CARD_BATCHES=`COALESCE((SELECT jsonb_agg(jsonb_build_object('id',b.id,'name',b.name,'closed_at',b.closed_at))
      FROM ${REPORT_BATCH_LINKS} e JOIN mis_vlb_batches b ON b.id=e.batch_id
      WHERE e.logbook_id=l.id AND b.archived_at IS NULL AND b.deleted_at IS NULL),'[]'::jsonb)`;
@@ -54,11 +57,11 @@ export async function deletedLmvReportCards(client,{contextFrom,contextTo},sites
   ORDER BY date,id`,[contextFrom,contextTo,sites]);
  return rows.filter(row=>row.parent_id||(canonicalSiteName(row.site)===canonicalSiteName(row.batch_site)&&vlbRecordShift(row)===row.batch_shift));
 }
-export async function slimCards(client,range,sites,fields=HISTORY_CARD_FIELDS,{withBatches=false,asText=false,tooLarge='Earlier duty history is too large to read for this selection. Open one site and try again.'}={}){
+export async function slimCards(client,range,sites,fields=HISTORY_CARD_FIELDS,{withBatches=false,asText=false,drill=false,tooLarge='Earlier duty history is too large to read for this selection. Open one site and try again.'}={}){
  const sql=`SELECT l.id${asText?'::text AS id':''},l.book_no,l.book_type,l.book_date::text${asText?' AS book_date':''},l.site,l.asset_id${asText?'::text AS asset_id':''},
   (SELECT COALESCE(jsonb_object_agg(field.key,field.value),'{}'::jsonb) FROM jsonb_each(l.data) AS field WHERE field.key=ANY($4::text[])) AS data,
   ${withBatches?CARD_BATCHES:"'[]'::jsonb"} AS batches
-  FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv') AND ${REPORT_CARD_VISIBLE} AND l.book_date>=DATE '2026-11-01'
+  FROM mis_log_books l WHERE l.book_type IN (${drill?OT_BOOK_TYPES:REPORT_BOOK_TYPES}) AND ${REPORT_CARD_VISIBLE} AND l.book_date>=DATE '2026-11-01'
   AND l.book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR l.site=ANY($3::text[]))
   ORDER BY l.book_date,l.id LIMIT 50001`;
  // Keep large card JSON opaque on the HTTP thread. Parsing and stringifying
@@ -220,7 +223,7 @@ export const OT_DATE_KEEP_MS=3*60*60_000;
 export const CARD_BATCH_MARKS_SQL=`SELECT l.site,l.book_date::text AS date,
  md5(string_agg(e.logbook_id::text||':'||b.id::text||':'||COALESCE(b.closed_at::text,'')||':'||md5(COALESCE(b.name::text,'')),',' ORDER BY e.logbook_id,b.id)) AS mark
  FROM mis_log_books l JOIN ${REPORT_BATCH_LINKS} e ON e.logbook_id=l.id JOIN mis_vlb_batches b ON b.id=e.batch_id
- WHERE l.book_type IN ('vehicle','equipment','lmv') AND ${REPORT_CARD_VISIBLE} AND l.book_date>=DATE '2026-11-01' AND l.book_date BETWEEN $1 AND $2
+ WHERE l.book_type IN (${OT_BOOK_TYPES}) AND ${REPORT_CARD_VISIBLE} AND l.book_date>=DATE '2026-11-01' AND l.book_date BETWEEN $1 AND $2
  AND ($3::text[] IS NULL OR l.site=ANY($3::text[])) AND b.archived_at IS NULL AND b.deleted_at IS NULL
  GROUP BY l.site,l.book_date`;
 // The weeks of an OT read: whole weeks up to the day before keepBefore (those can be kept), then the days from keepBefore.
@@ -230,7 +233,7 @@ export const OT_DAY_CARDS_SQL=`SELECT c.site,c.book_date AS date,count(*)::int A
  SELECT l.id::text AS id,l.book_no,l.book_type,l.book_date::text AS book_date,l.site,l.asset_id::text AS asset_id,
   (SELECT COALESCE(jsonb_object_agg(field.key,field.value),'{}'::jsonb) FROM jsonb_each(l.data) AS field WHERE field.key=ANY($5::text[])) AS data,
   ${CARD_BATCHES} AS batches
-  FROM mis_log_books l WHERE l.book_type IN ('vehicle','equipment','lmv') AND ${REPORT_CARD_VISIBLE} AND l.book_date>=DATE '2026-11-01'
+  FROM mis_log_books l WHERE l.book_type IN (${OT_BOOK_TYPES}) AND ${REPORT_CARD_VISIBLE} AND l.book_date>=DATE '2026-11-01'
   AND l.book_date BETWEEN $3 AND $4 AND (l.site,l.book_date) IN (SELECT want.site,want.book_date FROM unnest($1::text[],$2::date[]) AS want(site,book_date))
  ) c GROUP BY c.site,c.book_date`;
 const gzipAsync=promisify(gzip);
@@ -500,7 +503,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
      const days=signedDays.filter(d=>near(d.date)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.site<b.site?-1:a.site>b.site?1:0);
      const cards=await otWeekCards(client,days,{store:keptOtCards,marks});
      input.rowsPieces=cards.pieces;daysRead+=cards.read;daysKept+=cards.kept;
-    }else input.rowsJson=await slimCards(client,range,sites,ATTENDANCE_CARD_FIELDS,{withBatches:true,asText:true,tooLarge:'One week of saved cards is too large to read. Open one site and try again.'});
+    }else input.rowsJson=await slimCards(client,range,sites,ATTENDANCE_CARD_FIELDS,{withBatches:true,asText:true,drill:true,tooLarge:'One week of saved cards is too large to read. Open one site and try again.'});
     watch.mark('cards');
     // The runs build on the report workers while the next one is read, up to OT_BUILDS_AT_ONCE at a time.
     while(inFlight.size>=OT_BUILDS_AT_ONCE)await Promise.race(inFlight);
@@ -961,7 +964,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    if(filters.site){if(sites===null)sites=(await activeBookReader(client).query('SELECT DISTINCT site FROM mis_log_books WHERE book_date BETWEEN $1 AND $2',[period.historyFrom,filters.from])).rows.map(r=>r.site);sites=sites.filter(site=>canonicalSiteName(site)===canonicalSiteName(filters.site));}
    const masters=await reportMasters(client),events=[];
    for(const window of windows){
-    const range=manpowerFilters({...window,site:filters.site}),rows=await slimCards(client,range,sites);
+    const range=manpowerFilters({...window,site:filters.site}),rows=await slimCards(client,range,sites,HISTORY_CARD_FIELDS,{drill:true});
     events.push(...buildManpowerReport({records:rows.filter(r=>siteAllowed(req.logBookScope,r.site)),...masters,filters:range}).ot);
    }
    await client.query('COMMIT');
@@ -991,7 +994,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    sites=sites.filter(name=>canonicalSiteName(name)===canonicalSiteName(site));
    const masters=await reportMasters(client),events=[],duties=[];
    for(const window of windows){
-    const filters=manpowerFilters({...window,site}),rows=await slimCards(client,filters,sites);
+    const filters=manpowerFilters({...window,site}),rows=await slimCards(client,filters,sites,HISTORY_CARD_FIELDS,{drill:true});
     const report=buildManpowerReport({records:rows.filter(r=>siteAllowed(req.logBookScope,r.site)),...masters,filters});
     events.push(...report.ot);
     // Actual duties from the same read: one per driver, date and shift, on saved VLB and ELB cards.

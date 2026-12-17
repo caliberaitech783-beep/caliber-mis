@@ -60,7 +60,7 @@ export function registerOtSteps(app,{protect,ensure=async()=>{},readReading,read
   try{
    const b=plain(req.body)?req.body:{},given=plain(b.filters)?b.filters:{},logBook=b.logBook??'';
    if(!OT_MODES.includes(b.mode))throw refused('Choose Date by shift or Shift-wise.');
-   if(!OT_LOG_BOOKS.includes(logBook))throw refused('Choose VLB, ELB, LMV or every log book.');
+   if(!OT_LOG_BOOKS.includes(logBook))throw refused('Choose VLB, ELB, LMV, DLB (Drill) or every log book.');
    if(b.pick!==undefined&&!plain(b.pick))throw refused('The open steps could not be read. Press Refresh.');
    const filters=manpowerFilters({from:b.from,to:b.to,...Object.fromEntries(FILTER_KEYS.map(key=>[key,given[key]??'']))});
    await ensure();

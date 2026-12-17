@@ -31,7 +31,7 @@ export const OT_REVIEW_SCHEMA=`CREATE TABLE IF NOT EXISTS mis_ot_review_resoluti
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const clean=(value,max=500)=>String(value??'').trim().slice(0,max);
 const shiftWord={S1:'Shift A',S2:'Shift B',S3:'Shift C',D:'Day',N:'Night'};
-const cardNumber=data=>String(data?.scanCardNumber||data?.aFormNo||data?.jobCardNo||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const cardNumber=data=>String(data?.scanCardNumber||data?.aFormNo||data?.jobCardNo||data?.drillCardNo||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 
 // A REVIEW row's duty key: JSON [employeeKey, siteKey, date, shift] as the OT report writes it (server/rules/manpower-report.mjs).
 export function parseDutyKey(value){
@@ -43,7 +43,8 @@ const bookList=value=>[...new Set((Array.isArray(value)?value:[]).flatMap(book=>
 
 // What the team sees of a card: enough to compare it with its paper.
 export function cardView(row){
- const d=row.data||{},trips=(d.trips||[]).filter(t=>t&&(t.loadingTime||t.unloadingTime));
+ // A Drill Log Book card writes its rig, operator and meter under its own names (server/rules/manpower-report.mjs reads it so).
+ const raw=row.data||{},d=row.book_type==='dlb'?{...raw,door:raw.door||raw.rigNo,employeeName:raw.employeeName||raw.operatorName,openingHmr:raw.openingHmr??raw.machineOpening,closingHmr:raw.closingHmr??raw.machineClosing,shiftName:raw.shiftName||raw.shiftPeriod}:raw,trips=(d.trips||[]).filter(t=>t&&(t.loadingTime||t.unloadingTime));
  return {id:String(row.id),bookNo:row.book_no,kind:row.book_type,revision:row.revision,date:d.bookDate,shift:shiftWord[vlbRecordShift(d)]||d.shiftName||'',
   site:d.location||row.site,door:d.door||'',driver:d.employeeName||'',caliberId:d.caliberId||'',timeMode:d.timeMode||'with',
   firstTime:trips[0]?.loadingTime||trips[0]?.unloadingTime||'',lastTime:trips.at(-1)?.unloadingTime||trips.at(-1)?.loadingTime||'',trips:trips.length,
@@ -61,7 +62,7 @@ export function linkedCardProblems(rows){
   const a=rows[i],b=rows[j];
   for(const conflict of crossCardConflicts(a.book_type,a.data||{},[{...b,asset_id:b.asset_id??b.data?.assetId}]))out.push(`${a.book_no}: ${conflict.message}`);
   const number=cardNumber(a.data);
-  if(number&&number===cardNumber(b.data)&&a.data?.bookDate===b.data?.bookDate&&String(a.data?.door||'')===String(b.data?.door||''))
+  if(number&&number===cardNumber(b.data)&&a.data?.bookDate===b.data?.bookDate&&String(a.data?.door||a.data?.rigNo||'')===String(b.data?.door||b.data?.rigNo||''))
    out.push(`${a.book_no} and ${b.book_no} carry the same card number ${number}, door and date: the same paper saved twice. Reject the repeat; it cannot be marked valid.`);
  }
  return [...new Set(out)];
@@ -69,7 +70,7 @@ export function linkedCardProblems(rows){
 
 async function linkedCards(client,{books,scope}){
  const list=bookList(books);if(!list.length)fail('No saved card is linked to this row.');
- const rows=(await activeBookReader(client).query("SELECT id,book_no,book_type,site,asset_id::text AS asset_id,revision,data FROM mis_log_books WHERE book_no=ANY($1::text[]) AND deleted_at IS NULL AND book_type IN ('vehicle','equipment','lmv') ORDER BY book_date,id",[list])).rows;
+ const rows=(await activeBookReader(client).query("SELECT id,book_no,book_type,site,asset_id::text AS asset_id,revision,data FROM mis_log_books WHERE book_no=ANY($1::text[]) AND deleted_at IS NULL AND book_type IN ('vehicle','equipment','lmv','dlb') ORDER BY book_date,id",[list])).rows;
  for(const row of rows)if(!siteAllowed(scope,row.site))fail('A linked card belongs to a site not assigned to your login.',403);
  return rows;
 }

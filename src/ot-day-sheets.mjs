@@ -41,7 +41,7 @@ const REVIEW_NOTE='REVIEW (brown) rows are duty rows outside confirmed OT, not p
 // Report ... kindly provide the data in bulk in the Summary Sheet itself". So the file is now the Summary sheet with every
 // duty row of the dates in one table (date, then Shift A, B, C, Day, Night, then colour), filterable in Excel, followed by
 // the count by date. There is no sheet per date any more.
-export function otDaySheets({lines=[],dates=[],mode='dhruv-1',siteLabel='',allSites=false,filter='',books='VLB, ELB and LMV'}){
+export function otDaySheets({lines=[],dates=[],mode='dhruv-1',siteLabel='',allSites=false,filter='',books='VLB, ELB, LMV and DLB'}){
  const how=DHRUV_MODES[mode]||DHRUV_MODES['dhruv-1'];
  const labels=allSites?[...LABELS.slice(0,4),'Site',...LABELS.slice(4)]:LABELS;
  const colourAt=labels.indexOf(COLOUR_LABEL);
