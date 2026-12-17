@@ -20,7 +20,7 @@ const masters={employees:[{id:'21',caliberId:'6429',caliberCode:'CMLL6429',name:
 
 test('manual vehicle without a master retains its marked shift on save',async()=>{
  const rows=[{id:1,master_name:'Equipment master',record_data:{kind:'vehicle',site,door:'T1'}},{id:21,master_name:'Employee master',record_data:{name:'Driver',site}}];
- const client={query:async sql=>({rows:sql.includes('master_name=ANY')?[]:sql.includes("master_name='Equipment master'")?[rows[0]]:sql.includes('master_records')?rows:[]})};
+ const client={query:async sql=>({rows:sql.includes("master_name='Vehicle transfers'")?[]:sql.includes('master_name=ANY')?[]:sql.includes("master_name='Equipment master'")?[rows[0]]:sql.includes('master_records')?rows:[]})};
  const data=await resolveLogBookData(client,'vehicle',{...card(1,'S1').data,cardShift:'I'},{manualEntry:true});
  assert.equal(data.shiftName,'Shift A');
  assert.equal(data.bookShiftCode,'S1');

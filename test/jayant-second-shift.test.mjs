@@ -31,7 +31,7 @@ test('Pulse clips breakdowns to the nine-hour window and calculates idle hours',
  assert.throws(()=>summarizePulseHours({rows:[],date:'2026-11-01',site:'Sasti OC',asset:{},shift:{...shift,site:'Sasti OC'},shiftHours:9}),/valid date and shift/);
 });
 test('batch Pulse lookup and save use nine hours and reject excess HMR before insertion',async()=>{
- const client={query:async sql=>({rows:sql.includes("master_name='Shift Master'")?[{id:'2',record_data:shift}]:sql.includes('mis_vlb_batch_fleet')?[{asset_id:'3',door:'TPC142',trips:1}]:[]})};
+ const client={query:async sql=>({rows:sql.includes("master_name='Equipment master'")?[{record_data:{door:'TPC142',site:'Jayant OC'}}]:sql.includes("master_name='Shift Master'")?[{id:'2',record_data:shift}]:sql.includes('mis_vlb_batch_fleet')?[{asset_id:'3',door:'TPC142',trips:1}]:[]})};
  const readHours=async input=>{assert.equal(input.shiftHours,9);assert.equal(input.bookShiftCode,'S2');return {breakdownHours:0};};
  assert.equal((await readFleetBreakdowns(client,batch,'3',readHours,'mis')).shiftHours,9);
  let inserted=0;

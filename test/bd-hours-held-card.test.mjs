@@ -5,7 +5,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {LOG_BOOK_SCHEMA,registerLogBooks} from '../server/routes/log-book.mjs';
 
 // Owner, 12 Dec 2026: a Gauri Pauni card for E58 read "BD hours not checked: Pulse could not provide them (This asset
-// was not assigned to this site...)". The lookup only reads, so it answers; the save is what holds such a card.
+// was not assigned to this site...)". Source-month history must permit the lookup; a wrong site stays refused.
 test('BD hours are read for a machine the transfer history places at another site',async t=>{
  const db=new PGlite();t.after(()=>db.close());
  await db.exec('CREATE TABLE master_records(id BIGSERIAL PRIMARY KEY,master_name TEXT,record_data JSONB)');await db.exec(LOG_BOOK_SCHEMA);
@@ -23,8 +23,8 @@ test('BD hours are read for a machine the transfer history places at another sit
  const hours=async body=>{const r=await fetch('http://127.0.0.1:'+server.address().port+'/api/log-books/hours',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return {status:r.status,data:await r.json()}};
  const body={location:'Gauri Pauni OC (2nd)',bookDate:'2026-12-02',assetId,shiftId,shiftHours:8};
  const noHistory=await hours(body);
- assert.equal(noHistory.status,400,'with no transfer history the lookup answers as before');assert.match(noHistory.data.error,/must belong to this location/);
- await add('Vehicle transfers',{equipmentMasterId:assetId,source:'Gauri Pauni OC (2nd)',destination:'Sasti OC',transferDate:'2026-11-20',status:'Completed'});
+ assert.equal(noHistory.status,400,'without assignment evidence the shared rule refuses the lookup');assert.match(noHistory.data.error,/not assigned to this site on the selected entry date/);
+ await add('Vehicle transfers',{equipmentMasterId:assetId,source:'Gauri Pauni OC (2nd)',destination:'Sasti OC',transferDate:'2026-12-12',status:'Completed'});
  const moved=await hours(body);
  assert.equal(moved.status,200,JSON.stringify(moved.data));assert.equal(moved.data.breakdownHours,2);
  const wrongShift=await hours({...body,shiftId:otherShiftId});

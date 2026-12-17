@@ -15,7 +15,7 @@ test('manual Day/Night options retain master starts and allow an independently s
 });
 for(const kind of ['vehicle','equipment'])test(kind+' manual and scan normalization apply their shift-hours rules',async()=>{
  const rows=[{id:1,master_name:'Equipment master',record_data:{kind,site:'Jayant OC',door:'V1'}},{id:2,master_name:'Employee master',record_data:{name:'Driver',site:'Jayant OC'}},{id:3,master_name:'Shift Master',record_data:base}];
- const client={query:async sql=>({rows:sql.includes('master_name=ANY')?[]:sql.includes("master_name='Equipment master'")?[rows[0]]:sql.includes("master_name='Shift Master'")?[rows[2]]:sql.includes('master_records')?rows:[]})};
+ const client={query:async sql=>({rows:sql.includes("master_name='Vehicle transfers'")?[]:sql.includes('master_name=ANY')?[]:sql.includes("master_name='Equipment master'")?[rows[0]]:sql.includes("master_name='Shift Master'")?[rows[2]]:sql.includes('master_records')?rows:[]})};
  const saved=await resolveLogBookData(client,kind,payload,{manualEntry:true});
  assert.equal(saved.shiftHours,12);assert.equal(saved.manualShift,'day');assert.equal(saved.shiftName,'Day');assert.equal(saved.bookShiftCode,'S1');assert.equal(saved.idleHours,1);
  if(kind==='vehicle')assert.equal(normalizeLogBook(kind,payload).shiftHours,12);
