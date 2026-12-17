@@ -86,5 +86,5 @@ export function installWorkPriority(pool,{request,now=Date.now,graceMs=250,ageMs
   },timeout);
   q.push(item);drain();
  };
- return {status:()=>({active,max,tiers:metrics.map((m,i)=>({...m,waiting:queues[i].length}))})};
+ return {connectionWaiting:()=>waiting?waiting.call(pool):(pool.waitingCount??0),status:()=>({active,max,tiers:metrics.map((m,i)=>({...m,waiting:queues[i].length}))})};
 }

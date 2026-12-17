@@ -21,7 +21,13 @@ export function evaluate(before,after){
 export function ready(health,commit){
  const p=health?.performance?.databasePool;
  return /^[0-9a-f]{40}$/.test(commit)&&health?.commit===commit&&health.status==='ok'&&health.database==='connected'&&
-  p?.waiting===0&&p.idle>=Math.min(2,p.total)&&Number.isInteger(p.idle)&&p.total>=p.idle&&Number.isInteger(p.total)&&p.total>=1;
+  // Older releases combine scheduled priority work with pg's native queue. pg
+  // dispatches waiting checkouts to idle connections, so >=2 idle connections
+  // already proves physical headroom on those releases. New releases report
+  // the native queue separately; a nonzero native queue always blocks.
+  Number.isInteger(p?.waiting)&&p.waiting>=0&&
+  (p.connectionWaiting===undefined||p.connectionWaiting===0)&&
+  p.idle>=Math.min(2,p.total)&&Number.isInteger(p.idle)&&p.total>=p.idle&&Number.isInteger(p.total)&&p.total>=1;
 }
 // One line a health read, written to the release log, so a check that stops says why.
 export function probeLine(health,commit,after=false){
@@ -29,7 +35,7 @@ export function probeLine(health,commit,after=false){
  const p=health.performance?.databasePool,parts=[];
  parts.push('commit '+String(health.commit||'none').slice(0,8)+(health.commit===commit?'':' (expected '+String(commit).slice(0,8)+')'));
  parts.push('status '+health.status,'database '+health.database);
- parts.push(p?'pool '+p.total+' total, '+p.idle+' idle, '+p.waiting+' waiting':'pool not reported');
+ parts.push(p?'pool '+p.total+' total, '+p.idle+' idle, '+p.waiting+' waiting'+(p.connectionWaiting===undefined?'':' ('+p.connectionWaiting+' for a connection)'):'pool not reported');
  if(after){
   const review=health.performance?.rollbackReview,why=health.performance?.rollbackReasons;
   parts.push(review===false?'review not needed':'review needed: '+(Array.isArray(why)&&why.length?why.join('; '):'reason not reported'));

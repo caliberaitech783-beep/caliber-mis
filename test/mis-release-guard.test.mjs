@@ -27,7 +27,7 @@ test('unhealthy or queued instances block promotion until three consecutive heal
  assert.ok(ready(health,sha));
  assert.ok(!ready(health,'b'.repeat(40)));
  assert.ok(!ready({...health,database:'starting'},sha));
- const busy=structuredClone(health);busy.performance.databasePool.waiting=3;
+ const busy=structuredClone(health);busy.performance.databasePool.waiting=3;busy.performance.databasePool.idle=0;
  const samples=[health,health,busy,health,health,health];
  assert.ok(await guard(sha,async()=>samples.shift(),async()=>{},6));
  assert.equal(samples.length,0);
@@ -70,4 +70,13 @@ test('the review says why, in fixed words, and the release log names it on every
  assert.match(probeLine({...health,commit:'b'.repeat(40)},sha),/commit bbbbbbbb \(expected aaaaaaaa\)/);
  assert.match(probeLine({status:'ok',database:'connected',commit:sha,performance:{rollbackReview:true}},sha,true),/pool not reported · review needed: reason not reported/);
  assert.equal(probeLine(null,sha),'No health answer.');
+});
+
+test('reserved priority work can coexist with spare connections, but native waiters and exhaustion block',()=>{
+ const sha='a'.repeat(40),health={status:'ok',database:'connected',commit:sha,performance:{databasePool:{total:30,idle:18,waiting:2}}};
+ assert.equal(ready(health,sha),true,'legacy aggregated waiting includes intentional priority scheduling');
+ const copy=structuredClone(health);copy.performance.databasePool.connectionWaiting=0;assert.equal(ready(copy,sha),true);
+ copy.performance.databasePool.connectionWaiting=1;assert.equal(ready(copy,sha),false);
+ copy.performance.databasePool.connectionWaiting=0;copy.performance.databasePool.idle=1;assert.equal(ready(copy,sha),false);
+ copy.performance.databasePool.idle=0;assert.equal(ready(copy,sha),false);
 });

@@ -86,3 +86,20 @@ test('PostgreSQL mixed load gives saves priority while all other requests finish
  assert.deepEqual(after.map(r=>r.count),[40,30,60,100]);
  assert.ok(after[0].p95<before[0].p95&&after[0].p95<2000);
 });
+
+test('scheduled priority work is distinct from a native connection queue',async()=>{
+ const context=new AsyncLocalStorage();let held=0;
+ class Pool{
+  constructor(){this.options={max:4,connectionTimeoutMillis:1000};}
+  get waitingCount(){return 0;}
+  get idleCount(){return 4-held;}
+  connect(cb){held++;const client={release(){held--;}};cb(null,client,client.release);}
+ }
+ const pool=new Pool(),queue=installWorkPriority(pool,{request:()=>context.getStore()});
+ const run=()=>context.run(report,()=>pool.connect());
+ const first=await run(),second=await run(),scheduled=run();
+ assert.equal(pool.idleCount,2);assert.equal(pool.waitingCount,1);
+ assert.equal(queue.connectionWaiting(),0,'scheduled work is not waiting in pg');
+ first.release();(await scheduled).release();second.release();
+ assert.equal(queue.status().active,0);assert.equal(pool.waitingCount,0);
+});

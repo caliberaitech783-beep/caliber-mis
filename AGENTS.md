@@ -1,3 +1,7 @@
+# Real connection headroom versus scheduled work (17 December 2026)
+
+installWorkPriority deliberately adds its scheduling queues to waitingCount. A release repeatedly failed with 2-22 idle connections because those scheduled callers were counted as PostgreSQL connection waiters. The health API now also reports connectionWaiting from pg native waitingCount. Release readiness requires native waiting zero when reported, at least two idle connections (or the whole pool when total=1), correct version/status/database, and three consecutive samples. For older releases without the separate field, pg dispatches native pending checkouts to idle clients, so two idle clients prove physical headroom even when the combined scheduling count is positive. Tests reproduce a reserved normal request with two idle clients and zero native waiters; native waiters and fewer than two idle clients still block. Scheduling priorities, timeouts, admission and all speed/rollback limits are unchanged.
+
 # Staging database budget (17 December 2026)
 
 Production headroom passed before staging warmup and failed after the full staging/sync period. Before starting staging, configure-staging-capacity.mjs sets MIS_DATABASE_POOL_MAX=4 with --slot-settings, verifies it is sticky, and verifies the production value did not change. Never let this small validation budget swap into production. Keep the pre/post headroom and performance gates unchanged. test/staging-capacity.test.mjs verifies the write targets staging only.
