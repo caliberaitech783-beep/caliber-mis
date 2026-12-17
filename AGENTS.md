@@ -1,3 +1,14 @@
+# Site Sheet vs Trip Card: a sheet person's duty at another site is purple for every login (17 December 2026)
+
+Owner, 17 December 2026, with two checks of Dudhichua OC's "ELB & VLB - DCH WEST DEC 2026.xlsx": the same people's P days were purple (another site) in one and orange (no trip card) in the other. The register reads only the sites of the login, so a login of Dudhichua OC alone never saw their duties at Dudhichua OB East and took them for missing cards. Asked whether such a login should see those duties, site name and shift only: "Yes, show them".
+
+- **The read** (`sheetDuties` in `server/routes/manpower-report-api.mjs`): a login of every site reads as before. A login of some sites is read as for every site (`logBookScope {sites:null}`, `quiet`: not noted for the 4 a.m. warm), and the answer is cut to the login before it is sent (`sheetLoginCut` in `server/rules/site-sheet-login.mjs`, `limitSheetAnswerToLogin` in `shared/site-sheet-cut.mjs`). The sheet's site must still be the login's (403).
+- **What such a login gets of a site it does not have**: only the duty and presence lines of the sheet's own people, each with its date, site, shift, the person and the kind of log book (VLB / ELB / LMV, so a per-log-book sheet still places it), marked `outsideLogin` (`outsideLoginLine`). Never the trip card or log book numbers, the vehicle, the batch, the trips or the hours, the review items of that site or its own people. The lines at the login's sites are sent as they are.
+- The check then colours such a P purple ("Duty at <site> (Shift A)") with no card number. Saved checks read Pulse-II again when opened, so they show it too.
+- Only this screen. The register, OT, Shift-wise, the old Attendance Sheet Mismatch page and every other report keep the login's sites.
+- A login of one site now reads the cards of every site for this check (the sheet weeks still keep only the sheet's site and people), so its first open can take as long as an all-site login's.
+- `test/site-sheet-login-cut.test.mjs` checks it.
+
 # A driver who works past his shift keeps his trips and his OT (17 December 2026)
 
 Owner, 17 December 2026, with the November OT difference sheet of Jayant OB (MIS OT 210, Roster OT 0, 198 lines "Zero trips or hours": "Shift A had 10 trips rejected. The meter showed 8 h, above the 7 h limit"): "if any driver works for more than his duty hrs dont make it deactive or make his shift count". Jayant's Shift A is 7 hours; a card whose HMR was more than the Shift Master hours was left out of the duty (`performanceValid` false), so its trips were 0 and the next shift gave no OT.
