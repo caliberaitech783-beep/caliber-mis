@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS mis_scan_batches(id UUID PRIMARY KEY,kind TEXT NOT NU
  ALTER TABLE mis_scan_cards ADD COLUMN IF NOT EXISTS fingerprint JSONB;ALTER TABLE mis_scan_cards ADD COLUMN IF NOT EXISTS duplicate_of UUID;
  CREATE INDEX IF NOT EXISTS mis_scan_cards_duplicate_of ON mis_scan_cards(duplicate_of) WHERE duplicate_of IS NOT NULL;
  ALTER TABLE mis_scan_cards ADD COLUMN IF NOT EXISTS page_count INTEGER NOT NULL DEFAULT 1;ALTER TABLE mis_scan_cards ADD COLUMN IF NOT EXISTS expected_pages INTEGER NOT NULL DEFAULT 1;
+ CREATE INDEX IF NOT EXISTS mis_scan_cards_batch_ordinal ON mis_scan_cards(batch_id,ordinal);
  CREATE INDEX IF NOT EXISTS mis_scan_cards_hash ON mis_scan_cards(image_hash);CREATE INDEX IF NOT EXISTS mis_scan_cards_queue ON mis_scan_cards(status,created_at);
  CREATE UNIQUE INDEX IF NOT EXISTS mis_log_books_scanned_card_shift ON mis_log_books(book_type,book_date,asset_id,(data->>'scanCardNumber'),(COALESCE(NULLIF(data->>'bookShiftCode',''),NULLIF(data->>'cardShift',''),data->>'shiftName',''))) WHERE data ? 'scanCardNumber' AND deleted_at IS NULL;
  DROP INDEX IF EXISTS mis_log_books_scanned_card;
