@@ -232,7 +232,11 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
   r.hours=meter(d,'Hmr');r.km=r.kind==='vehicle'?meter(d,'Kmr'):null;r.trips=r.kind==='vehicle'?number(d.completedTrips??d.totalTrips):null;
   // HMR is optional on an LMV card, so a blank one is not a review item; its hours simply stay unavailable.
   const blankLmvHmr=r.kind==='lmv'&&number(d.openingHmr)===null&&number(d.closingHmr)===null;
-  if(r.hours===null||r.schedule&&r.hours>(r.twelve?12:r.schedule.hours)){r.performanceValid=false;if(!blankLmvHmr)addIssue(r,'Invalid or excessive HMR hours; performance totals unavailable.');}
+  // Worked past the shift (owner, 17 Dec 2026, Jayant OB: Shift A is 7 hours, the meter showed 8 h with 10 trips, and the
+  // card was left out, so the next shift gave no OT: "if any driver works for more than his duty hrs dont make it
+  // deactive or make his shift count"). Hours above the shift's own hours count, with their trips. Only more than 12 h on
+  // one card (no duty is longer, and saving a card refuses it) or a meter that cannot be read leaves the card out.
+  if(r.hours===null||r.schedule&&r.hours>Math.max(12,r.schedule.hours)){r.performanceValid=false;if(!blankLmvHmr)addIssue(r,'Invalid or excessive HMR hours; performance totals unavailable.');}
   if(r.kind==='vehicle'&&(r.km===null||r.trips===null||r.trips<0)){r.performanceValid=false;addIssue(r,'Missing or invalid kilometre / completed-trip values; performance totals unavailable.');}
   rows.push(r);
  }
@@ -283,7 +287,7 @@ export function buildManpowerReport({records=[],attendance=[],assets=[],employee
  const workOf=(cards,field)=>{const values=cards.filter(c=>c.performanceValid&&c[field]!==null).map(c=>c[field]);return values.length?sum(values):null;};
  const dutiesOf=(saved,review)=>group(saved.filter(r=>r.eligible&&r.employeeKey&&r.shift),r=>JSON.stringify([r.employeeKey,canonicalSiteName(r.site),r.date,r.shift])).map(cards=>{
   const r=cards[0],hours=sum(cards.map(c=>c.performanceValid?c.hours:null)),twelve=cards.some(c=>c.twelve);
-  const issue=hours!==null&&r.schedule&&hours>(twelve?12:r.schedule.hours);
+  const issue=hours!==null&&r.schedule&&hours>Math.max(12,r.schedule.hours);// past the shift counts (17 Dec 2026, above)
   if(issue&&review&&!dummyDuty(r))for(const card of cards)addIssue(card,'Combined card HMR exceeds this duty’s scheduled hours; review assignments.');
   return {key:JSON.stringify([r.employeeKey,canonicalSiteName(r.site),r.date,r.shift]),date:r.date,site:r.site,shift:r.shift,employeeKey:r.employeeKey,employeeId:r.employeeId,caliberCode:r.caliberCode,designation:r.designation,employeeName:r.employeeName,schedule:cards.some(c=>c.issues.some(s=>/shift start differs/.test(s)))?null:r.schedule,twelve,cards,hours:issue?null:hours,workHours:workOf(cards,'hours'),workTrips:workOf(cards.filter(c=>c.kind==='vehicle'),'trips'),trips:sum(cards.filter(c=>c.kind==='vehicle').map(c=>c.performanceValid?c.trips:null)),km:sum(cards.filter(c=>c.kind==='vehicle').map(c=>c.performanceValid?c.km:null))};
  });

@@ -1,3 +1,12 @@
+# A driver who works past his shift keeps his trips and his OT (17 December 2026)
+
+Owner, 17 December 2026, with the November OT difference sheet of Jayant OB (MIS OT 210, Roster OT 0, 198 lines "Zero trips or hours": "Shift A had 10 trips rejected. The meter showed 8 h, above the 7 h limit"): "if any driver works for more than his duty hrs dont make it deactive or make his shift count". Jayant's Shift A is 7 hours; a card whose HMR was more than the Shift Master hours was left out of the duty (`performanceValid` false), so its trips were 0 and the next shift gave no OT.
+
+- Rule (`server/rules/manpower-report.mjs`, the card check and `dutiesOf`): HMR hours above the shift's own hours count, with the card's trips and km, for every site and shift. A card, or a shift's cards together, is left out only above 12 hours (or the shift's hours when longer), or when the meter cannot be read (blank, or closing below opening). It is not a review item.
+- Unchanged: one shift is still one duty and one payment however long it ran (23 Nov 2026); a VLB shift with 0 trips or an ELB / LMV shift with 0 hours still gives no OT; saving a card still refuses HMR above its 8 / 9 / 12 Hrs (`shiftMeterIssues`), so this reads cards already saved.
+- A roster locked for salary keeps its snapshot until its month is worked out again.
+- `test/multi-card-shift-ot.test.mjs` checks it.
+
 # Real connection headroom versus scheduled work (17 December 2026)
 
 installWorkPriority deliberately adds its scheduling queues to waitingCount. A release repeatedly failed with 2-22 idle connections because those scheduled callers were counted as PostgreSQL connection waiters. The health API now also reports connectionWaiting from pg native waitingCount. Release readiness requires native waiting zero when reported, at least two idle connections (or the whole pool when total=1), correct version/status/database, and three consecutive samples. For older releases without the separate field, pg dispatches native pending checkouts to idle clients, so two idle clients prove physical headroom even when the combined scheduling count is positive. Tests reproduce a reserved normal request with two idle clients and zero native waiters; native waiters and fewer than two idle clients still block. Scheduling priorities, timeouts, admission and all speed/rollback limits are unchanged.

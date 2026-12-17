@@ -46,3 +46,21 @@ test('a shift whose every card failed still shows no work',()=>{
  const lines=dutiesOf(report([bad,shiftB]),'CMLL6429'),a=lines.find(d=>d.shift==='S1');
  assert.equal(a.trips,null);assert.equal(dutyShowsWork(a),false);assert.equal(otDaysOf(lines),0);
 });
+
+// Worked past the shift (owner, 17 Dec 2026, Jayant OB, OT difference sheet: Shift A is 7 hours, Awadhesh Yadav's card
+// showed 8 h and 10 trips, then Shift B. "Shift A had 10 trips rejected … above the 7 h limit", so no OT was given).
+test('a card with more hours than its shift counts, with its trips, and the next shift is an OT day',()=>{
+ const seven=[['A','06:00','13:00'],['B','13:00','21:00'],['C','21:00','06:00']].map(([shiftCode,startTime,endTime],i)=>({id:String(31+i),site,shiftCode,shiftName:'Shift '+shiftCode,startTime,endTime,status:'Active'}));
+ const a=card(1,1,1,{masterShiftStart:'06:00',openingHmr:2559,closingHmr:2567,totalTrips:10});
+ const b=card(4,2,4,{openingHmr:2575,closingHmr:2581,totalTrips:8});
+ const r=buildManpowerReport({records:[a,b],assets,employees,shifts:seven,filters:{from:date,to:date}});
+ const lines=dutiesOf(r,'CMLL6429'),s1=lines.find(d=>d.shift==='S1');
+ assert.equal(s1.trips,10);assert.equal(s1.hours,8);assert.equal(dutyShowsWork(s1),true);
+ assert.equal(otDaysOf(lines),1,'Shift B is an OT day');
+ assert.ok(!r.exceptions.some(e=>/excessive HMR|exceeds this duty/.test(e.reason)),'not a review item');
+});
+test('more than 12 hours on one card is still left out',()=>{
+ const bad=card(1,1,1,{openingHmr:100,closingHmr:113,totalTrips:10});
+ const lines=dutiesOf(report([bad,shiftB]),'CMLL6429'),a=lines.find(d=>d.shift==='S1');
+ assert.equal(a.trips,null);assert.equal(otDaysOf(lines),0);
+});
