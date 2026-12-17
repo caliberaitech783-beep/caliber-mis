@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {APPROVAL_LEVELS,LOCKED_LEVEL,isFrozenLevel,summaryButtons,unlockDay,approvalUntil,approversFor,groupDays,reconcileDay,approveDay,sendBackDay,normalScope,parseCallback,approvalMessage,approvalSummaryMessages,SUMMARY_DAYS_PER_MESSAGE,nextKeyboard,
- withNoWorkDays,noBatchDates,markNoWorkDay,summaryDayLine} from '../shared/attendance-approval.mjs';
+ withNoWorkDays,noBatchDates,markNoWorkDay,summaryDayLine,dayHistory} from '../shared/attendance-approval.mjs';
 import {createAttendanceApproval} from '../server/routes/attendance-approval.mjs';
 import {describeServerError} from '../server/middleware/server-error-response.mjs';
 import {misRequestAllowed,misPageAllowed} from '../shared/mis-application-access.mjs';
@@ -642,4 +642,36 @@ test('the no-work route is open to every MIS login and the screen offers the mar
  assert.match(screen,/<NoBatchDates key=\{'nb-'\+site\}/);
  assert.match(screen,/Mark no work at site/);
  assert.match(screen,/label:'No batch'/);
+});
+
+// Owner, 17 Dec 2026, on Dudhichua East 10-12: "how it is possible when the initiated from site hr and he does approval from telegram?"
+test('Step 3 names the batch makers for the batch lines, not Site HR',()=>{
+ const t=time=>`2026-12-17T${time}:00.000Z`,ev=(batchId,shift,action,by,time)=>({batchId,shift,action,by,name:by,at:t(time)});
+ const events=[ev('1','Shift I','created','nitesh','07:00'),ev('1','Shift I','saved_and_locked','nitesh','08:00'),
+  ev('2','Shift II','created','vikas','08:21'),ev('2','Shift II','saved_and_locked','vikas','08:40'),ev('3','Shift III','created','vikas','08:41'),ev('3','Shift III','saved_and_locked','vikas','08:57')];
+ const trail=[{level:1,action:'batch_reopened',at:t('08:22')},{level:1,action:'batches_changed',at:t('08:58')},{level:1,action:'approved',by:'ankit',name:'ANKIT',at:t('11:31'),source:'Telegram'}];
+ assert.deepEqual(dayHistory(trail,events).map(r=>[r.who,r.what,r.by,r.source]),[
+  ['Site (batch makers)','Batches closed (S1), sent to Site HR','nitesh','System (automatic)'],
+  ['Site (batch makers)','New batch made (S2)','vikas','System (automatic)'],
+  ['Site (batch makers)','Batches closed (S2, S3), sent to Site HR again','vikas','System (automatic)'],
+  ['Site HR','Approved','ankit','Telegram']]);
+ assert.equal(dayHistory([],events,{ready:true})[0].what,'Batches closed (S1, S2, S3), sent to Site HR');
+ assert.deepEqual(dayHistory([],events),[],'a day still open was not sent');
+ // Without the batches' history the lines still never read as Site HR's.
+ assert.deepEqual(dayHistory(trail).map(r=>[r.who,r.what,r.by]).slice(0,2),[['Site (batch makers)','A batch was reopened or added',''],['Site (batch makers)','Batches closed, sent to Site HR again','']]);
+ // A real reopen, at a level above Site HR; and one reopened and closed between two runs.
+ const again=[ev('1','Shift I','created','nitesh','07:00'),ev('1','Shift I','saved_and_locked','nitesh','08:00'),ev('1','Shift I','reopened','vikas','09:00'),ev('1','Shift I','saved_and_locked','vikas','09:01')];
+ assert.equal(dayHistory([{level:2,action:'batch_reopened',at:t('09:00')}],again)[1].what,'Batch reopened (S1) while at Office HR');
+ assert.deepEqual(dayHistory([{level:1,action:'batches_changed',at:t('09:02')}],again).map(r=>[r.what,r.by,r.at]),[['Batches closed (S1), sent to Site HR','nitesh',t('08:00')],['Batches closed (S1), sent to Site HR again','vikas',t('09:02')]]);
+});
+
+test('the day names who closed its batches, and a card read that fails is said, not shown as 0',async()=>{
+ const f=await fixture();await f.approval.reconcile();
+ await f.db.exec(`CREATE TABLE mis_vlb_batch_audit(id BIGSERIAL PRIMARY KEY,batch_id TEXT,actor TEXT,action TEXT,occurred_at TIMESTAMPTZ);
+  INSERT INTO mis_vlb_batch_audit(batch_id,actor,action,occurred_at) VALUES('b1','maker1','saved_and_locked','2026-11-19T00:00:00Z'),('b2','maker1','saved_and_locked','2026-11-19T00:00:00Z'),('b3','maker1','saved_and_locked','2026-11-19T00:00:00Z'),('b5','other','saved_and_locked','2026-11-19T00:00:00Z')`);
+ const detail=await f.approval.dayDetail({site:'Sasti OC',date:'2026-11-18'});
+ assert.deepEqual(detail.history.map(r=>[r.who,r.what,r.by]),[['Site (batch makers)','Batches closed (S1, S2, S3), sent to Site HR','MAKER1']]);
+ await f.db.exec('ALTER TABLE mis_log_books RENAME TO gone');
+ assert.deepEqual((await f.approval.dayDetail({site:'Sasti OC',date:'2026-11-18'})).summary,{failed:true});
+ assert.match(source('src/attendance-approval.jsx'),/Cards could not be read just now/);
 });

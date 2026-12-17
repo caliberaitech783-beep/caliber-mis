@@ -6,7 +6,7 @@
 // An administrator sets who approves each site at each level below the steps.
 // Rule: shared/attendance-approval.mjs; routes: server/routes/attendance-approval.mjs.
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {APPROVAL_LEVELS,LOCKED_LEVEL,ALL_SITES,NO_WORK_REASON_MIN,isFrozenLevel,displayDate,istTime,levelLabel,scopeOptions} from '../shared/attendance-approval.mjs';
+import {APPROVAL_LEVELS,LOCKED_LEVEL,ALL_SITES,NO_WORK_REASON_MIN,isFrozenLevel,displayDate,istTime,levelLabel,dayHistory,scopeOptions} from '../shared/attendance-approval.mjs';
 import AttendanceUnlock from './attendance-unlock.jsx';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 import './caliber-recheck.css';
@@ -184,10 +184,11 @@ export default function AttendanceApproval({session,ReportSection}){
    onMarked={async text=>{setError('');setNotice(text);await load();}} onError={setError}/>}
   {day&&<ReportSection key={'aa-day-'+site+date} reportKey="Attendance approval day" title={`Step 3 · ${day.site} · ${displayDate(day.date)}`} category="attendance-approval-day" dataReady={Boolean(detail)} recordDateFilter={false}
    description={detail?.noWork?`No batch on this date. No work at site, marked by Site HR ${detail.noWork.name||detail.noWork.by} on ${istTime(detail.noWork.at)}: “${detail.noWork.reason}”. Drivers and operators are A that day unless they have OD, VTC or a public holiday.`
+    :detail?.summary?.failed?'Cards could not be read just now. Open the day again before approving it.'
     :detail?.summary?`Cards: VLB ${count(detail.summary.vlb)} · ELB ${count(detail.summary.elb)} · LMV ${count(detail.summary.lmv)} · present ${count(detail.summary.present)} duties · ${count(detail.summary.people)} people${detail.summary.training?` · VTC Training ${count(detail.summary.training)}`:''}`:detail?.error||'Reading the day…'}
-   rows={day.trail.map((t,i)=>({...t,key:i}))} rowKey={t=>t.key}
-   columns={[{key:'level',label:'Level',value:t=>levelLabel(t.level)},{key:'action',label:'What',value:t=>t.action==='unlocked'&&t.source==='OTP from RHR'?'Unlocked with RHR OTP':({unlocked:'Reopened with Director OTP',approved:'Approved',sent_back:'Sent back',taken_back:'Taken back by Site HR',batch_reopened:'A batch was reopened',batches_changed:'Batches changed, back to Site HR',no_work_marked:'Marked no work at site'})[t.action]||t.action},
-    {key:'by',label:'By',value:t=>t.name||t.by||''},{key:'at',label:'When',value:t=>istTime(t.at)},{key:'source',label:'From',value:t=>t.source||''},{key:'reason',label:'Reason',value:t=>t.reason||''}]}
+   rows={(detail?.history||dayHistory(day.trail)).map((t,i)=>({...t,key:i}))} rowKey={t=>t.key}
+   columns={[{key:'level',label:'Level',value:t=>t.who},{key:'action',label:'What',value:t=>t.what},
+    {key:'by',label:'By',value:t=>t.name||t.by||''},{key:'at',label:'When',value:t=>istTime(t.at)},{key:'source',label:'From',value:t=>t.source==='MIS'?'Website':t.source||''},{key:'reason',label:'Reason',value:t=>t.reason||''}]}
    emptyMessage={`Nothing done yet. Waiting for ${levelLabel(day.level)}.`}/>}
   {/* Under Step 3, not inside it, so its trail table shows (ReportSection draws children in place of its table). */}
   {day&&<div className="cr-embedded" aria-label="Day actions">
