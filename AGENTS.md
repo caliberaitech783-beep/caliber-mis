@@ -1,3 +1,7 @@
+# Connection pressure and speed (17 December 2026)
+
+The owner requires deployment and read-only E56/E57/E58 checks without reducing scan, upload, extraction, save/next or batch speed. Fleet reconciliation indexes normalized breakdown chassis/door keys once, retaining chassis precedence, feed order and duplicate rows. Notification polling selects the newest 50 recipient rows before detail joins, using crm_notifications_latest_idx (recipient_login, created_at DESC, id DESC). No notification result cache or entry mutation is added. Keep release health and isolated before/after performance limits unchanged. Synthetic fleet benchmark: 500 machines / 40,000 requests, identical results, 785 ms before / 180 ms after. Tests: notification-bounded-read and fleet-reconciliation.
+
 # One entry-date policy (17 December 2026)
 
 All vehicle entry paths use entryAssignmentPeriods / entryDateEligibility / requireEntrySiteOnDate in shared/equipment-transfer-history.mjs. For every active transfer the source may enter from the 1st of that transfer month through its transfer date, inclusive, even if an incoming transfer reached that intermediate source later in the same month. The destination starts on the transfer date. Earlier valid historical assignments remain available. Approval/submission/master-update dates never set the boundary. Physical fleet reconciliation keeps its separate physical timeline.

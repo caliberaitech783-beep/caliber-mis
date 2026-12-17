@@ -116,3 +116,11 @@ test('effective shift master, invalid dates and aliases are checked',()=>{
 test('every combination of operation, breakdown and reason remains an additive partition',()=>{
  for(let mask=0;mask<256;mask++){const assets=Array.from({length:8},(_,i)=>asset(i+1)),books=assets.filter((_,i)=>mask&(1<<i)).map(a=>book(a.id)),breakdowns=assets.filter((_,i)=>(mask+i)%3===0).map(a=>bd(a.id)),reasons=assets.filter((_,i)=>(mask+i)%5===0).map(a=>({asset_key:'chassis:CH'+a.id,reason:'Standby'}));const s=run({assets,books,breakdowns,reasons}).summary.vehicle;assert.equal(s.total,s.operatedOnly+s.operatedBreakdown+s.breakdownOnly+s.idle+s.pending);assert.equal(s.operated,s.operatedOnly+s.operatedBreakdown);assert.equal(s.breakdown,s.breakdownOnly+s.operatedBreakdown);}
 });
+
+test('indexed requests preserve chassis precedence, alias fallback, order and duplicate feed rows',()=>{
+ const machine={...asset(1),registration:'REG1'};
+ const matching=bd(1,{ref:'first',door:'V1'}),alias=bd(2,{ref:'alias',chassis:'',reg:'REG1'});
+ const result=run({assets:[machine],breakdowns:[matching,bd(2,{ref:'wrong chassis',door:'V1'}),alias,{...matching,ref:'duplicate'},bd(99,{site:'Majri OC'})]});
+ assert.deepEqual(result.rows[0].breakdowns.map(row=>row.reference),['first','alias','duplicate']);
+ assert.equal(result.rows[0].status,'Breakdown only');
+});

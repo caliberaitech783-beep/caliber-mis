@@ -46,6 +46,11 @@ export function reconcileFleet({assets,books,breakdowns,reasons=[],date,site,shi
  for(const asset of assets){if(asset.sourceMissing||!fleetAssetAtShift(asset,site,date,window)||kind&&fleetAssetKind(asset)!==kind)continue;const key=assetIdentity(asset);const current=grouped.get(key);if(current){current.aliases.push(text(asset.id));warnings.push('Duplicate master records grouped for '+(asset.door||asset.id));}else grouped.set(key,{...asset,aliases:[text(asset.id)]});}
  const shiftBooks=books.filter(b=>canonicalSiteName(b.site||b.data?.location)===siteKey&&fleetShift(b.data?.cardShift||b.data?.batchShift||b.data?.bookShiftCode||b.data?.shiftName)===shift).map(b=>({book:b,assetRef:text(b.asset_id||b.data?.assetId)}));
  const siteRequests=breakdowns.filter(request=>!request.archivedAt&&canonicalSiteName(request.site)===siteKey).map(request=>({request,chassis:serial(request.chassis),keys:[request.door,request.equipment,request.reg].map(identity)}));
+ // Index the already-normalized feed once. Each machine still applies the same
+ // chassis-first match below, but no longer walks every request at the site.
+ const byChassis=new Map(),byDoor=new Map();
+ const add=(map,key,row)=>{if(key){const list=map.get(key)||[];list.push(row);map.set(key,list);}};
+ siteRequests.forEach((row,index)=>{row.index=index;add(byChassis,row.chassis,row);for(const key of new Set(row.keys))add(byDoor,key,row);});
  const unmatched=[];
  const rows=[...grouped.values()].map(asset=>{
   const type=fleetAssetKind(asset),door=text(asset.door||asset.doorNo||equipmentDoorNumber(asset));
@@ -54,7 +59,9 @@ export function reconcileFleet({assets,books,breakdowns,reasons=[],date,site,shi
   const operated=entries.some(b=>!['breakdown','maintenance','no_operator','not_in_use'].includes(b.data?.shiftStatus)&&(type!=='equipment'||Number(b.data?.totalWorkingHmr)>0||Number(b.data?.runningHours)>0||Number(b.data?.totalTrips)>0||Number(b.data?.fleetTrips)>0));
   const aliases=[asset.door,asset.doorNo,asset.registration,asset.reg,door,...(/\d/.test(text(asset.equipmentName))?[asset.equipmentName]:[])].map(identity).filter(Boolean),chassis=serial(asset.chassis||asset.chassisNo);
   const bd=[],pulseIdle=[];
-  for(const {request,chassis:requestChassis,keys} of siteRequests){const match=chassis&&requestChassis?chassis===requestChassis:keys.some(v=>v&&aliases.includes(v));if(!match)continue;
+  const candidates=new Set(chassis?byChassis.get(chassis)||[]:[]);
+  for(const alias of aliases)for(const row of byDoor.get(alias)||[])candidates.add(row);
+  for(const {request,chassis:requestChassis,keys} of [...candidates].sort((a,b)=>a.index-b.index)){const match=chassis&&requestChassis?chassis===requestChassis:keys.some(v=>v&&aliases.includes(v));if(!match)continue;
    const start=epoch(request.start),hasEnd=request.closedAt&&request.closedAt!=='—',end=hasEnd?epoch(request.closedAt):now;
    if(!Number.isFinite(start)||!Number.isFinite(end)||end<start)throw Object.assign(Error('Invalid dates in Pulse breakdown '+text(request.ref)+'. Reconciliation cannot classify this asset.'),{status:502});
    const idleStart=request.vehicleIdle===true?epoch(request.idealApprovedAt||request.idealRequestedAt||request.start):null;

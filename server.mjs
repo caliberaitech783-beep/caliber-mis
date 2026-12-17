@@ -1289,6 +1289,7 @@ async function migrate(){
     ALTER TABLE crm_notifications ADD COLUMN IF NOT EXISTS notification_key TEXT;
     CREATE UNIQUE INDEX IF NOT EXISTS crm_notifications_key_idx ON crm_notifications (notification_key) WHERE notification_key IS NOT NULL;
     CREATE INDEX IF NOT EXISTS crm_notifications_recipient_idx ON crm_notifications (recipient_login, is_read, created_at DESC);
+    CREATE INDEX IF NOT EXISTS crm_notifications_latest_idx ON crm_notifications (recipient_login, created_at DESC, id DESC);
     CREATE OR REPLACE FUNCTION signal_crm_notification() RETURNS trigger LANGUAGE plpgsql AS $notification$
     BEGIN
       PERFORM pg_notify('bdms_notifications',NEW.recipient_login);
@@ -6363,7 +6364,7 @@ app.get('/api/notifications',requireSession,async(req,res,next)=>{
         COALESCE(r.requester_role,'') AS "requesterRole",
         COALESCE(t.category,CASE WHEN transfer.id IS NOT NULL THEN 'Vehicle transfer' WHEN employee_transfer.id IS NOT NULL THEN 'Employee transfer' WHEN deletion_request.id IS NOT NULL THEN 'C-Directory deletion' END,'') AS "ticketCategory",
         to_char(n.created_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD HH24:MI:SS') AS "createdAt"
-        FROM crm_notifications n
+        FROM (SELECT * FROM crm_notifications WHERE recipient_login=$1 ORDER BY created_at DESC,id DESC LIMIT 50) n
         LEFT JOIN maintenance_requests r ON r.reference=n.ticket_reference
         LEFT JOIN crm_tickets t ON t.reference=n.ticket_reference
         LEFT JOIN master_records transfer ON transfer.master_name='Vehicle transfers'
