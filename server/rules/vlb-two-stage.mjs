@@ -83,13 +83,16 @@ export function loaderSiteHolds(data){
 // longer on it, stops holding the batch without being saved again.
 const loaderStillOnCard=(hold,data)=>hold?.role!=='vlb_loader'||!Array.isArray(data.trips)||data.trips.some(row=>loadsHere(row)&&String(row.equipmentId??'')===String(hold.assetId));
 
+// A loading machine or an ELB machine is released where the master shows it today too, not only by its site on the batch's
+// date (server/rules/batch-vehicles.mjs): a transfer dated after the batch must still clear the hold it was made for.
+const holdCleared=(hold,asset,site)=>[assetSite(asset),...(hold.role==='vlb_door'?[]:[text(asset.transferCurrentSite)])].some(at=>at&&canonicalSiteName(at)===site);
 // Holds recorded on a card at save time are re-evaluated against the current Equipment
 // master, so a completed transfer clears every card naming the asset without any action.
 export function activeSiteHolds(record,assets){
  const data=record?.data||record||{},holds=Array.isArray(data.siteHolds)?data.siteHolds:[];
  if(!holds.length)return [];
  const site=canonicalSiteName(data.location),index=new Map(assets.map(asset=>[machineKey(asset),asset]));
- return holds.filter(hold=>loaderStillOnCard(hold,data)).filter(hold=>{const asset=index.get(String(hold.assetId));if(!asset)return true;const current=assetSite(asset);return !current||canonicalSiteName(current)!==site;})
+ return holds.filter(hold=>loaderStillOnCard(hold,data)).filter(hold=>{const asset=index.get(String(hold.assetId));return !asset||!holdCleared(hold,asset,site);})
   .map(hold=>{const asset=index.get(String(hold.assetId));return {...hold,label:assetLabel(asset)||hold.label||'',currentSite:assetSite(asset)||hold.assetSite||''};});
 }
 
@@ -113,6 +116,16 @@ export const describeHolds=holds=>holds.map(h=>`${h.label||'Asset '+h.assetId} f
 export function buildMachineSnapshot(records,assets,site,onResolvedTrip){
  const equipment=loadingMachines(assets),index=new Map(equipment.map(asset=>[machineKey(asset),asset]));
  const machines=new Map(),unresolved=[];
+ // A trip that only names its machine is matched at the site on the batch's date, then at the site the master gives today,
+ // so a transfer dated after the batch does not take a loader's trips off it.
+ let today;
+ const named=(row,at)=>{
+  const match=resolveTripEquipment(row,equipment,at);
+  if(!match.error)return match;
+  today??=equipment.map(asset=>asset.transferCurrentSite?{...asset,currentLocation:asset.transferCurrentSite,site:asset.transferCurrentSite,location:asset.transferCurrentSite}:asset);
+  const other=resolveTripEquipment(row,today,at);
+  return other.error?match:other;
+ };
  for(const record of records){
   const data=record.data||{};
   if(activeSiteHolds(record,assets).length)continue;
@@ -120,7 +133,7 @@ export function buildMachineSnapshot(records,assets,site,onResolvedTrip){
   (data.trips||[]).forEach((row,i)=>{
    if(isUnloadingOnlyTrip(row))return;
    let asset=row.equipmentId?index.get(String(row.equipmentId)):null;
-   if(!asset){const match=resolveTripEquipment(row,equipment,data.location||site);if(match.error){unresolved.push({bookNo:record.book_no,row:i+1,label:text(row.equipmentName),error:match.error});return;}asset=index.get(String(match.equipmentId));}
+   if(!asset){const match=named(row,data.location||site);if(match.error){unresolved.push({bookNo:record.book_no,row:i+1,label:text(row.equipmentName),error:match.error});return;}asset=index.get(String(match.equipmentId));}
    if(!asset){unresolved.push({bookNo:record.book_no,row:i+1,label:text(row.equipmentName),error:'Loading machine is missing from the Equipment master.'});return;}
    const key=machineKey(asset);
    onResolvedTrip?.(key,record,i);

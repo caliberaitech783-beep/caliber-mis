@@ -20,7 +20,7 @@ import {bookShiftCode} from '../../shared/trip-card-rules.mjs';
 import {splitEquipmentOperatorHmr} from '../../shared/surface-miner-hmr.mjs';
 import {secondOperatorEntryIssue} from '../../shared/one-elb-card-per-person.mjs';
 import {batchFail,auditVlbBatch,batchLogin,matchingVlbBatch,lockVlbBatchScope,vlbRecordScope} from './vlb-batch-policy.mjs';
-import {twoStageEnabled,batchStage,activeSiteHolds,holdSummary,buildMachineSnapshot,buildFleetList,isLdmDrill,elbTripCount,validateFleetEntry,closureBlockers,lockBlockers,fleetProgress,machineReportRows,FLEET_STATUSES,NON_WORKING_STATUSES} from './vlb-two-stage.mjs';
+import {twoStageEnabled,batchStage,activeSiteHolds,holdSummary,buildMachineSnapshot,buildFleetList,assetSite,isLdmDrill,elbTripCount,validateFleetEntry,closureBlockers,lockBlockers,fleetProgress,machineReportRows,FLEET_STATUSES,NON_WORKING_STATUSES} from './vlb-two-stage.mjs';
 import {pendingTransfersFor} from '../routes/vehicle-transfer-express.mjs';
 
 import {readBatchStageWait} from './vlb-batch-queue.mjs';
@@ -83,10 +83,14 @@ export async function fleetRows(client,batch){
 }
 // A batch's ELB list is stored at Lock VLB. A machine that has left the ELB book since (a drill, 9 Dec 2026, or a
 // transfer on Machine Roster) takes no ELB and no answer, so an open batch drops its line unless an ELB is saved on it.
+// So does a machine that was at another site on the batch's date (17 Dec 2026; assets come from batchVehicles), unless it
+// loaded a tipper of the batch. Only what is read changes: the stored line stays.
 export function elbFleetRows(rows,assets,batch){
  if(batch.closed_at)return rows;
  const gone=new Set(assets.filter(asset=>!['','equipment'].includes(misBook(asset))).map(asset=>String(asset.id)));
- return rows.filter(row=>(row.logbook_id&&row.book_no)||!gone.has(String(row.assetId)));
+ const site=canonicalSiteName(batch.site);
+ const away=new Set(site?assets.filter(asset=>{const at=canonicalSiteName(assetSite(asset));return at&&at!==site;}).map(asset=>String(asset.id)):[]);
+ return rows.filter(row=>(row.logbook_id&&row.book_no)||!gone.has(String(row.assetId))&&(Number(row.trips)>0||!away.has(String(row.assetId))));
 }
 // The batch's saved LMV cards: LMV cards of its site, date and shift.
 export async function batchLmvRecords(client,batch){
@@ -106,8 +110,8 @@ async function activeVlbCards(client,batch){
 // whether the batch is stopped until all are answered (shared/batch-coverage-stop.mjs).
 // pulseRows: Pulse-II's copy of Pulse's breakdown list as the route read it before the batch lock ({rows} or {error});
 // a VLB or LMV machine with a whole-shift breakdown or an idle request in Pulse-1 is answered by it.
-export async function machineCoverage(client,batch,{assets,vlbRecords,lmvRecords,dlbRecords,fleet,elbRecords,pulseRows}={}){
- assets??=await batchVehicles(client,batch,await equipmentAssets(client));
+export async function machineCoverage(client,batch,{assets,transfers,vlbRecords,lmvRecords,dlbRecords,fleet,elbRecords,pulseRows}={}){
+ assets??=await batchVehicles(client,batch,await equipmentAssets(client),transfers);
  vlbRecords??=await activeVlbCards(client,batch);
  const includeLmv=!lmvExcludedFromBatch(batch);
  lmvRecords??=includeLmv?await batchLmvRecords(client,batch):[];
@@ -231,9 +235,9 @@ export async function refreshLateVlbTrips(client,batch){
  await client.query('UPDATE mis_vlb_batch_fleet SET trips=0,source_cards=0 WHERE batch_id=$1 AND trips>0 AND NOT (asset_id=ANY($2::bigint[]))',[batch.id,loading]);
 }
 
-export async function lockVlb(client,batch,actor,{assets,pulseRows}={}){
+export async function lockVlb(client,batch,actor,{assets,transfers,pulseRows}={}){
  if(!twoStageEnabled())fail('Two-stage batches are not enabled on this platform.',409);
- assets??=await batchVehicles(client,batch,await equipmentAssets(client));
+ assets??=await batchVehicles(client,batch,await equipmentAssets(client),transfers);
  const stage=batchStage(batch),records=await batchVlbRecords(client,batch),holds=holdSummary(records,assets);
  const snapshot=buildMachineSnapshot(records,assets,batch.site);
  const blockers=lockBlockers({stage,records,holds,unresolved:snapshot.unresolved,waitingScans:stage==='vlb_open'?await batchWaitingScans(client,batch):[]});
@@ -438,13 +442,13 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
  return record;
 }
 
-export async function lockLmv(client,batch,actor,{assets,pulseRows}={}){
+export async function lockLmv(client,batch,actor,{assets,transfers,pulseRows}={}){
  if(!twoStageEnabled()||batchStage(batch)!=='lmv_open')fail('LMV must be open before it can be locked.',409);
  await requireStageTurn(client,batch);
  const waiting=lmvLockScanBlocker(await batchWaitingScans(client,batch));
  if(waiting)fail(waiting,409);
  // From the stop date every LMV machine of the site needs an answer first (shared/batch-coverage-stop.mjs).
- if(coverageStop(batch).active){const coverage=await machineCoverage(client,batch,{assets,pulseRows});const blockers=coverageBlockers(coverage,['lmv'],coverage.stop);if(blockers.length)fail(blockers.join(' '),409);}
+ if(coverageStop(batch).active){const coverage=await machineCoverage(client,batch,{assets,transfers,pulseRows});const blockers=coverageBlockers(coverage,['lmv'],coverage.stop);if(blockers.length)fail(blockers.join(' '),409);}
  const locked=(await client.query("UPDATE mis_vlb_batches SET stage='dlb_open',lmv_locked_at=NOW(),dlb_locked_at=NULL WHERE id=$1 RETURNING *,book_date::text AS report_date",[batch.id])).rows[0];
  await auditVlbBatch(client,batch,actor,'lmv_locked');
  return locked;
@@ -458,13 +462,13 @@ function batchDrillShifts(batch){
 // closing: Close batch runs this step itself and then assertCloseAllowed, in the same transaction, whose close check asks
 // the same DLB answers (closeBlockers with 'dlb'). The check here is then left to it, so a close does not read the
 // machine coverage twice (16 Dec 2026: the speed gate's close went from 55 to 57 statements once the DLB stop began).
-export async function lockDlb(client,batch,actor,{assets,pulseRows,closing=false}={}){
+export async function lockDlb(client,batch,actor,{assets,transfers,pulseRows,closing=false}={}){
  if(!twoStageEnabled()||batchStage(batch)!=='dlb_open')fail('DLB must be open before it can be locked.',409);
  await requireStageTurn(client,batch);
  // From the DLB stop day every drill of the site needs an answer first (owner, 15 Dec 2026; shared/batch-coverage-stop.mjs).
  // The Equipment master is read once, also when the drills are checked.
  const dlbStop=!closing&&batchDrillShifts(batch).length>0&&dlbCoverageStop(batch).active;
- assets??=dlbStop?await batchVehicles(client,batch,await equipmentAssets(client)):await equipmentAssets(client);
+ assets??=dlbStop?await batchVehicles(client,batch,await equipmentAssets(client),transfers):await equipmentAssets(client);
  if(dlbStop){
   const coverage=await machineCoverage(client,batch,{assets:assets.map(asset=>({...asset})),pulseRows});
   const blockers=coverageBlockers(coverage,['dlb'],coverage.stop);

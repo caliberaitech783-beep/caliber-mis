@@ -40,7 +40,7 @@ test('auto-save reads the scan entry once inside its transaction',()=>{
 // that follows in the same transaction (closeBlockers with 'dlb'), so the close reads the machine coverage once.
 test('inside Close batch, Lock DLB leaves the drill check to the close check that follows',()=>{
  const rules=readFileSync(new URL('../server/rules/vlb-batch-stages.mjs',import.meta.url),'utf8');
- assert.match(rules,/export async function lockDlb\(client,batch,actor,\{assets,pulseRows,closing=false\}=\{\}\)\{/);
+ assert.match(rules,/export async function lockDlb\(client,batch,actor,\{assets,transfers,pulseRows,closing=false\}=\{\}\)\{/);
  assert.match(rules,/const dlbStop=!closing&&batchDrillShifts\(batch\)\.length>0&&dlbCoverageStop\(batch\)\.active;/);
  assert.match(rules,/closeBlockers:stage==='elb_open'\?\[[^\n]*coverageBlockers\(coverage,\['vlb','elb','lmv','dlb'\],stop\)/);
 });
