@@ -908,10 +908,30 @@ async function migrate(){
     CREATE TRIGGER maintenance_daily_remarks_revision_trigger
       AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON maintenance_daily_remarks
       FOR EACH STATEMENT EXECUTE FUNCTION bump_data_revision('request-feed');
+    CREATE OR REPLACE FUNCTION bump_data_revision_if_changed() RETURNS TRIGGER AS $$
+    BEGIN
+    IF EXISTS (SELECT 1 FROM changed_rows) THEN
+    INSERT INTO data_revisions (revision_key,revision,updated_at)
+    VALUES (TG_ARGV[0],2,NOW())
+    ON CONFLICT (revision_key) DO UPDATE
+    SET revision=data_revisions.revision+1,updated_at=NOW();
+    END IF;
+    RETURN NULL;
+    END;
+    $$ LANGUAGE plpgsql;
     DROP TRIGGER IF EXISTS master_records_revision_trigger ON master_records;
-    CREATE TRIGGER master_records_revision_trigger
-      AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON master_records
-      FOR EACH STATEMENT EXECUTE FUNCTION bump_data_revision('master-data');
+    CREATE OR REPLACE TRIGGER master_records_revision_insert
+    AFTER INSERT ON master_records REFERENCING NEW TABLE AS changed_rows
+    FOR EACH STATEMENT EXECUTE FUNCTION bump_data_revision_if_changed('master-data');
+    CREATE OR REPLACE TRIGGER master_records_revision_update
+    AFTER UPDATE ON master_records REFERENCING NEW TABLE AS changed_rows
+    FOR EACH STATEMENT EXECUTE FUNCTION bump_data_revision_if_changed('master-data');
+    CREATE OR REPLACE TRIGGER master_records_revision_delete
+    AFTER DELETE ON master_records REFERENCING OLD TABLE AS changed_rows
+    FOR EACH STATEMENT EXECUTE FUNCTION bump_data_revision_if_changed('master-data');
+    CREATE OR REPLACE TRIGGER master_records_revision_truncate
+    AFTER TRUNCATE ON master_records
+    FOR EACH STATEMENT EXECUTE FUNCTION bump_data_revision('master-data');
     UPDATE maintenance_requests AS request
       SET requester_role=CASE
         WHEN lower(COALESCE(NULLIF(employee.record_data->>'userGroup',''),NULLIF(employee.record_data->>'mobileRole',''),NULLIF(employee.record_data->>'assignedRole',''),NULLIF(employee.record_data->>'department',''),'')) LIKE '%production%' THEN 'Production User'

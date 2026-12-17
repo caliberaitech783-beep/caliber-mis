@@ -14,7 +14,8 @@ test('database revisions let unchanged private feeds finish before their large t
   assert.match(server,/CREATE TABLE IF NOT EXISTS data_revisions/);
   assert.match(server,/CREATE TRIGGER maintenance_requests_revision_trigger/);
   assert.match(server,/CREATE TRIGGER maintenance_daily_remarks_revision_trigger/);
-  assert.match(server,/CREATE TRIGGER master_records_revision_trigger/);
+  // The master triggers live in server/services/master-revision.mjs (test/master-revision.test.mjs).
+  assert.match(server,/CREATE OR REPLACE TRIGGER master_records_revision_update/);
   for(const [start,query] of [
     ["app.get('/api/info-pulse'",'FROM maintenance_requests WHERE archived_at IS NULL ORDER BY created_at DESC'],
     ["app.get('/api/requests'",'const readFeed=async'],
