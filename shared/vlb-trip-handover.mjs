@@ -115,7 +115,7 @@ export function partnerData(data){
  return out;
 }
 const VERSION_SQL="xmin::text||':'||ctid::text";
-// The cards kept as text (each read gets cards of its own, in little memory), up to maxCards, the oldest used dropped
+// The cards kept as the small picked objects (the linker copies what it reads and never changes them, so reads share them and parse nothing), up to maxCards, the oldest used dropped
 // first. A card dropped is read again when it is wanted.
 export function createPartnerCache({maxCards=100000}={}){
  const cards=new Map(),stats={reads:0,cardsRead:0,cardsKept:0};
@@ -136,13 +136,13 @@ async function cachedPartners(client,records,keys,permittedSites,cache){
  const wanted=new Map();
  for(const row of candidates)if(keys.has(keyFor(row)))row.ids.forEach((id,i)=>wanted.set(id,row.versions[i]));
  const out=[],missing=[];
- for(const [id,version] of wanted){const kept=cache.cards.get(id);if(kept?.version===version){out.push(JSON.parse(kept.text));cache.keep(id,kept);}else missing.push(id);}
+ for(const [id,version] of wanted){const kept=cache.cards.get(id);if(kept?.version===version){out.push(kept.card);cache.keep(id,kept);}else missing.push(id);}
  cache.stats.cardsKept+=out.length;
  if(missing.length){
   // The uncached read's partner query, with the version: a card changed since it was found is answered as it is now.
   const read=(await reader.query(`SELECT id,id::text AS key,${VERSION_SQL} AS version,book_no,book_type,data FROM ONLY mis_log_books WHERE ${active} AND id=ANY($1::bigint[]) AND book_type='vehicle' AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND ($2::text[] IS NULL OR site=ANY($2::text[]))`,[missing,permittedSites])).rows;
   cache.stats.cardsRead+=read.length;
-  for(const row of read){const card={id:row.id,book_no:row.book_no,book_type:row.book_type,data:partnerData(row.data)};cache.keep(row.key,{version:row.version,text:JSON.stringify(card)});out.push(card);}
+  for(const row of read){const card={id:row.id,book_no:row.book_no,book_type:row.book_type,data:partnerData(row.data)};cache.keep(row.key,{version:row.version,card});out.push(card);}
  }
  return out;
 }
