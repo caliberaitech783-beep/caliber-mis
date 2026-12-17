@@ -205,6 +205,23 @@ test('the report: one day judged, the cards to check listed by site with their l
  }finally{await f.close();}
 });
 
+// 17 Dec 2026: the Log Book dashboard asked for every date since 1 Nov each time an administrator opened it, and each
+// date was judged afresh, holding the server. Its first reading (shared=1) takes a date judged in the last 2 minutes;
+// the page, and the dashboard after a change, always judge afresh.
+test('the dashboard\'s first reading shares a recent judging; the page and a reading after a change judge afresh',async()=>{
+ const f=await fixture();
+ try{
+  const first=(await f.call('/api/caliber-recheck?from=2026-11-20&to=2026-11-20&shared=1')).body;
+  assert.equal(first.listed.length,3);
+  await f.db.query("UPDATE mis_log_books SET deleted_at=NOW() WHERE id=2");
+  const again=(await f.call('/api/caliber-recheck?from=2026-11-20&to=2026-11-20&shared=1')).body;
+  assert.deepEqual([again.cards,again.listed.length,again.canApply],[first.cards,3,true],'the same date for the same sites is given again');
+  const fresh=(await f.day('2026-11-20')).body;
+  assert.deepEqual([fresh.cards,fresh.listed.length],[first.cards-1,2],'without shared=1 the cards are judged afresh');
+  const page=readFileSync(new URL('../src/caliber-recheck.jsx',import.meta.url),'utf8');
+  assert.ok(page.includes("+(reuse?'&shared=1':'')"),'only the reading that may reuse kept answers asks for a shared one');
+ }finally{await f.close();}
+});
 test('a login of one site sees and chooses only for its own site',async()=>{
  const f=await fixture({scope:{sites:['sasti ob'],label:SASTI}});
  try{

@@ -48,6 +48,19 @@ test('a late timer is recorded as a freeze naming the running requests and jobs'
   assert.ok(diagnostic.facts.some(([label,value])=>label==='Last freeze was during'&&value.includes('Scan card reading')));
 });
 
+// 17 Dec 2026: on live every freeze named only twelve "GET /api/notifications", the long wait for news, and the request
+// that held the server was cut off the list of ten.
+test('a freeze names the real work: long waits for news are counted, not listed, and the newest request comes first',()=>{
+  const time=clock(),monitor=createPerformanceMonitor({now:time.now,log:quiet});
+  monitor.tick();
+  for(let i=0;i<12;i++){monitor.beginRequest('GET','/api/notifications');time.advance(10);}
+  monitor.beginRequest('GET','/api/vlb-batches/7');time.advance(10);
+  monitor.beginRequest('GET','/api/caliber-recheck?from=2026-11-20');
+  time.advance(500+1200);monitor.tick();
+  const freeze=monitor.snapshot().recentFreezes[0];
+  assert.equal(freeze.waiting,12);
+  assert.deepEqual(freeze.requests.map(line=>line.replace(/ \(\d+ ms\)$/,'')),['GET /api/caliber-recheck','GET /api/vlb-batches/:id']);
+});
 test('a job that finished just before the late timer is still named in the freeze',async()=>{
   const time=clock(),monitor=createPerformanceMonitor({now:time.now,log:quiet});
   await monitor.trackJob('Daily PDF report',async()=>{time.advance(1500);});
