@@ -15,7 +15,7 @@
 import {randomBytes,randomUUID} from 'node:crypto';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
 import {APPROVAL_FROM,APPROVAL_LEVELS,LOCKED_LEVEL,FROZEN_HELP,isFrozenLevel,ALL_SITES,ATTENDANCE_LOCKED_SQLSTATE,approvalUntil,levelInfo,levelLabel,siteKey,siteLabel,siteRegion,normalScope,scopeCovers,
- approversFor,approverRoles,canApprove,groupDays,reconcileDay,approveDay,sendBackDay,resumeDay,approvalSummaryMessages,summaryButtons,nextKeyboard,lockedMessage,sentBackMessage,callbackData,parseCallback,displayDate,
+ approversFor,approverRoles,canApprove,groupDays,reconcileDay,approveDay,sendBackDay,resumeDay,approvalSummaryMessages,dayHistory,BATCH_HISTORY_ACTIONS,summaryButtons,nextKeyboard,lockedMessage,sentBackMessage,callbackData,parseCallback,displayDate,
  UNLOCK_REASON_MIN,unlockDay,unlockOtpMessage,unlockedMessage,knownSites,withNoWorkDays,noBatchDates,markNoWorkDay,noWorkSignature,indiaDate} from '../../shared/attendance-approval.mjs';
 import {VTC_TRAINING_REASON,OD_REASON} from '../../shared/vtc-training.mjs';
 
@@ -212,13 +212,16 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
  // The day's cards and Present entries under every spelling of the site ("Sasti OB" is Sasti OC).
  // The spellings are found first from the plain site column, so only this site's cards are read and opened
  // (29 Nov 2026: reading every site's cards of the date made each approval wait seconds on a busy server).
+ // A read that fails is said (`failed`), never counted as 0 cards (17 Dec 2026).
  async function daySummary(db,day){
+  let failed=false;const unread=error=>{failed=true;log('Attendance approval card count failed:',error?.message);return {rows:[]};};
   const ours=row=>siteKey(row.site)===day.siteKey;
-  const spellings=(await db.query('SELECT DISTINCT site FROM mis_log_books WHERE deleted_at IS NULL AND book_date=$1::date',[day.date]).catch(()=>({rows:[]}))).rows
+  const spellings=(await db.query('SELECT DISTINCT site FROM mis_log_books WHERE deleted_at IS NULL AND book_date=$1::date',[day.date]).catch(unread)).rows
    .map(r=>r.site).filter(site=>site!=null&&siteKey(site)===day.siteKey);
   const cards=spellings.length?(await db.query(`SELECT site,book_type,NULLIF(COALESCE(data->>'employeeRecordId',data->>'employeeId',data->>'caliberId',''),'') AS person
-   FROM mis_log_books WHERE deleted_at IS NULL AND book_date=$1::date AND site=ANY($2::text[])`,[day.date,spellings]).catch(()=>({rows:[]}))).rows.filter(ours):[];
-  const present=(await db.query('SELECT site,employee_id::text AS id,reason FROM mis_shift_attendance WHERE book_date=$1::date',[day.date]).catch(()=>({rows:[]}))).rows.filter(ours);
+   FROM mis_log_books WHERE deleted_at IS NULL AND book_date=$1::date AND site=ANY($2::text[])`,[day.date,spellings]).catch(unread)).rows.filter(ours):[];
+  const present=(await db.query('SELECT site,employee_id::text AS id,reason FROM mis_shift_attendance WHERE book_date=$1::date',[day.date]).catch(unread)).rows.filter(ours);
+  if(failed)return {failed:true};
   const by=type=>cards.filter(c=>c.book_type===type).length;
   const withPerson=cards.filter(c=>c.person);
   const people=new Set([...withPerson.map(c=>c.person),...present.map(p=>p.id)]);
@@ -536,12 +539,25 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
      approvers:Object.fromEntries(APPROVAL_LEVELS.map(l=>[l.level,approversFor(list,day.site,l.level)]))};
    })};
  }
+ // Who made, closed, reopened or deleted the day's batches, from the batches' own history; [] when it cannot be read.
+ async function batchEvents(db,day,date){
+  try{
+   const {rows}=await db.query(`SELECT a.batch_id::text AS batch_id,a.actor,a.action,a.occurred_at,b.site,b.shift FROM mis_vlb_batches b JOIN mis_vlb_batch_audit a ON a.batch_id=b.id
+    WHERE b.book_date=$1::date AND a.action=ANY($2::text[]) ORDER BY a.occurred_at,a.id`,[date,BATCH_HISTORY_ACTIONS]);
+   const ours=rows.filter(r=>siteKey(r.site)===day.siteKey);
+   if(!ours.length)return [];
+   const names=await loginNames();
+   return ours.map(r=>({batchId:r.batch_id,shift:r.shift,action:r.action,by:lower(r.actor),name:names.get(lower(r.actor))||lower(r.actor),at:new Date(r.occurred_at).toISOString()}));
+  }catch(error){log('Attendance approval batch history failed:',error?.message);return [];}
+ }
  async function dayDetail({site,date}){
   if(!validDate(date))throw fail(400,'Choose a date.');
   await ensure();
   const day=(await allDays(pool,{site,date}))[0];
   if(!day)throw fail(404,'No batch of this site on this date.');
-  return {site:day.site,date,batches:day.batches.map(b=>({id:b.id,shift:b.shift,closed:Boolean(b.closedAt),createdBy:b.createdBy})),noWork:day.noWork||null,summary:await daySummary(pool,day)};
+  const saved=(await pool.query('SELECT trail FROM mis_attendance_days WHERE site_key=$1 AND book_date=$2::date',[day.siteKey,date])).rows[0];
+  const history=dayHistory(saved?.trail||[],day.noWork?[]:await batchEvents(pool,day,date),{ready:day.ready});
+  return {site:day.site,date,history,batches:day.batches.map(b=>({id:b.id,shift:b.shift,closed:Boolean(b.closedAt),createdBy:b.createdBy})),noWork:day.noWork||null,summary:await daySummary(pool,day)};
  }
  async function saveApprovers({list,login}){
   if(!Array.isArray(list)||list.length>500)throw fail(400,'Send the approver list.');

@@ -238,6 +238,59 @@ function approvedBy(trail=[]){
  const last=new Map();for(const t of trail)if(t.action==='approved')last.set(t.level,t);
  return [...last.values()].sort((a,b)=>a.level-b.level).map(t=>`${levelLabel(t.level)}: ${t.name||t.by}`).join(' · ');
 }
+// Step 3's history as people read it (owner, 17 Dec 2026: "how it is possible when initiated from site hr and he does approval
+// from telegram?"). The trail keeps only that a day's batches changed, under the level the day waited at, so the batch makers'
+// work read as Site HR's. Here those lines name the site's batch makers, and a first line says who closed the batches.
+// For reading only: the saved trail, the levels and the payroll exceptions do not change.
+// events: the batches' own history [{batchId,shift,action,by,name,at}] (mis_vlb_batch_audit), any order.
+export const BATCH_OPEN_ACTIONS=Object.freeze(['created','restored_to_batch_list','reopened']);
+export const BATCH_CLOSE_ACTIONS=Object.freeze(['saved_and_locked','batch_restored','saved_lock_policy_enabled']);
+export const BATCH_HISTORY_ACTIONS=Object.freeze([...BATCH_OPEN_ACTIONS,...BATCH_CLOSE_ACTIONS,'batch_deleted']);
+export const BATCH_MAKERS='Site (batch makers)',AUTOMATIC='System (automatic)';
+const TRAIL_WORDS={unlocked:'Reopened with Director OTP',approved:'Approved',sent_back:'Sent back',taken_back:'Taken back by Site HR',no_work_marked:'Marked no work at site'};
+export function dayHistory(trail=[],events=[],{ready=false}={}){
+ const ms=value=>new Date(value).getTime();
+ const sorted=events.map(e=>({...e,ms:ms(e.at)})).filter(e=>Number.isFinite(e.ms)).sort((a,b)=>a.ms-b.ms);
+ const uniq=list=>[...new Set(list.filter(Boolean))];
+ const names=list=>uniq(list.map(e=>e.name||e.by)).join(', ');
+ const shifts=list=>{const s=uniq(list.map(e=>shortShift(e.shift))).sort();return s.length?` (${s.join(', ')})`:'';};
+ // The last moment up to `until` at which every batch became closed, and the closing of each batch then.
+ const lastReady=until=>{
+  const state=new Map();let found=null,was=false;
+  for(const e of sorted){
+   if(e.ms>until)break;
+   if(e.action==='batch_deleted')state.delete(e.batchId);else state.set(e.batchId,e);
+   const all=state.size>0&&[...state.values()].every(one=>BATCH_CLOSE_ACTIONS.includes(one.action));
+   if(all&&!was)found={ms:e.ms,at:e.at,closed:[...state.values()],previous:found};else if(all)found.closed=[...state.values()];
+   was=all;
+  }
+  return found;
+ };
+ const system=(what,by,at)=>({who:BATCH_MAKERS,what,by,name:by,at,source:AUTOMATIC,reason:''});
+ const rows=[];
+ const reached=trail[0]?lastReady(ms(trail[0].at)):ready?lastReady(Infinity):null;
+ // A batch reopened and closed again between two runs leaves only `batches_changed`: the day was sent at the closing before it.
+ const first=trail[0]?.action==='batches_changed'?reached?.previous:reached;
+ if(first)rows.push(system(`Batches closed${shifts(first.closed)}, sent to Site HR`,names(first.closed),first.at));
+ let before=first?first.ms:-Infinity;
+ for(const entry of trail){
+  const at=ms(entry.at),during=Number(entry.level)>1?` while at ${levelLabel(entry.level)}`:'';
+  if(entry.action==='batch_reopened'){
+   const from=Math.max(before,lastReady(at)?.ms??at);
+   const opened=sorted.filter(e=>e.ms>from&&e.ms<=at&&BATCH_OPEN_ACTIONS.includes(e.action));
+   const made=opened.filter(e=>e.action==='created'),again=opened.filter(e=>e.action!=='created');
+   const what=[...(again.length?[`Batch reopened${shifts(again)}`]:[]),...(made.length?[`New batch made${shifts(made)}`]:[])].join(' · ')||'A batch was reopened or added';
+   rows.push(system(what+during,names(opened),entry.at));
+  }else if(entry.action==='batches_changed'){
+   const done=sorted.filter(e=>e.ms>before&&e.ms<=at&&(BATCH_CLOSE_ACTIONS.includes(e.action)||e.action==='batch_deleted'));
+   const gone=done.filter(e=>e.action==='batch_deleted'),closed=done.filter(e=>e.action!=='batch_deleted');
+   const what=[...(gone.length?[`Batch deleted${shifts(gone)}`]:[]),...(closed.length||!gone.length?[`Batches closed${shifts(closed)}`]:[])].join(' · ');
+   rows.push(system(`${what}, sent to Site HR again${during}`,names(done),entry.at));
+  }else rows.push({...entry,who:levelLabel(entry.level),what:entry.action==='unlocked'&&entry.source==='OTP from RHR'?'Unlocked with RHR OTP':TRAIL_WORDS[entry.action]||entry.action});
+  before=at;
+ }
+ return rows;
+}
 // One line of the table (monospace): date, Present, People, the batches' shifts; * = corrected after a send back.
 export function summaryDayLine({date,batches=[],summary={},corrected=false,noWork=null}){
  const shifts=noWork?'No work':batches.map(b=>shortShift(b.shift)).filter(Boolean).join(' ')||String(batches.length);
