@@ -27,6 +27,7 @@ import {formAClearanceContext,formAClearanceHolds,canAdoptFormAClearance} from '
 // Whoever may choose the driver may correct the card (owner, 23 Nov 2026): the site holds the paper card, and the
 // separate administrator run checked nothing the site had not already seen.
 import {readScanMasters} from '../services/scan-master-cache.mjs';
+import {createReportLane} from '../services/report-lane.mjs';
 import {SCAN_MASTER_NAMES} from '../services/a-form-people-index.mjs';
 import {logBookSiteScope,siteAllowed,requireLogBookSite,employeeAtLocation,employeeOnHrList} from '../../shared/log-book-access.mjs';
 import {recheckSavedCard,recheckCard,recheckCounts,RECHECK_REASONS,SHIFT_REASONS,canConfirmSaved,canRefreshFromHr,attendanceGap} from '../../shared/caliber-recheck.mjs';
@@ -124,9 +125,13 @@ const kindLabel=type=>type==='equipment'?'ELB':type==='lmv'?'LMV':'VLB';
 // What the attendance check of a card needs (shared/caliber-recheck.mjs attendanceGap), from a card's saved data.
 const amount=value=>{const n=Number(value);return text(value)!==''&&Number.isFinite(n)?n:null;};
 const runs=(a,b)=>{const x=amount(a),y=amount(b);return x!==null&&y!==null&&y>x;};
+// The Shift Master lines by id, once for each reading of the masters (17 Dec 2026): a find over every master line for each
+// card of a date held the server for seconds on the Log Book dashboard, which asks for every date since 1 Nov.
+const shiftIndexes=new WeakMap();
+const shiftsById=masters=>{let index=shiftIndexes.get(masters);if(!index){index=new Map();for(const row of masters)if(row.master_name==='Shift Master'&&!index.has(String(row.id)))index.set(String(row.id),row);shiftIndexes.set(masters,index);}return index;};
 export function attendanceFacts(data,masters){
  const worked=[data.totalTrips,data.completedTrips,data.fleetTrips].some(v=>amount(v)>0)||runs(data.openingHmr,data.closingHmr)||runs(data.openingKmr,data.closingKmr);
- const savedShift=text(data.shiftId)?masters.find(row=>row.master_name==='Shift Master'&&String(row.id)===text(data.shiftId))?.record_data||null:null;
+ const savedShift=text(data.shiftId)?shiftsById(masters).get(text(data.shiftId))?.record_data||null:null;
  return {worked,savedShift,shift:{bookShiftCode:data.bookShiftCode,cardShift:data.cardShift,shiftName:data.shiftName,manualShift:data.manualShift}};
 }
 const rowData=row=>({bookShiftCode:row.book_shift,cardShift:row.card_shift,shiftName:row.shift_name,manualShift:row.manual_shift,shiftId:row.shift_id,totalTrips:row.total_trips,completedTrips:row.completed_trips,fleetTrips:row.fleet_trips,openingHmr:row.opening_hmr,closingHmr:row.closing_hmr,openingKmr:row.opening_kmr,closingKmr:row.closing_kmr});
@@ -284,11 +289,19 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
   return {masters,judged,confirmed,corrected,listed,standing,sites,all};
  };
 
+ // shared=1 (the Log Book dashboard's first reading, 17 Dec 2026): it asks for every date since 1 Nov each time an
+ // administrator opens it, so a date judged for the same sites in the last 2 minutes is given again, and two such
+ // judgings run at a time. The page itself, and the dashboard after a change, always judge afresh.
+ const dashboardLane=createReportLane({slots:2,cacheMs:120_000});
+ const recheckAnswer=async(scope,from,to)=>{
+  const started=Date.now(),{judged,confirmed,corrected,listed,sites}=await judgeDays(scope,from,to);
+  return {from,to,cards:judged,listed,counts:recheckCounts(listed),sites:[...sites.values()].sort((a,b)=>b.listed-a.listed||a.site.localeCompare(b.site)),
+   picked:listed.filter(row=>row.pick).length,confirmed,corrected,tookMs:Date.now()-started};
+ };
  app.get('/api/caliber-recheck',...protect,wrap(async(req,res)=>{
-  const scope=await getSiteScope(req.session),{from,to}=period(req.query),started=Date.now();
-  const {judged,confirmed,corrected,listed,sites}=await judgeDays(scope,from,to);
-  res.json({from,to,cards:judged,listed,counts:recheckCounts(listed),sites:[...sites.values()].sort((a,b)=>b.listed-a.listed||a.site.localeCompare(b.site)),
-   picked:listed.filter(row=>row.pick).length,confirmed,corrected,canApply:isMisAdministrator(req.session),tookMs:Date.now()-started});
+  const scope=await getSiteScope(req.session),{from,to}=period(req.query);
+  const answer=req.query.shared==='1'?await dashboardLane.run(JSON.stringify([from,to,scope?.sites??null]),()=>recheckAnswer(scope,from,to)):await recheckAnswer(scope,from,to);
+  res.json({...answer,canApply:isMisAdministrator(req.session)});
  }));
 
  // Caliber Punch Re-check (owner, 24 Nov 2026): the drivers and operators who punched on the biometric machine but get

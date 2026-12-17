@@ -18,6 +18,8 @@ import {AsyncLocalStorage} from 'node:async_hooks';
 export const FREEZE_THRESHOLD_MS = 300;
 export const SLOW_REQUEST_MS = 1000;
 const TICK_MS = 500;
+// Requests that hold their answer open on purpose until there is news (a long wait, not slow work).
+export const LONG_WAITS = new Set(['GET /api/notifications']);
 const HISTORY_MINUTES = 24 * 60;
 const MAX_ROUTES = 300;
 const ROUTE_SAMPLES = 200;
@@ -167,14 +169,21 @@ export function createPerformanceMonitor({
     .filter((entry) => entry.kind === kind && entry.endedAt >= at - lagMs - TICK_MS)
     .map((entry) => entry.label);
 
+  // 17 Dec 2026: live, every freeze named only "GET /api/notifications": that request waits up to 25 s for news on
+  // purpose, so a dozen of them were always the oldest running and filled the ten places, and the request that really
+  // held the server (finished during the freeze, or started lately) was cut off. Such waits are counted, not listed; what
+  // finished during the freeze comes first, then the running requests, newest first.
   const recordFreeze = (lagMs, at = now()) => {
+    const running = [...active.values()];
+    const listed = running.filter((entry) => !LONG_WAITS.has(`${entry.method} ${entry.route}`)).sort((a, b) => b.startedAt - a.startedAt);
     const freeze = {
       at: new Date(at).toISOString(),
       blockedMs: round(lagMs),
       requests: [
-        ...[...active.values()].map((entry) => `${entry.method} ${entry.route} (${round(at - entry.startedAt)} ms)`),
-        ...endedDuring('request', at, lagMs).map((label) => `${label} (finished)`),
+        ...endedDuring('request', at, lagMs).filter((label) => !LONG_WAITS.has(label)).map((label) => `${label} (finished)`),
+        ...listed.map((entry) => `${entry.method} ${entry.route} (${round(at - entry.startedAt)} ms)`),
       ].slice(0, 10),
+      waiting: running.length - listed.length,
       jobs: [...new Set([...[...activeJobs.values()].map((entry) => entry.name), ...endedDuring('job', at, lagMs)])].slice(0, 10),
     };
     freezes.push(freeze);

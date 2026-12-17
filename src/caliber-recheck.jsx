@@ -88,7 +88,7 @@ export default function CaliberRecheck({session,ReportSection,embedded=false,onO
     if(run.current!==mine)return;
     if(fresh)setProgress({done:i,total:dates.length});
     const kept=reuse?keptRecheckAnswer(session.token,dates[i]):null;
-    const answer=kept?kept.answer:await api('/api/caliber-recheck?from='+dates[i]+'&to='+dates[i]);
+    const answer=kept?kept.answer:await api('/api/caliber-recheck?from='+dates[i]+'&to='+dates[i]+(reuse?'&shared=1':''));
     if(kept)oldest=Math.min(oldest,kept.at);else keepRecheckAnswer(session.token,answer);
     if(run.current!==mine)return;
     setHeld(now=>addRecheckAnswer(now,answer));
