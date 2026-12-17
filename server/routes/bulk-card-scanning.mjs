@@ -504,11 +504,11 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  // connection, while the save holds its own and the batch lock (12 Dec 2026: auto-saves 25.6 s average).
  // An entry read passes its own connection (no transaction there) so it does not take a second one.
  const readSaveEquipment=async(client=pool)=>{
-  const rows=(await readScanMasters(client,['Equipment master','Vehicle transfers'])).rows;
+  const {rows,masterRevision}=await readScanMasters(client,['Equipment master','Vehicle transfers']);
   const local=rows.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data);
   const transfers=readTransferHistory?await readTransferHistory(local):local;
   const attach=await equipmentAliasAttacher(client);
-  return {transfers,attach,equipment:attach(attachTransferHistory(scanEquipmentMasters(rows),transfers)),assets:attach(attachTransferHistory(rows.filter(r=>r.master_name==='Equipment master').map(r=>({...r.record_data,id:String(r.id)})),transfers))};
+  return {transfers,attach,masterRevision,equipment:attach(attachTransferHistory(scanEquipmentMasters(rows),transfers)),assets:attach(attachTransferHistory(rows.filter(r=>r.master_name==='Equipment master').map(r=>({...r.record_data,id:String(r.id)})),transfers))};
  };
  // saveAssets: the save's Equipment master with its transfer history (readSaveEquipment), so the door check of
  // manualScanIssues places each machine at its site on the card's date (16 Dec 2026, V-746).
@@ -927,7 +927,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
     const issueOptions=await scanIssueOptions(c,batch,issueMasters,masters.attach,masters.assets);timer.lap('issues');
     if(!canAutoSaveScanCard({...card,checks:check},batch.kind,issueOptions,isLmvScan(batch)))fail('Correct the card before saving: '+[...new Set([...check.errors,...check.warnings,...Object.values(manualScanIssues(card.draft,batch.kind,card.raw_fields,issueOptions,isLmvScan(batch)))])].join(' '),409);
     const data={...check.data,...scanSheetField(batch,card.draft),meterCorrectionHistory:card.raw_fields?.meterCorrectionHistory||[],scanCardNumber:check.number||null,scanCardId:card.id,scanBatchId:batch.id,scanEntrySource:card.raw_fields?.entrySource||undefined,scanSaveMode:'automatic-validation',autoSavedBy:actor,autoSavedAt:new Date().toISOString()};
-    const hours={readHours:lockedReadHours(input=>readHours({...input,client:c,entryTransfers:masters.transfers}),prefetched),actor};
+    const hours={readHours:lockedReadHours(input=>readHours({...input,client:c,entryTransfers:masters.transfers},masters),prefetched),actor};
     await applyBreakdownHours(data,hours);timer.lap('hours');
     if(data.breakdownHours===null&&(!isLmvScan(batch)||data.masterShiftStart))fail('Pulse BD hours unavailable. Enter BD hours manually to finish automatic saving.',409);
     const sheetTarget=scanBookKind(batch)==='vehicle'?await findVlbSheetTarget(c,data):null;timer.lap('sheet');

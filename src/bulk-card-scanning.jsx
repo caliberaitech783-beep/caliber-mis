@@ -148,7 +148,7 @@ export default function BulkCardScanning({kind,session,ReportSection,vlbBatch,lo
  const [showAll,setShowAll]=useState(true);const manualVisibility=useRef(null);
  const [refreshNotice,setRefreshNotice]=useState('');const [connectionError,setConnectionError]=useState('');const [reader,setReader]=useState(null);const labels=scanStatusLabels(reader?.provider);
  const [workflowTab,setWorkflowTab]=useState(()=>{const params=new URLSearchParams(window.location.search),entry=params.get('scanEntry');return kind==='vehicle'&&['scan','upload'].includes(entry)?entry:params.has('batch')?'review':''});
- const [dirty,setDirty]=useState(false);const [autosaveStatus,setAutosaveStatus]=useState(''),[saveTick,setSaveTick]=useState(0);const dirtyRef=useRef(false),draftRef=useRef({}),editRevision=useRef(null),editBaseline=useRef({}),savingRef=useRef(false),recoverySaved=useRef(false);dirtyRef.current=dirty;
+ const [dirty,setDirty]=useState(false);const [autosaveStatus,setAutosaveStatus]=useState(''),[saveTick,setSaveTick]=useState(0);const dirtyRef=useRef(false),draftRef=useRef({}),editRevision=useRef(null),editBaseline=useRef({}),savedCorrection=useRef(null),savingRef=useRef(false),recoverySaved=useRef(false);dirtyRef.current=dirty;
  const [bdLookupAttempt,retryBdLookup]=useState(0);
  const [pulseHours,setPulseHours]=useState(null),[pulseHoursError,setPulseHoursError]=useState('');
  const [batches,setBatches]=useState([]),[batch,setBatch]=useState(null),[loadedCards,setCards]=useState([]),[duplicates,setDuplicates]=useState([]),[selected,setSelected]=useState(''),[draft,setDraft]=useState({}),[rawOptions,setOptions]=useState(null),[filter,setFilter]=useState(()=>Object.hasOwn(labels,new URLSearchParams(window.location.search).get('filter'))?new URLSearchParams(window.location.search).get('filter'):'all'),[checked,setChecked]=useState(false),[noTrips,setNoTrips]=useState(false),[busy,setBusy]=useState(false),[uploading,setUploading]=useState(false),[uploadSent,setUploadedCount]=useState(0),[progress,setProgress]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[pagesPerCard,setPagesPerCard]=useState(1),[results,setResults]=useState([]),[rotation,setRotation]=useState(0),[zoom,setZoom]=useState(1);
@@ -457,6 +457,7 @@ export default function BulkCardScanning({kind,session,ReportSection,vlbBatch,lo
   const more=JSON.stringify(latestInput)!==JSON.stringify(submitted);
   const next=more?mergeScanCorrections(submitted,latestInput,persisted):persisted;
   editRevision.current=saved.revision;editBaseline.current=persisted;
+  savedCorrection.current={id,revision:saved.revision,draft:JSON.stringify(persisted)};
   selectedRevision.current=id+':'+saved.revision;
   draftRef.current=next;dirtyRef.current=more;
   setDraft(next);setDirty(more);
@@ -587,7 +588,15 @@ const allocate=()=>allocation=allocation.then(async()=>{if(entryCount>=MAX_SCAN_
      if (action === "save") {
        const pendingResult = pendingDraft ? await pendingDraft : null;
        if (pendingResult?.switched) return;
-       const result = pendingResult && !dirtyRef.current ? pendingResult : await persistCorrections(card, draftRef.current, 60000);
+       // Reuse only this editor's acknowledged draft. Posting still locks and
+       // validates the exact revision, and navigation still requires confirmation.
+       const ack = savedCorrection.current;
+       const unchanged = !dirtyRef.current && ack?.id === card.id &&
+         ack.revision === editRevision.current && ack.revision === card.revision &&
+         ack.draft === JSON.stringify(draftRef.current);
+       const result = pendingResult && !dirtyRef.current ? pendingResult
+         : unchanged ? { saved: { revision: ack.revision } }
+         : await persistCorrections(card, draftRef.current, 60000);
        if (result.more || result.switched) return;
        saved = result.saved;
        setAutosaveStatus("Corrections saved to MIS.");

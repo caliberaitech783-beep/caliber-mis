@@ -29,7 +29,7 @@ export function createMasterCache(){
    rows.catch(()=>{if(entries.get(key)===entry)entries.delete(key);});
   }
   // Callers may replace a row's record_data (aliases, LMV categories); each gets its own row objects.
-  return {rows:(await entry.rows).map(row=>({...row}))};
+  return {masterRevision:stamp,rows:(await entry.rows).map(row=>({...row}))};
  }
  readMasters.stats=()=>({hits,loads,cached:entries.size});
  return readMasters;

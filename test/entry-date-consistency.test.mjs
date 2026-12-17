@@ -40,6 +40,7 @@ test('actual entry validation and BD-hours service accept E56 E57 E58 at Sasti o
  const records=machines.map(asset=>[Number(asset.id),'Equipment master',asset]);
  records.push([602,'Shift Master',{site:source,shiftName:'Shift A',startTime:'05:00:00',endTime:'13:00:00'}],[603,'Shift Master',{site:source,shiftName:'Shift B',startTime:'13:00:00',endTime:'21:00:00'}],[601,'Shift Master',{site:source,shiftName:'Shift C',startTime:'21:00:00',endTime:'05:00:00'}],[701,'C-Dir Employee master',{name:'Synthetic driver',empId:'EMP-701',site:source}],[801,'Work Order master',{site:source,woNo:'TEST-WO'}],[901,'Equipment master',{category:'Equipment',door:'VPC1',currentLocation:source}]);
  for(const [id,name,data] of records)await db.query('INSERT INTO master_records VALUES($1,$2,$3)',[id,name,JSON.stringify(data)]);
+ await db.exec("CREATE TABLE IF NOT EXISTS data_revisions(revision_key TEXT PRIMARY KEY,revision BIGINT); INSERT INTO data_revisions VALUES('master-data',7) ON CONFLICT(revision_key) DO UPDATE SET revision=7");
  const calls=[];const query=(sql,args)=>{calls.push(sql);if(sql.includes('pg_advisory_xact_lock'))return Promise.resolve({rows:[]});return !args&&sql.includes(';')?db.exec(sql):db.query(sql,args);};
  const pool={query,connect:async()=>({query,release(){}})};
  const app=express();const auth=(q,s,n)=>{q.session={login:'synthetic',role:'super',permissions:{adminLevel:'Admin'}};n();};
@@ -59,6 +60,15 @@ test('actual entry validation and BD-hours service accept E56 E57 E58 at Sasti o
   const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/scan-batches/equipment-assignment-check?'+params);
   const result=await response.json();assert.equal(response.status,200,JSON.stringify(result));assert.equal(result.eligible,true);assert.equal(result.entryValidation.eligible,true);assert.equal(result.hours.length,3);assert.ok(result.hours.every(row=>row.eligible),JSON.stringify(result));
  }
+ const snapshot={assets,transfers:history,masterRevision:'7'};
+ const scanInput={assetId:'56',shiftId:'601',location:source,bookDate:'2026-12-10',shiftHours:8,entryTransfers:history,breakdownRows:[]};
+ calls.length=0;
+ assert.equal((await service.readHours(scanInput,snapshot)).breakdownHours,0);
+ assert.equal(calls.length,1,'one selected-master read without reloading the fleet');
+ await assert.rejects(service.readHours({...scanInput,bookDate:'2026-12-13'},snapshot),/not assigned/);
+ calls.length=0;
+ await service.readHours(scanInput,{...snapshot,masterRevision:'6'});
+ assert.equal(calls.length,2,'a changed master revision requires fresh identity matching');
  assert.equal(transferReads,6,'each diagnostic request reads one transfer snapshot shared with every hours check');
  await assert.rejects(service.readHours({assetId:'56',shiftId:'601',location:source,bookDate:'2026-12-13',shiftHours:8,entryTransfers:history,breakdownRows:[]}),/not assigned/);
  assert.ok(!calls.some(sql=>/^(?:INSERT|UPDATE|DELETE|ALTER|CREATE)\b/i.test(sql.trim())),calls.join('\n'));

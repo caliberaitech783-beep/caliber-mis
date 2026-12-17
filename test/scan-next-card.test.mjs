@@ -17,11 +17,11 @@ test('next correction follows the visible queue and skips completed or processin
 const source=readFileSync(new URL('../src/bulk-card-scanning.jsx',import.meta.url),'utf8');
 const handler=source.slice(source.indexOf(' const review=async'),source.indexOf(' const posted=cards.filter',source.indexOf(' const review=async'))).trim().replace(/^const review=/,'').replace(/;$/,'');
 const persistHandler=source.slice(source.indexOf(' const persistCorrections='),source.indexOf(' useEffect(()=>{',source.indexOf(' const persistCorrections=')));
-function harness({switchBatch=false,mismatch=false,busy=0,refreshFail=false,fail=false,postFail=false,autosaving=false,last=false,contextBlocked=false}={}){
- const current={...card('1'),batch_id:'test'},next=card('2'),visible=last?[current]:[current,next],events=[];
+function harness({ack=null,switchBatch=false,mismatch=false,busy=0,refreshFail=false,fail=false,postFail=false,autosaving=false,last=false,contextBlocked=false}={}){
+ const current={...card('1'),revision:1,batch_id:'test'},next=card('2'),visible=last?[current]:[current,next],events=[];
  const location={href:'https://example.test/?batch=test&card=1&scanView=review#scan'};
- const dirtyRef={current:true},selectedRevision={current:'1:1'};
- const scope={activeRef:{current:'test'},isBusyAutoSaveError,autoSaveWithBusyRetry:(fn,opts)=>autoSaveWithBusyRetry(fn,{...opts,sleep:async()=>{if(switchBatch)scope.activeRef.current="other"}}),setRefreshNotice:v=>events.push(['refresh',v]),SmartSelect: "select",contextBlocked,groupFilter:'brown',card:current,savingRef:{current:autosaving},autoSavingRef:{current:null},setNotice:v=>events.push(['notice',v]),setSavedCardId:()=>{},setBusy:v=>events.push(['busy',v]),setProgress:v=>events.push(['progress',v]),setError:v=>events.push(['error',v]),api:async(path,config)=>{events.push([config.method==='PUT'?'put':'post',path,JSON.parse(config.body)]);if(fail)throw Error('Save failed');if(config.method==='POST'){if(busy-->0)throw Object.assign(Error('Busy'),{transient:true});if(postFail)throw Error('Equipment is not assigned to this site');return {record:{id:9,book_no:'TEST/0001',data:{scanCardId:mismatch?"other":current.id,scanBatchId:'test'}},archive:null};}return {revision:2};},draft:{},draftRef:{current:{}},editBaseline:{current:{}},selectedCardRef:{current:current.id},setDraft:()=>{},mergeScanCorrections,saveScanCorrections,editRevision:{current:1},checked:false,noTrips:false,localStorage:{removeItem:()=>{}},draftKey:id=>id,setDirty:()=>{},dirtyRef,load:async()=>{events.push(['load']);if(refreshFail)throw Object.assign(Error('Busy'),{transient:true});return visible.map(row=>row.id===current.id&&!postFail&&!mismatch?{...row,status:'posted'}:row);},batch:{id:'test'},cardsView:{current:{cards:visible}},setConnectionError:v=>events.push(['connection',v]),list:async()=>events.push(['list']),nextScanReviewCard,remainingScanCards,applySavedScanCard,setCards:()=>{},setResults:()=>{},setArchiveResult:()=>{},filtered:visible,setAutosaveStatus:()=>{},selectedRevision,setSelected:id=>events.push(['selected',id]),window:{location,history:{replaceState:(_a,_b,url)=>{location.href=new URL(url,location.href).href;}}},reviewPage:true,navigateReview:()=>events.push(['overview'])};
+ const dirtyRef={current:!ack},selectedRevision={current:'1:1'};
+ const scope={savedCorrection:{current:ack},activeRef:{current:'test'},isBusyAutoSaveError,autoSaveWithBusyRetry:(fn,opts)=>autoSaveWithBusyRetry(fn,{...opts,sleep:async()=>{if(switchBatch)scope.activeRef.current="other"}}),setRefreshNotice:v=>events.push(['refresh',v]),SmartSelect: "select",contextBlocked,groupFilter:'brown',card:current,savingRef:{current:autosaving},autoSavingRef:{current:null},setNotice:v=>events.push(['notice',v]),setSavedCardId:()=>{},setBusy:v=>events.push(['busy',v]),setProgress:v=>events.push(['progress',v]),setError:v=>events.push(['error',v]),api:async(path,config)=>{events.push([config.method==='PUT'?'put':'post',path,JSON.parse(config.body)]);if(fail)throw Error('Save failed');if(config.method==='POST'){if(busy-->0)throw Object.assign(Error('Busy'),{transient:true});if(postFail)throw Error('Equipment is not assigned to this site');return {record:{id:9,book_no:'TEST/0001',data:{scanCardId:mismatch?"other":current.id,scanBatchId:'test'}},archive:null};}return {revision:2};},draft:{},draftRef:{current:{}},editBaseline:{current:{}},selectedCardRef:{current:current.id},setDraft:()=>{},mergeScanCorrections,saveScanCorrections,editRevision:{current:1},checked:false,noTrips:false,localStorage:{removeItem:()=>{}},draftKey:id=>id,setDirty:()=>{},dirtyRef,load:async()=>{events.push(['load']);if(refreshFail)throw Object.assign(Error('Busy'),{transient:true});return visible.map(row=>row.id===current.id&&!postFail&&!mismatch?{...row,status:'posted'}:row);},batch:{id:'test'},cardsView:{current:{cards:visible}},setConnectionError:v=>events.push(['connection',v]),list:async()=>events.push(['list']),nextScanReviewCard,remainingScanCards,applySavedScanCard,setCards:()=>{},setResults:()=>{},setArchiveResult:()=>{},filtered:visible,setAutosaveStatus:()=>{},selectedRevision,setSelected:id=>events.push(['selected',id]),window:{location,history:{replaceState:(_a,_b,url)=>{location.href=new URL(url,location.href).href;}}},reviewPage:true,navigateReview:()=>events.push(['overview'])};
  return {run:new Function(...Object.keys(scope),persistHandler+'return ('+handler+')')(...Object.values(scope)),events,location,selectedRevision,dirtyRef};
 }
 test('successful explicit save advances after persistence and updates the card link',async()=>{
@@ -159,4 +159,17 @@ test('a mismatched record cannot confirm the selected card',async()=>{
  assert.equal(h.events.filter(([k])=>k==='load').length,1);
  assert.ok(h.events.some(([k,v])=>k==='error'&&v.includes('could not be confirmed')));
  assert.ok(!h.events.some(([k])=>['selected','overview'].includes(k)));
+});
+
+test('Save & Next reuses only the unchanged acknowledged correction and still waits for posting',async()=>{
+ const ack={id:'1',revision:1,draft:'{}'};
+ const h=harness({ack});await h.run('save');
+ assert.deepEqual(h.events.filter(([k])=>['put','post','selected'].includes(k)).map(([k])=>k),['post','selected']);
+ assert.equal(h.events.find(([k])=>k==='post')[2].revision,1);
+ const refused=harness({ack,postFail:true});await refused.run('save');
+ assert.ok(!refused.events.some(([k])=>k==='selected'));
+ for(const change of [{id:'2'},{revision:2},{draft:'{"changed":true}'}]){
+  const changed=harness({ack:{...ack,...change}});await changed.run('save');
+  assert.ok(changed.events.some(([k])=>k==='put'));
+ }
 });

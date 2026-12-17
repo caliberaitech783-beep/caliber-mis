@@ -6,6 +6,26 @@ import {pulseMachineKey,pulseMachineKeys} from '../../shared/pulse-machine-key.m
 const round=n=>Math.round(n*1000)/1000;
 const epoch=v=>{if(!v)return NaN;const s=String(v).trim();return Date.parse(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?$/.test(s)?s.replace(' ','T')+'+05:30':s)};
 const identity=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+// Scan saves share an immutable Pulse mirror. Keep feed order and duplicates,
+// and let a replacement array discard the entire index automatically.
+const sitesByFeed=new WeakMap();
+export function scanBreakdownsAtSite(rows,site){
+ let groups=sitesByFeed.get(rows);
+ if(!groups){
+  groups=new Map();
+  const names=new Map();
+  for(const row of rows){
+   if(row.archivedAt||row.vehicleIdle===true)continue;
+   if(!names.has(row.site))names.set(row.site,canonicalSiteName(row.site));
+   const key=names.get(row.site);
+   if(!groups.has(key))groups.set(key,[]);
+   groups.get(key).push(row);
+  }
+  sitesByFeed.set(rows,groups);
+ }
+ return groups.get(canonicalSiteName(site))||[];
+}
+
 export function summarizePulseHours({rows,date,site,asset,shift,shiftHours,runningHours,portion,now=Date.now()}){
  const time=String(shift?.startTime||shift?.start||'');if(!/^\d{2}:\d{2}(?::\d{2})?$/.test(time))throw new Error('Shift Master start time is missing.');
  const shiftStart=epoch(date+' '+time),start=portion?.start??shiftStart,end=portion?.end??(shiftStart+Number(shiftHours)*3600000);if(!Number.isFinite(start)||(isLmv(asset)?!Number.isFinite(end)||Number(shiftHours)<0:!validShiftHours(shiftHours,{...shift,site})))throw new Error('Select a valid date and shift.');

@@ -84,9 +84,9 @@ test('callers without staleMs keep the old rules: a 30 s copy, one shared read, 
 
 test('the saves read the transfer history before their lock and hand it to the BD hours read inside it',()=>{
  const scan=readFileSync(new URL('../server/routes/bulk-card-scanning.mjs',import.meta.url),'utf8');
- assert.match(scan,/return \{transfers,attach,equipment:/);
+ assert.match(scan,/return \{transfers,attach,masterRevision,equipment:/);
  // The automatic save and Save all: both in-lock BD hours reads carry the transfers.
- assert.equal(scan.match(/readHours\(\{\.\.\.input,client:c,entryTransfers:masters\.transfers\}\)/g)?.length,2);
+ assert.equal(scan.match(/readHours\(\{\.\.\.input,client:c,entryTransfers:masters\.transfers\}(?:,masters)?\)/g)?.length,2);
  assert.doesNotMatch(scan,/readHours\(\{\.\.\.input,client:c\}\)/);
  const vlb=readFileSync(new URL('../server/routes/vlb-batches.mjs',import.meta.url),'utf8');
  assert.match(vlb,/const entryTransfers=logBookOps\.readTransfers\?await logBookOps\.readTransfers\(\):undefined;\r?\n\s*const record=await batchTransaction/);
