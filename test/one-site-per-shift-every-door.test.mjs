@@ -49,7 +49,7 @@ test('every statement that writes a card is known, so a new door cannot skip the
 
 test('each door that changes who, when or where runs the rule, and the rule reads past the site wall',()=>{
  const rule=read('server/rules/driver-one-site-per-shift.mjs');
- assert.match(rule,/withoutRowSecurityRequest\(\(\)=>activeBookReader\(client\)\.query\(OTHER_CARDS_SQL/,'the other site\'s cards are read as the server, never as the login');
+ assert.match(rule,/withoutRowSecurityRequest\(\(\)=>fewCardsReader\(client\)\.query\(OTHER_CARDS_SQL/,'the other site\'s cards are read as the server, never as the login');
  assert.match(rule,/await holdPeople\(client,data,batchShift\(duty\.code\)\);\s*const \{rows\}=await withoutRowSecurityRequest/,'the person is held before the cards are read');
  const book=read('server/routes/log-book.mjs');
  assert.match(book,/const elsewhere=await otherSiteSameShift\(client,data,recordId\);if\(elsewhere\)fail\(/,'card save and scan save (resolveLogBookData)');

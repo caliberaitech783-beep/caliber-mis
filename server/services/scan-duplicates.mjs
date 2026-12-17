@@ -1,4 +1,4 @@
-import {activeBookReader} from '../../shared/active-log-books.mjs';
+import {activeBookReader,fewCardsReader} from '../../shared/active-log-books.mjs';
 import {operationalScanSql} from '../../shared/operational-start.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {cardMachineKey,separatorCorrectedKey} from '../../shared/scan-machine-rules.mjs';
@@ -161,7 +161,7 @@ export async function findContentDuplicate(client,kind,card,batch,{bookDate,door
  const siblings=(await activeBookReader(client).query(`SELECT c.id,c.batch_id,b.name AS batch_name,c.ordinal,c.raw_fields,c.draft,l.book_no FROM mis_scan_cards c JOIN mis_scan_batches b ON b.id=c.batch_id LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.deleted_at IS NULL WHERE c.batch_id=ANY($1::uuid[]) AND c.id<>$2 AND c.duplicate_of IS NULL AND c.status NOT IN('rejected','posted') AND c.draft->>'bookDate'=$3 AND regexp_replace(upper(COALESCE(NULLIF(c.draft->>'aFormNo',''),c.draft->>'jobCardNo','')),'[^A-Z0-9]','','g')=$4 AND (c.created_at<$5 OR (c.created_at=$5 AND c.id<$2)) ORDER BY c.created_at,c.id`,[batches.map(b=>b.id),card.id,bookDate,number,card.created_at])).rows;
  const sibling=duplicateSibling(siblings.map(row=>decodeScanRow(row)).filter(row=>scanDoorKey(row,kind)===doorKey),batches,shiftOf,current,sameShiftOnly);
  if(sibling)return {kind:'card',...originalSummary(sibling)};
- const savedRows=(await activeBookReader(client).query(`SELECT l.id,l.book_no,l.data,l.data->>'scanCardId' AS scan_card_id,l.data->>'scanBatchId' AS scan_batch_id FROM mis_log_books l WHERE l.book_type=$1 AND l.book_date=$2 AND l.deleted_at IS NULL AND ${await savedNumberSql(client)}=$3 AND COALESCE(l.data->>'scanCardId','')<>$4`,[batch.expected_context?.logBookKind==='lmv'?'lmv':kind,bookDate,number,card.id])).rows;
+ const savedRows=(await fewCardsReader(client).query(`SELECT l.id,l.book_no,l.data,l.data->>'scanCardId' AS scan_card_id,l.data->>'scanBatchId' AS scan_batch_id FROM mis_log_books l WHERE l.book_type=$1 AND l.book_date=$2 AND l.deleted_at IS NULL AND ${await savedNumberSql(client)}=$3 AND COALESCE(l.data->>'scanCardId','')<>$4`,[batch.expected_context?.logBookKind==='lmv'?'lmv':kind,bookDate,number,card.id])).rows;
  const savedKeys=savedDoorKeys(door||scanDoorValue(card),kind,doorKey);
  const matching=savedRows.filter(row=>savedKeys.has(cardMachineKey(row.data?.door||row.data?.doorText,kind)));
  const saved=matching.find(row=>!(sameShiftOnly&&otherShift(row.data,shiftOf))&&!isShiftContinuation(row.data,current));

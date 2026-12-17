@@ -1,4 +1,4 @@
-import {activeBookReader} from '../../shared/active-log-books.mjs';
+import {activeBookReader,fewCardsReader} from '../../shared/active-log-books.mjs';
 import {cardShiftHourLimit} from '../../shared/site-shift-hours.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {VLB_SHIFT_KMR_LIMIT} from '../../shared/trip-card-rules.mjs';
@@ -27,7 +27,7 @@ async function assertVlbDriverShiftHmr(client,data,recordId){
  const caliberId=String(data.caliberId??'').trim().toUpperCase();
  // A dummy ID is many temporary drivers, so their hours are not one person's.
  if(!limit||(!employeeId&&!caliberId)||cardHasDummyEmployee(data))return;
- const {rows}=await activeBookReader(client).query(`SELECT id,book_no,site,asset_id,data FROM mis_log_books
+ const {rows}=await fewCardsReader(client).query(`SELECT id,book_no,site,asset_id,data FROM mis_log_books
   WHERE book_type='vehicle' AND book_date=$1 AND deleted_at IS NULL
     AND ($2::bigint IS NULL OR id<>$2::bigint)
     AND (($3<>'' AND data->>'employeeId'=$3)
@@ -55,7 +55,7 @@ export async function assertCombinedShiftMeters(client,kind,data,recordId=null,b
     JOIN mis_vlb_batches b ON b.id=e.batch_id
     WHERE e.batch_id=$1 AND l.book_type=$2 AND l.book_date=$3 AND l.asset_id=$4 AND l.deleted_at IS NULL
       AND ($5::bigint IS NULL OR l.id<>$5::bigint)`,[batchId,kind,data.bookDate,data.assetId,recordId])
-  :await activeBookReader(client).query(`SELECT id,book_no,site,data,NULL::text AS batch_name FROM mis_log_books
+  :await fewCardsReader(client).query(`SELECT id,book_no,site,data,NULL::text AS batch_name FROM mis_log_books
     WHERE book_type=$1 AND book_date=$2 AND asset_id=$3 AND deleted_at IS NULL
       AND ($4::bigint IS NULL OR id<>$4::bigint)`,[kind,data.bookDate,data.assetId,recordId]);
  const site=canonicalSiteName(data.location),shift=vlbRecordShift(data);
