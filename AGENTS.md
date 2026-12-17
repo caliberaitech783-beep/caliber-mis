@@ -32,7 +32,19 @@ The owner requires deployment and read-only E56/E57/E58 checks without reducing 
 
 # Drill Log Books follow the card date too (17 December 2026)
 
-User, 17 December 2026, on cards still being entered after a machine was transferred: told that DLB alone still judged a drill by its site today, "Haan, DLB fix karo". The DLB save (`POST /api/drill-log-books` in `server/routes/log-book.mjs`), the drill list on its screen (`src/drill-log-book.jsx`) and the batch's DLB machine list (`batchVehicles` in `server/rules/batch-vehicles.mjs`, read by Lock DLB, Close batch and answers by hand) now use the one entry-date policy below. On the transfer date both sites take the card, so both batches of that date ask for the drill, as vehicles do. A saved card keeps its own rig in the list when it is edited. ELB and LMV machines in the batch's machine list are still placed by their site today; their cards already follow the card date. `test/dlb-transfer-dates.test.mjs` checks it.
+User, 17 December 2026, on cards still being entered after a machine was transferred: told that DLB alone still judged a drill by its site today, "Haan, DLB fix karo". The DLB save (`POST /api/drill-log-books` in `server/routes/log-book.mjs`), the drill list on its screen (`src/drill-log-book.jsx`) and the batch's DLB machine list (`batchVehicles` in `server/rules/batch-vehicles.mjs`, read by Lock DLB, Close batch and answers by hand) now use the one entry-date policy below. On the transfer date both sites take the card, so both batches of that date ask for the drill, as vehicles do. A saved card keeps its own rig in the list when it is edited. ELB and LMV machines in the batch's machine list follow it too since the same day (next section). `test/dlb-transfer-dates.test.mjs` checks it.
+
+# The batch's machine list follows the batch date in every book (17 December 2026)
+
+The batch page's machine list, which Lock LMV, Lock DLB and Close batch check, placed ELB and LMV machines by their site today. A machine transferred on 10 Dec was asked for in the destination's 8 Dec batch, where no card of it can be saved, and not in the source's. `batchVehicles` (`server/rules/batch-vehicles.mjs`) now places every machine by the one entry-date policy below: the source through the transfer date, the destination from it, both on that date.
+
+- **The ELB list stored by an open batch**: `elbFleetRows` drops, on reading, a line whose machine was at another site on the batch's date, unless an ELB is saved on it or it loaded a tipper (trips above 0). The stored line is not deleted. The source's open batch gets its machine on the next read, as any missing machine does, so an open batch can ask for a machine it did not ask for before.
+- **Closed batches** read the master as it is: their list, trips and report do not change. A closed batch that is reopened follows the dates.
+- **Loaders are still counted from the tipper cards.** `holdCleared` (`server/rules/vlb-two-stage.mjs`) releases a loader or ELB hold at the machine's site on the batch date or its site today (`transferCurrentSite`), so a transfer dated after the batch still releases the hold it was made for. `buildMachineSnapshot` tries the same two sites for a trip that only names its machine. A vehicle's own hold (`vlb_door`) goes by the batch date alone, as since 13 Dec. A transfer still waiting for its approvals counts from its date, so it also releases a loader hold.
+- **Answers by hand** are judged by the same list in every book; until now only VLB was, so a drill that had left was listed at the source (section above) but its answer refused.
+- Lock LMV, Lock DLB and the answers are handed the transfer history the page reads (Pulse's, else the stored one), so a lock does not disagree with the page.
+- A machine whose transfer record lacks a date, source or destination, or that came back with no return transfer, is not asked for at its site, because its card is refused there too.
+- `test/elb-lmv-batch-transfer-dates.test.mjs` checks it.
 
 # One entry-date policy (17 December 2026)
 

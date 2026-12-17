@@ -38,13 +38,10 @@ export async function readBatchMachineAnswers(client,batch){
  return rows;
 }
 
-async function answerAssets(client,batch,book,ids,transfers){
- if(book==='vlb'){
-  const assets=await batchVehicles(client,batch,undefined,transfers);
-  return new Map(assets.map(asset=>[asset.id,asset]));
- }
- const {rows}=await client.query("SELECT id::text AS id,record_data FROM master_records WHERE master_name='Equipment master' AND id=ANY($1::bigint[])",[ids]);
- return new Map(rows.map(row=>[row.id,row.record_data]));
+// Every book by the machine's site on the batch's date, as the batch page lists it (VLB 13 Dec 2026, the others 17 Dec 2026).
+async function answerAssets(client,batch,transfers){
+ const assets=await batchVehicles(client,batch,undefined,transfers);
+ return new Map(assets.map(asset=>[asset.id,asset]));
 }
 
 async function checkMachine(client,batch,assetId,book,transfers){
@@ -52,7 +49,7 @@ async function checkMachine(client,batch,assetId,book,transfers){
  if(book==='lmv'&&lmvExcludedFromBatch(batch))fail(LMV_NOT_IN_SHIFT_B,409);
  if(book==='dlb'&&dlbExcluded(batch))fail(DLB_NOT_IN_BATCH,409);
  if(!ANSWER_BOOKS.includes(book))fail('Only a VLB, ELB, LMV or DLB machine takes an answer here.',400);
- const asset=(await answerAssets(client,batch,book,[assetId],transfers)).get(String(assetId));
+ const asset=(await answerAssets(client,batch,transfers)).get(String(assetId));
  const issue=answerMachineIssue(asset,{site:batch.site,book});
  if(issue)fail(issue,409);
  return asset;
@@ -92,7 +89,7 @@ export async function saveBulkAnswers(client,batch,input={},actor,transfers){
  if(batch.closed_at)fail('Batch '+batch.name+' is closed. Reopen it before changing a machine answer.',409);
  if(book==='lmv'&&lmvExcludedFromBatch(batch))fail(LMV_NOT_IN_SHIFT_B,409);
  if(book==='dlb'&&dlbExcluded(batch))fail(DLB_NOT_IN_BATCH,409);
- const found=await answerAssets(client,batch,book,ids,transfers);
+ const found=await answerAssets(client,batch,transfers);
  const refused=ids.map(id=>({id,asset:found.get(id),issue:answerMachineIssue(found.get(id),{site:batch.site,book})})).filter(one=>one.issue);
  if(refused.length){
   const names=refused.slice(0,10).map(one=>(one.asset?.door||one.asset?.doorNo||one.id)+': '+one.issue).join(' ');
