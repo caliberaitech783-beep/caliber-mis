@@ -700,7 +700,13 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
    const shiftRow=masters.find(row=>String(row.id)===String(data.shiftId)&&row.master_name==='Shift Master');
    const asset=assetRow?.record_data,employee=employeeRow?.record_data,shift=shiftRow?.record_data;
    if(!asset||!isDrillMachine(asset))fail('Select a drill machine from the Equipment Master.');
-   if(canonicalSiteName(asset.currentLocation||asset.site||asset.location)!==canonicalSiteName(data.location))fail('The selected drill machine is not assigned to this location.');
+   // The drill's site is the one it had on the card's date, by the transfer rule every other book uses (17 Dec 2026), never
+   // its site today: a drill transferred since still takes its earlier cards at the site it left. Read before the
+   // transaction, with the whole master, so a door two sites share is not taken as this drill's transfer.
+   {const entryMasters=(await pool.query('SELECT id,master_name,record_data FROM master_records WHERE master_name=ANY($1::text[])',[['Equipment master','Vehicle transfers']])).rows;
+    const entryTransfers=await readEntryTransfers(pool,pulseMasterSync,entryMasters.filter(row=>row.master_name==='Vehicle transfers').map(row=>row.record_data),{allowLocalFallback:true});
+    const dated=attachTransferHistory(entryMasters.filter(row=>row.master_name==='Equipment master').map(row=>({...row.record_data,id:String(row.id)})),entryTransfers).find(row=>row.id===String(data.assetId));
+    requireEntrySiteOnDate(dated||{...asset,id:String(data.assetId)},dated?.transferHistory||[],data.location,data.bookDate);}
    if(!employee||!employeeAtLocation(employee,data.location,data.bookDate))fail('Select an operator assigned to this location.');
    if(!shift||canonicalSiteName(shift.site||shift.siteName)!==canonicalSiteName(data.location))fail('Select a shift assigned to this location.');
    let workOrder=null;
