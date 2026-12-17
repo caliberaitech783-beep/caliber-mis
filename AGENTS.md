@@ -1,3 +1,12 @@
+# Card upload: the picture comparison runs on the workers (17 December 2026)
+
+Owner, 17 December 2026, after the freeze log named it (39 of 59 freezes since the release of 2e62769 had `POST /api/scan-batches/:id/cards` running): "Fix the card upload".
+
+- **Why it held the server**: every upload is compared with every live card of its date and site (`findVisualDuplicate`, `closestFingerprint`), with an alignment search on each: about 10 ms of CPU a card, so 3 s for 300 cards of one site and day, on the main thread, while the entry's transaction and locks were open and every other page waited.
+- **Now** the comparison runs on the fingerprint workers (`closestFingerprintInWorker`, `pool.closest` in `server/services/scan-fingerprint-pool.mjs`; the worker answers `{closest}` jobs with `closestIndex`). Only the fingerprints travel; the answer (closest card, distance, duplicate / suspect / different) is exactly the main thread's. A worker that cannot start or stops does the work in this thread, as for the fingerprint.
+- Not changed: what counts as a duplicate, the locks and their order, the fingerprint itself. Never move the comparison back onto the main thread.
+- `test/scan-upload-gate.test.mjs` checks it.
+
 # Slow VLB pages: the dashboard's re-check and the freeze log (17 December 2026)
 
 Owner, 17 December 2026: "fix the slow VLB batch pages too" (Card auto-save, Open scan batch and Open batch over 3 s in the release speed review). The live log of that afternoon showed the server's event loop held for about a third of the time (211 freezes in 8 minutes, 160 s), while the Log Book dashboard's Caliber ID Re-check was asked 221 times: it judges every date since 1 Nov afresh each time an administrator opens the dashboard.
