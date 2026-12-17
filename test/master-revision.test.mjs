@@ -67,3 +67,12 @@ test('a write that changes nothing keeps the masters in memory',async t=>{
  assert.equal(reads,2,'a real change reloads');
  assert.equal(changed.rows.find(row=>Number(row.id)===1).record_data.door,'V1 moved');
 });
+
+// Startup tests run the schema block of server.mjs on its own, so server.mjs holds this SQL as plain text.
+test('server.mjs installs exactly the master revision SQL of master-revision.mjs',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+ const words=text=>text.replace(/\s+/g,' ').trim();
+ assert.ok(words(server).includes(words(MASTER_REVISION_SQL)),'server.mjs and master-revision.mjs differ');
+ assert.doesNotMatch(server,/CREATE TRIGGER master_records_revision_trigger/);
+});
