@@ -15,7 +15,7 @@
 import {randomBytes,randomUUID} from 'node:crypto';
 import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
 import {APPROVAL_FROM,APPROVAL_LEVELS,LOCKED_LEVEL,FROZEN_HELP,isFrozenLevel,ALL_SITES,ATTENDANCE_LOCKED_SQLSTATE,approvalUntil,levelInfo,levelLabel,siteKey,siteLabel,siteRegion,normalScope,scopeCovers,
- approversFor,approverRoles,canApprove,groupDays,reconcileDay,approveDay,sendBackDay,resumeDay,approvalSummaryMessages,dayHistory,BATCH_HISTORY_ACTIONS,summaryButtons,nextKeyboard,lockedMessage,sentBackMessage,callbackData,parseCallback,displayDate,
+ approversFor,approverRoles,canApprove,groupDays,DAY_ORDER_FROM,earlierWaiting,heldBy,orderRefusal,reconcileDay,approveDay,sendBackDay,resumeDay,approvalSummaryMessages,dayHistory,BATCH_HISTORY_ACTIONS,summaryButtons,nextKeyboard,lockedMessage,sentBackMessage,callbackData,parseCallback,displayDate,
  UNLOCK_REASON_MIN,unlockDay,unlockOtpMessage,unlockedMessage,knownSites,withNoWorkDays,noBatchDates,markNoWorkDay,noWorkSignature,indiaDate} from '../../shared/attendance-approval.mjs';
 import {VTC_TRAINING_REASON,OD_REASON} from '../../shared/vtc-training.mjs';
 
@@ -119,7 +119,7 @@ const asState=row=>row&&{level:Number(row.level),status:row.status,signature:row
 // quietMinutes / maxWaitMinutes (owner, 29 Nov 2026: 20 days approved one by one came as 20 messages): the days of one site
 // and level wait until no day has reached that level for quietMinutes, or the first of them has waited maxWaitMinutes,
 // and then go in one message.
-export function createAttendanceApproval({pool,sendButtons=null,sendText=null,deliverOtp=null,salaryLocked=null,now=()=>Date.now(),env=process.env,log=console.error,notifyDelayMs=NOTIFY_DELAY_MS,quietMinutes=10,maxWaitMinutes=30}){
+export function createAttendanceApproval({pool,sendButtons=null,sendText=null,deliverOtp=null,salaryLocked=null,now=()=>Date.now(),env=process.env,log=console.error,notifyDelayMs=NOTIFY_DELAY_MS,quietMinutes=10,maxWaitMinutes=30,dayOrderFrom=DAY_ORDER_FROM}){
  let schema=null;
  const ensure=()=>schema??=pool.query(ATTENDANCE_APPROVAL_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -131,9 +131,11 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
   const names=new Map();for(const {record_data:u} of rows){const login=lower(u?.login);if(login)names.set(login,String(u.name||u.employeeName||u.login||'').trim()||login);}
   return names;
  }
- async function readBatches(db,{site=null,date=null}={}){
+ async function readBatches(db,{site=null,date=null,from=null,before=null}={}){
   const params=[APPROVAL_FROM,until()];let extra='';
   if(date){params.push(date);extra=` AND book_date=$${params.length}`;}
+  if(from){params.push(from);extra+=` AND book_date>=$${params.length}::date`;}
+  if(before){params.push(before);extra+=` AND book_date<$${params.length}::date`;}
   const {rows}=await db.query(`SELECT id,site,book_date::text AS report_date,shift,closed_at,closure_revision,lower(COALESCE(creator_login,created_by,amendment_by,'')) AS created_by
    FROM mis_vlb_batches WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date BETWEEN $1::date AND $2::date${extra}`,params);
   const batches=rows.map(r=>({id:r.id,site:r.site,reportDate:r.report_date,shift:r.shift,closedAt:r.closed_at,closureRevision:Number(r.closure_revision||0),createdBy:r.created_by}));
@@ -148,18 +150,30 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
  }
  async function savedDays(db){return new Map((await db.query('SELECT *,book_date::text AS date FROM mis_attendance_days WHERE book_date BETWEEN $1::date AND $2::date',[APPROVAL_FROM,until()])).rows.map(r=>[r.site_key+'|'+r.date,r]));}
  // The live "No work at site" marks of the window, of one site and date when asked.
- async function readNoWork(db,{site=null,date=null}={}){
+ async function readNoWork(db,{site=null,date=null,from=null,before=null}={}){
   const params=[APPROVAL_FROM,until()];let extra='';
   if(site){params.push(siteKey(site));extra+=` AND site_key=$${params.length}`;}
   if(date){params.push(date);extra+=` AND book_date=$${params.length}::date`;}
+  if(from){params.push(from);extra+=` AND book_date>=$${params.length}::date`;}
+  if(before){params.push(before);extra+=` AND book_date<$${params.length}::date`;}
   const {rows}=await db.query(`SELECT id,site_key,book_date::text AS date,site,reason,marked_by,marked_name,marked_at FROM mis_attendance_no_work
    WHERE removed_at IS NULL AND book_date BETWEEN $1::date AND $2::date${extra}`,params);
   return rows.map(r=>({id:r.id,site:r.site,siteKey:r.site_key,date:r.date,reason:r.reason,markedBy:r.marked_by,markedName:r.marked_name,markedAt:r.marked_at}));
  }
  // Every day of the window: the batch days, and the dates Site HR marked "No work at site".
- async function allDays(db,{site=null,date=null}={}){
-  return withNoWorkDays(groupDays(await readBatches(db,{site,date})),await readNoWork(db,{site,date}));
+ async function allDays(db,{site=null,date=null,from=null,before=null}={}){
+  return withNoWorkDays(groupDays(await readBatches(db,{site,date,from,before})),await readNoWork(db,{site,date,from,before}));
  }
+ // Days in date order (owner, 17 Dec 2026): date → {level, open} of one site's days, for earlierWaiting. saved: Map
+ // "siteKey|date" → the day's line. A day with a batch open stands at Site HR, whatever its line says.
+ const levelsOf=(key,days,saved)=>{
+  const out=new Map();
+  for(const day of days)if(day.siteKey===key)out.set(day.date,{level:day.ready?Number(saved.get(key+'|'+day.date)?.level)||1:1,open:!day.ready});
+  return out;
+ };
+ const ordered=date=>date>dayOrderFrom;
+ // The earlier dates of the site that hold this date at this level and that its approver cannot clear in date order.
+ const holdOf=(key,date,level,days,saved)=>ordered(date)?heldBy(earlierWaiting({date,level,levels:levelsOf(key,days,saved),from:dayOrderFrom}),level):[];
 
  // The raw site spellings of a day (batches, cards, Present entries) go into mis_attendance_locked_sites: the triggers
  // then refuse every change of that day. Called from Site HR's approval on (the freeze) and for the Directors' lock.
@@ -235,15 +249,17 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
  async function notifyDue(){
   if(!sendButtons)return {sent:0};
   await ensure();
-  const list=await approvers(),saved=[...(await savedDays(pool)).values()].filter(r=>r.status==='waiting'&&Number(r.level)<LOCKED_LEVEL);
+  const list=await approvers(),lines=await savedDays(pool),saved=[...lines.values()].filter(r=>r.status==='waiting'&&Number(r.level)<LOCKED_LEVEL);
   if(!saved.length||!list.length)return {sent:0};
   const already=new Set((await pool.query('SELECT site_key,book_date::text AS date,level,signature,login FROM mis_attendance_messages WHERE book_date BETWEEN $1::date AND $2::date',[APPROVAL_FROM,until()])).rows
    .map(r=>[r.site_key,r.date,r.level,r.signature,r.login].join('|')));
-  const batchesByDay=new Map((await allDays(pool)).map(d=>[d.siteKey+'|'+d.date,d]));
+  const windowDays=await allDays(pool),batchesByDay=new Map(windowDays.map(d=>[d.siteKey+'|'+d.date,d]));
   // login → chat, read once for every login that is due somewhere.
   const due=new Map();
   for(const row of saved.sort((a,b)=>a.date.localeCompare(b.date))){
    const day=batchesByDay.get(row.site_key+'|'+row.date);if(!day||day.signature!==row.signature)continue;
+   // Held by an earlier date this approver cannot clear (owner, 17 Dec 2026): sent once that date has moved on.
+   if(holdOf(row.site_key,row.date,Number(row.level),windowDays,lines).length)continue;
    for(const login of approversFor(list,row.site,row.level)){
     if(already.has([row.site_key,row.date,row.level,row.signature,login].join('|')))continue;
     const key=[login,row.site_key,row.level].join('|');
@@ -341,6 +357,13 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
    const list=await approvers(client);
    const level=action==='resume'?1:before.level;
    if(!canApprove(list,who,row.site,level))throw fail(403,`Only ${levelLabel(level)} of ${row.site} can ${action==='back'?'send this day back':'approve this day'} now.`);
+   // Days in date order (owner, 17 Dec 2026): every earlier date of the site must be past this level first.
+   if(action==='approve'&&ordered(date)){
+    const earlier=await allDays(client,{site:row.site,from:dayOrderFrom,before:date});
+    const lines=(await client.query('SELECT book_date::text AS date,level FROM mis_attendance_days WHERE site_key=$1 AND book_date>=$2::date AND book_date<$3::date',[key,dayOrderFrom,date])).rows;
+    const waiting=earlierWaiting({date,level:before.level,levels:levelsOf(key,earlier,new Map(lines.map(r=>[key+'|'+r.date,r]))),from:dayOrderFrom});
+    if(waiting.length)throw fail(409,orderRefusal({site:row.site,date,waiting}));
+   }
    after=action==='approve'?approveDay(before,{login:who,name,at,source}):action==='back'?sendBackDay(before,{login:who,name,at,source,reason}):resumeDay(before,{login:who,name,at,source});
    await saveDay(client,{...day,site:row.site},after,at);
    // Frozen from Site HR's approval on (owner, 29 Nov 2026); the Directors' approval adds any new spelling.
@@ -533,8 +556,10 @@ export function createAttendanceApproval({pool,sendButtons=null,sendText=null,de
    days:days.filter(visible).map(day=>{
     const state=asState(saved.get(day.siteKey+'|'+day.date));
     const level=state?.level||1,status=state?.status||(day.ready?'waiting':'not_ready');
+    // The earlier dates that hold this one (owner, 17 Dec 2026: days in date order).
+    const held=status==='waiting'&&level<LOCKED_LEVEL?holdOf(day.siteKey,day.date,level,days,saved).map(one=>({date:one.date,level:one.level,noBatch:one.noBatch,open:one.open})):[];
     return {site:day.site,siteKey:day.siteKey,region:siteRegion(day.site),date:day.date,batches:day.batches.length,open:day.open,shifts:day.batches.map(b=>b.shift),noWork:day.noWork||null,
-     level,status,corrected:Boolean(state?.corrected),sentBack:state?.sentBack||null,trail:state?.trail||[],lockedAt:state?.lockedAt||null,
+     level,status,held,corrected:Boolean(state?.corrected),sentBack:state?.sentBack||null,trail:state?.trail||[],lockedAt:state?.lockedAt||null,
      mine:status==='waiting'&&level<LOCKED_LEVEL&&canApprove(list,who,day.site,level)||['sent_back','unlocked'].includes(status)&&canApprove(list,who,day.site,1),
      approvers:Object.fromEntries(APPROVAL_LEVELS.map(l=>[l.level,approversFor(list,day.site,l.level)]))};
    })};
