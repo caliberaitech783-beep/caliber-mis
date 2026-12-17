@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {APPROVAL_LEVELS,LOCKED_LEVEL,isFrozenLevel,summaryButtons,unlockDay,approvalUntil,approversFor,groupDays,reconcileDay,approveDay,sendBackDay,normalScope,parseCallback,approvalMessage,approvalSummaryMessages,SUMMARY_DAYS_PER_MESSAGE,nextKeyboard,
- withNoWorkDays,noBatchDates,markNoWorkDay,summaryDayLine,dayHistory} from '../shared/attendance-approval.mjs';
+ withNoWorkDays,noBatchDates,markNoWorkDay,summaryDayLine,dayHistory,earlierWaiting,heldBy,orderRefusal,siteKey as siteKeyOf} from '../shared/attendance-approval.mjs';
 import {createAttendanceApproval} from '../server/routes/attendance-approval.mjs';
 import {describeServerError} from '../server/middleware/server-error-response.mjs';
 import {misRequestAllowed,misPageAllowed} from '../shared/mis-application-access.mjs';
@@ -674,4 +674,57 @@ test('the day names who closed its batches, and a card read that fails is said, 
  await f.db.exec('ALTER TABLE mis_log_books RENAME TO gone');
  assert.deepEqual((await f.approval.dayDetail({site:'Sasti OC',date:'2026-11-18'})).summary,{failed:true});
  assert.match(source('src/attendance-approval.jsx'),/Cards could not be read just now/);
+});
+
+// Owner, 17 Dec 2026, Dudhichua East OC: 10-12 went past Site HR and Office HR while 05-12 to 09-12 still waited at Site HR
+// ("before closing 1 to 9 user directly close 10th day batch?"). From 1 Dec 2026 a date is approved at a level only when
+// every earlier date of its site is past that level; an earlier date with no batch holds it too, until it is marked.
+test('the rule: earlier dates hold a later one, an empty date stands at Site HR, November is not held',()=>{
+ const levels=new Map([['2026-12-01',{level:2}],['2026-12-02',{level:1}],['2026-12-04',{level:1,open:true}]]);
+ const waiting=earlierWaiting({date:'2026-12-05',level:2,levels});
+ assert.deepEqual(waiting.map(w=>w.date),['2026-12-01','2026-12-02','2026-12-03','2026-12-04'],'same level and lower, empty and open');
+ assert.deepEqual(heldBy(waiting,2).map(w=>w.date),['2026-12-02','2026-12-03','2026-12-04'],'the same level is cleared by approving in date order');
+ assert.match(orderRefusal({site:'Sasti OB',date:'2026-12-05',waiting}),/Days are approved in date order: Sasti OC · 05-12-2026 waits for the days before it: 02-12 still at Site HR; 01-12 still at Office HR; 04-12 with a batch open; 03-12 with no batch \(make its batches, or Site HR marks it "No work at site"\)/);
+ assert.deepEqual(earlierWaiting({date:'2026-12-01',level:1,levels:new Map()}),[],'1 Dec waits for nothing');
+ assert.deepEqual(earlierWaiting({date:'2026-12-03',level:1,levels:new Map([['2026-12-01',{level:5}],['2026-12-02',{level:2}]])}),[]);
+});
+
+test('days are approved in date order at every level, on the screen and on Telegram',async()=>{
+ const f=await fixture(()=>({env:{ATTENDANCE_APPROVAL_UNTIL:'2026-12-31'}}));
+ f.clock.now=Date.parse('2026-12-17T06:00:00Z');
+ for(const date of ['2026-12-01','2026-12-02','2026-12-03','2026-12-05'])
+  await f.db.query("INSERT INTO mis_vlb_batches(id,site,book_date,shift,closed_at,creator_login) VALUES($1,'Sasti OC',$2,'Shift I','2026-12-16T00:00:00Z','maker1')",['d'+date,date]);
+ await f.approval.reconcile();
+ const sitehr=(date,login='sasti.hr')=>f.approval.act({site:'Sasti OC',date,action:'approve',login,source:'MIS'});
+
+ await assert.rejects(sitehr('2026-12-03'),/Days are approved in date order: Sasti OC · 03-12-2026 waits for the days before it: 01-12, 02-12 still at Site HR/);
+ const shown=(await f.approval.overview({login:'sasti.hr'})).days.filter(d=>d.date>='2026-12-01');
+ assert.deepEqual(shown.map(d=>[d.date,d.held.map(h=>h.date)]),[['2026-12-01',[]],['2026-12-02',[]],['2026-12-03',[]],['2026-12-05',['2026-12-04']]],
+  'Site HR clears 01 to 03 in date order; 05-12 waits for 04-12, which has no batch');
+ // Telegram offers Site HR 01 to 03, not 05-12 while 04-12 has no batch.
+ await f.approval.notifyDue();
+ const toSiteHr=async()=>(await f.db.query("SELECT book_date::text AS date FROM mis_attendance_messages WHERE login='sasti.hr' AND book_date>='2026-12-01' ORDER BY 1")).rows.map(r=>r.date);
+ assert.deepEqual(await toSiteHr(),['2026-12-01','2026-12-02','2026-12-03']);
+ // "Approve all" goes oldest first, so a run of days at one level is approved in one go; 05-12 is refused.
+ const all=await f.approval.actMany({site:'Sasti OC',dates:['2026-12-05','2026-12-03','2026-12-02','2026-12-01'],action:'approve',login:'sasti.hr',source:'MIS'});
+ assert.deepEqual(all.done.map(d=>d.date),['2026-12-01','2026-12-02','2026-12-03']);
+ assert.match(all.failed[0].error,/04-12 with no batch/);
+ await f.approval.markNoWork({site:'Sasti OC',date:'2026-12-04',reason:'Mine closed for a strike',login:'sasti.hr'});
+ assert.equal((await sitehr('2026-12-05')).level,2,'once 04-12 is marked, 05-12 goes on');
+ await f.approval.idle();
+
+ // Office HR: the same order. The Dudhichua case: 02-12 is back at Site HR (reopened) while 03-12 is past it.
+ await assert.rejects(sitehr('2026-12-02','office.hr'),/01-12 still at Office HR/);
+ await sitehr('2026-12-01','office.hr');
+ await f.db.query("UPDATE mis_attendance_days SET level=1,status='waiting' WHERE site_key=$1 AND book_date='2026-12-02'",[siteKeyOf('Sasti OC')]);
+ await assert.rejects(sitehr('2026-12-03','office.hr'),/02-12 still at Site HR/);
+ const office=(await f.approval.overview({login:'office.hr'})).days.find(d=>d.date==='2026-12-03');
+ assert.deepEqual(office.held.map(h=>[h.date,h.level]),[['2026-12-02',1]],'the screen says what it waits for');
+ // A Telegram button of 03-12 sent to Office HR before 02-12 went back is refused the same way.
+ const button=(await f.db.query("SELECT id FROM mis_attendance_messages WHERE login='office.hr' AND book_date='2026-12-03'")).rows[0];
+ assert.ok(button,'03-12 was offered to Office HR while 01 and 02 were at Office HR too');
+ assert.match((await f.approval.handleTelegramCallback({data:'att:'+button.id+':a',logins:['office.hr'],chatId:'chat-office.hr'})).answer,/03-12: Days are approved in date order.*02-12 still at Site HR/);
+ assert.equal((await f.db.query("SELECT level FROM mis_attendance_days WHERE book_date='2026-12-03'")).rows[0].level,2,'not approved');
+ // November is not held: 18-11 is approved while 1 to 17 Nov have no batch.
+ assert.equal((await sitehr('2026-11-18')).level,2);
 });

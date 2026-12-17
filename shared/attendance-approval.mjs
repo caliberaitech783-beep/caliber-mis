@@ -185,6 +185,39 @@ export function noBatchDates({days=[],sites=[],from,to}){
  return out;
 }
 const addDay=date=>new Date(Date.parse(date+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+
+// Days go up in date order (owner, 17 Dec 2026, Dudhichua East OC: 10-12 was approved by Site HR and Office HR while
+// 05-12 to 09-12 still waited at Site HR: "before closing 1 to 9 user directly close 10th day batch?"). A site's date is
+// approved at a level only when every earlier date of the site, from DAY_ORDER_FROM, is past that level. An earlier date
+// with no batch and no "No work at site" mark, or with a batch open, stands at Site HR, so it holds every later date
+// until its batches are closed or Site HR marks it (owner's choice, the same day). November 2026 is not held: its
+// salary was made before this rule.
+export const DAY_ORDER_FROM='2026-12-01';
+// levels: Map date → {level, open} of one site: every date that has a batch day or a mark (open = a batch of it is open).
+// → the earlier dates (from `from`) not past `level` yet, oldest first: [{date,level,noBatch,open}].
+export function earlierWaiting({date,level,levels=new Map(),from=DAY_ORDER_FROM}){
+ const out=[];
+ if(!date)return out;
+ for(let day=from;day<date;day=addDay(day)){
+  const one=levels.get(day);
+  const at=one?(one.open?1:Number(one.level)||1):1;
+  if(at<=Number(level))out.push({date:day,level:at,noBatch:!one,open:Boolean(one?.open)});
+ }
+ return out;
+}
+// The earlier dates that this approver cannot clear by approving in date order: a lower level, an open batch, no batch.
+export const heldBy=(waiting,level)=>waiting.filter(one=>one.noBatch||one.open||one.level<Number(level));
+const shortList=dates=>dates.length>6?`${dates.slice(0,6).map(d=>fmtDate(d).slice(0,5)).join(', ')} and ${dates.length-6} more`:dates.map(d=>fmtDate(d).slice(0,5)).join(', ');
+// The refusal when a date is approved before the dates before it.
+export function orderRefusal({site,date,waiting}){
+ const parts=[];
+ const none=waiting.filter(w=>w.noBatch).map(w=>w.date),open=waiting.filter(w=>w.open).map(w=>w.date);
+ const byLevel=new Map();for(const w of waiting)if(!w.noBatch&&!w.open)(byLevel.get(w.level)||byLevel.set(w.level,[]).get(w.level)).push(w.date);
+ for(const [level,dates] of [...byLevel].sort((a,b)=>a[0]-b[0]))parts.push(`${shortList(dates)} still at ${levelLabel(level)}`);
+ if(open.length)parts.push(`${shortList(open)} with a batch open`);
+ if(none.length)parts.push(`${shortList(none)} with no batch (make its batches, or Site HR marks it "No work at site")`);
+ return `Days are approved in date order: ${siteLabel(site)} · ${fmtDate(date)} waits for the days before it: ${parts.join('; ')}.`;
+}
 export const indiaDate=ms=>new Date(Number(ms)+330*60000).toISOString().slice(0,10);
 // Site HR marks the date: the mark and Site HR's approval in one step, so the day waits at Office HR, frozen.
 export function markNoWorkDay(saved,{login,name,at,source,reason,signature}){

@@ -19,7 +19,15 @@ function statusText(day){
  if(day.status==='sent_back')return pill('Sent back','#A32D2D');
  if(day.status==='unlocked')return pill(day.sentBack?.source==='OTP from RHR'?'🔓 Unlocked by RHR OTP':'🔓 Reopened by Director OTP','#A32D2D');
  if(day.status==='not_ready')return pill(day.open?`${day.open} batch open`:'Batch reopened','#5F5E5A');
- return pill(`At ${levelLabel(day.level)}${isFrozenLevel(day.level)?' · 🔒 frozen':''}${day.corrected?' (corrected)':''}`,'#854F0B');
+ const at=pill(`At ${levelLabel(day.level)}${isFrozenLevel(day.level)?' · 🔒 frozen':''}${day.corrected?' (corrected)':''}`,'#854F0B');
+ return day.held?.length?<>{at}<small className="cr-sub">⏸ {heldText(day)}</small></>:at;
+}
+// Days in date order (owner, 17 Dec 2026): a day waits while an earlier date of its site is behind it.
+const isHeld=day=>Boolean(day?.held?.length);
+function heldText(day){
+ const first=day.held[0],more=day.held.length-1;
+ const why=first.noBatch?'has no batch':first.open?'has a batch open':`is at ${levelLabel(first.level)}`;
+ return `Waits for ${displayDate(first.date).slice(0,5)}${more?` and ${more} more earlier date${more===1?'':'s'}`:''}: ${displayDate(first.date).slice(0,5)} ${why}. Days are approved in date order.`;
 }
 function levelCell(day,level){
  if(day.status==='not_ready')return '—';
@@ -114,7 +122,7 @@ export default function AttendanceApproval({session,ReportSection}){
   finally{setActing(false);}
  };
  const approveAllMine=async()=>{
-  const mine=siteDays.filter(d=>d.mine&&d.status==='waiting');
+  const mine=siteDays.filter(d=>d.mine&&d.status==='waiting'&&!isHeld(d));
   if(!mine.length)return;
   if(!window.confirm(`Approve ${mine.length} day(s) of ${mine[0].site} waiting for you?`))return;
   setActing(true);setError('');setNotice('');let done=0;
@@ -179,7 +187,7 @@ export default function AttendanceApproval({session,ReportSection}){
   </div>}
   {/* The OTP was taken: the dates are no longer selected, so the result is written where the box was. */}
   {site&&selectedFrozen.length===0&&reopened&&<p className="am-notice" role="status"><strong>{reopened}</strong></p>}
-  {site&&siteDays.some(d=>d.mine&&d.status==='waiting')&&<div className="cr-actions"><button type="button" disabled={acting} onClick={()=>void approveAllMine()}>Approve all {siteDays.filter(d=>d.mine&&d.status==='waiting').length} day(s) waiting for me</button></div>}
+  {site&&siteDays.some(d=>d.mine&&d.status==='waiting'&&!isHeld(d))&&<div className="cr-actions"><button type="button" disabled={acting} onClick={()=>void approveAllMine()}>Approve all {siteDays.filter(d=>d.mine&&d.status==='waiting'&&!isHeld(d)).length} day(s) waiting for me</button></div>}
   {site&&siteNoBatch.length>0&&<NoBatchDates key={'nb-'+site} site={siteName} dates={siteNoBatch} headers={headers} busy={acting}
    onMarked={async text=>{setError('');setNotice(text);await load();}} onError={setError}/>}
   {day&&<ReportSection key={'aa-day-'+site+date} reportKey="Attendance approval day" title={`Step 3 · ${day.site} · ${displayDate(day.date)}`} category="attendance-approval-day" dataReady={Boolean(detail)} recordDateFilter={false}
@@ -194,8 +202,9 @@ export default function AttendanceApproval({session,ReportSection}){
   {day&&<div className="cr-embedded" aria-label="Day actions">
    {detail?.batches?.length>0&&<p className="cr-note">Batches: {detail.batches.map(b=>`${b.shift}${b.closed?'':' (open)'} by ${b.createdBy||'—'}`).join(' · ')}</p>}
    <p className="cr-note">Approvers: {APPROVAL_LEVELS.map(l=>`${l.label}: ${(day.approvers[l.level]||[]).join(', ')||'not set'}`).join(' · ')}</p>
+   {isHeld(day)&&<p className="cr-note" role="status">⏸ {heldText(day)}</p>}
    {day.mine&&day.status==='waiting'&&<div className="cr-actions">
-    <button type="button" disabled={acting} onClick={()=>void act('approve')}>Approve {displayDate(day.date)} as {levelLabel(day.level)}</button>
+    <button type="button" disabled={acting||isHeld(day)} onClick={()=>void act('approve')}>Approve {displayDate(day.date)} as {levelLabel(day.level)}</button>
     {!isFrozenLevel(day.level)&&<>
      <input value={reason} onChange={e=>setReason(e.target.value)} placeholder="Reason to send back" maxLength={500} style={{minWidth:260}}/>
      <button type="button" disabled={acting} onClick={()=>void act('back')}>Send back</button>
