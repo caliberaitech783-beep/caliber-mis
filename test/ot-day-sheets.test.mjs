@@ -15,7 +15,7 @@ test('Dhruv-1: one Summary sheet with every duty in bulk, then the count by date
  assert.deepEqual(sheets.map(s=>s.name),['Summary','Count by date'],'no sheet per date any more');
  const [summary,count]=sheets;
  assert.equal(summary.headerRows[0][0],'OT AND MANPOWER · Dhruv-1 · Summary (every duty row of the dates)');
- assert.match(summary.headerRows[1][0],/^Majri OC · 01-11-2026 to 03-11-2026 · VLB, ELB and LMV · All categories · every duty, OT colour on the coloured ones · 6 duty rows · 5 people · 1 red · 1 orange · 1 brown REVIEW$/);
+ assert.match(summary.headerRows[1][0],/^Majri OC · 01-11-2026 to 03-11-2026 · VLB, ELB, LMV and DLB · All categories · every duty, OT colour on the coloured ones · 6 duty rows · 5 people · 1 red · 1 orange · 1 brown REVIEW$/);
  assert.equal(summary.headerRows[2][0],'SHIFT A: 2 duty rows · 2 people · 1 brown REVIEW | SHIFT B: 2 duty rows · 2 people · 1 red | SHIFT C: 1 duty row · 1 person · 1 orange | DAY: 1 duty row · 1 person | NIGHT: 0 duty rows · 0 people');
  // Every duty once, numbered 1 to 6, by date, then Shift A, B, C, Day, Night, then colour; no bands or repeated headings.
  assert.deepEqual(summary.rows.map(r=>[r[0],r[1],r[12],r[4]]),[
