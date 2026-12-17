@@ -2,7 +2,7 @@ import {canonicalSiteName} from './site-location.mjs';
 
 const clean=value=>String(value??'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
 const currentSite=asset=>asset.transferCurrentSite||asset.currentLocation||asset.site||asset.location||'';
-const date=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))?String(value):'';
+const date=value=>{const text=String(value||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(text))return '';const stamp=Date.parse(text+'T00:00:00Z');return Number.isFinite(stamp)&&new Date(stamp).toISOString().slice(0,10)===text?text:'';};
 
 // Confirmed operational history (20 Nov 2026): these two Jayant machines were
 // transferred to Dudhichua only after the 17 Nov log-book date. Their short
@@ -111,12 +111,44 @@ export function unrecordedReturn(asset={},transfers=[]){
  return last&&canonicalSiteName(last.destination)!==current?{current,destination:last.destination,transferDate:last.transferDate}:null;
 }
 
+// One calendar policy for selectors, scan review, validation, saves and BD hours.
+// An outgoing source gets the whole transfer month through its transfer date, even
+// when another transfer brought it to that source later in the same month.
+export function entryAssignmentPeriods(asset={},transfers=[]){
+ const active=t=>(!t.status||t.status==='Completed'||PENDING.has(String(t.status).trim()));
+ const moves=transfersInOrder(transfers.filter(t=>transferForAsset(t,asset)&&active(t)&&date(t.transferDate)&&canonicalSiteName(t.source)&&canonicalSiteName(t.destination)&&canonicalSiteName(t.source)!==canonicalSiteName(t.destination)));
+ const periods=[];let start=null;
+ for(const move of moves){
+  const month=move.transferDate.slice(0,7)+'-01';
+  periods.push({site:move.source,start:start===null?null:start<month?start:month,end:move.transferDate});
+  start=move.transferDate;
+ }
+ if(moves.length)periods.push({site:moves.at(-1).destination,start,end:null});
+ else if(currentSite(asset))periods.push({site:currentSite(asset),start:null,end:null});
+ const confirmed=confirmedSiteHistory.find(rule=>confirmedSiteOnDate(asset,rule.site,rule.through)===true);
+ if(confirmed){
+  const after=new Date(Date.parse(confirmed.through+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+  for(const period of periods)if(canonicalSiteName(period.site)!==canonicalSiteName(confirmed.site)&&(period.start===null||period.start<after))period.start=after;
+  periods.push({site:confirmed.site,start:null,end:confirmed.through});
+ }
+ return periods.filter(period=>period.start===null||period.end===null||period.start<=period.end);
+}
+export function entryDateEligibility(asset={},transfers=[],site='',bookDate=''){
+ const target=canonicalSiteName(site),day=date(bookDate);
+ if(!target||!day)return {eligible:false,code:'ENTRY_DATE_REQUIRED',message:'Select a valid site and entry date.'};
+ const historyIssue=transfers.some(t=>transferForAsset(t,asset)&&(!t.status||t.status==='Completed'||PENDING.has(String(t.status).trim()))&&(!date(t.transferDate)||!canonicalSiteName(t.source)||!canonicalSiteName(t.destination)));
+ if(historyIssue)return {eligible:false,code:'TRANSFER_HISTORY_REQUIRED',message:'Transfer history needs checking: a transfer date, source or destination is missing or invalid.'};
+ const eligible=entryAssignmentPeriods(asset,transfers).some(period=>canonicalSiteName(period.site)===target&&(period.start===null||period.start<=day)&&(period.end===null||day<=period.end));
+ if(!eligible&&target===canonicalSiteName(currentSite(asset))&&unrecordedReturn(asset,transfers))return {eligible:false,code:'TRANSFER_HISTORY_REQUIRED',message:'Transfer history needs checking: the current master site has no recorded return transfer for this entry date.'};
+ return eligible?{eligible:true,code:'ENTRY_SITE_ALLOWED',message:''}:{eligible:false,code:'ASSET_ENTRY_DATE_SITE',message:'This asset was not assigned to this site on the selected entry date. The source may enter from the 1st of the transfer month through the transfer date; the destination from that date onward.'};
+}
+export function requireEntrySiteOnDate(asset,transfers,site,bookDate){
+ const decision=entryDateEligibility(asset,transfers,site,bookDate);
+ if(!decision.eligible)throw Object.assign(new Error(decision.message),{status:400,code:decision.code});
+ return decision;
+}
 export function enterableAtSiteOnDate(asset={},transfers=[],site='',bookDate=''){
- if(assetAtSiteOnDate(asset,transfers,site,bookDate))return true;
- const target=canonicalSiteName(site),day=date(bookDate),gap=unrecordedReturn(asset,transfers);
- if(!target||!day||!gap||confirmedSiteOnDate(asset,site,day)!==null)return false;
- if(day>=gap.transferDate)return target===gap.current||target===canonicalSiteName(gap.destination);
- return assetAtSiteOnDate({...asset,transferCurrentSite:gap.destination},transfers,site,day);
+ return entryDateEligibility(asset,transfers,site,bookDate).eligible;
 }
 
 export function assetForSiteOnDate(asset,site,bookDate){

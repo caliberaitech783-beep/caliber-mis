@@ -21,18 +21,15 @@ test('later and return transfers retain inclusive dates without reopening a site
  assert.throws(()=>logBookAssignment(windows,'Sasti','2026-12-21','06:00',8),/not assigned/);
 });
 
-test('a machine the master holds where no transfer brought it back is never hidden everywhere',()=>{
- // VPC82, 11 Dec 2026: 12 Nov Dudhichua to Jayant, 13 Nov back to Dudhichua, master says Jayant.
+test('the current master cannot reopen a source period without a recorded return',()=>{
  const history=[{...move,source:'Dudhichua OC',destination:'Jayant OC',transferDate:'2026-11-12'},{...move,source:'Jayant OC',destination:'Dudhichua OC',transferDate:'2026-11-13'}];
  const machine={...asset,currentLocation:'Jayant OC',transferHistory:history};
- for(const date of ['2026-11-13','2026-12-11'])for(const site of ['Jayant OC','Dudhichua OC']){
-  assert.equal(assetForSiteOnDate(machine,site,date).location,site,site+' '+date);
-  assert.equal(logBookAssignment(assignmentWindows(machine,history),site,date,'06:00',8),null);
+ for(const date of ['2026-11-14','2026-12-11']){
+  assert.notEqual(assetForSiteOnDate(machine,'Jayant OC',date).location,'Jayant OC');
+  assert.throws(()=>logBookAssignment(assignmentWindows(machine,history),'Jayant OC',date,'06:00',8),/not assigned/);
+  assert.equal(assetForSiteOnDate(machine,'Dudhichua OC',date).location,'Dudhichua OC');
  }
- assert.equal(assetForSiteOnDate(assetForSiteOnDate(machine,'Jayant OC','2026-12-11'),'Jayant OC','2026-12-11').location,'Jayant OC');
- assert.equal(assetForSiteOnDate(machine,'Jayant OC','2026-11-11').location,'Unassigned');
- assert.equal(assetForSiteOnDate(machine,'Sasti OC','2026-12-11').location,'Jayant OC');
- assert.throws(()=>logBookAssignment(assignmentWindows(machine,history),'Sasti OC','2026-12-11','06:00',8),/not assigned/);
+ for(const date of ['2026-11-01','2026-11-11','2026-11-13'])assert.equal(assetForSiteOnDate(machine,'Jayant OC',date).location,'Jayant OC');
 });
 
 test('two transfers of one date are read as a chain, whatever order they are listed in',()=>{

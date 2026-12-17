@@ -1,3 +1,11 @@
+# One entry-date policy (17 December 2026)
+
+All vehicle entry paths use entryAssignmentPeriods / entryDateEligibility / requireEntrySiteOnDate in shared/equipment-transfer-history.mjs. For every active transfer the source may enter from the 1st of that transfer month through its transfer date, inclusive, even if an incoming transfer reached that intermediate source later in the same month. The destination starts on the transfer date. Earlier valid historical assignments remain available. Approval/submission/master-update dates never set the boundary. Physical fleet reconciliation keeps its separate physical timeline.
+
+The dated selector, scan gate, manual/scan validation and saves, batch equipment entry and BD-hours eligibility use this policy. A save's transfer snapshot is passed to all its checks and hours lookup; do not re-read Pulse inside its transaction. Never treat the presence of any transfer windows as permission or swallow an assignment error in BD hours. Signature 8 refreshes old scan holds. The read-only Diagnostics check exercises entry-date validation and actual BD-hours reads at every site shift without updating a card, draft or entry. Tests: test/entry-date-consistency.test.mjs (E56/E57/E58, Sasti, 10/11 Dec, successive transfers, later approvals and negative boundaries).
+
+This supersedes the earlier generic unrecordedReturn entry exception: the current master cannot reopen a source period without a recorded return. An incomplete transfer record or an unrecorded return gives a transfer-history-needs-checking error. Keep physical fleet history unchanged.
+
 # A trip row loaded nothing on this card holds no transfer (16 December 2026)
 
 Dudhichua OC, 16 December 2026 (report "VPC46 Batch Lock Issue"): Lock VLB of CMLL/DUDHICHUA OC/9TH-DEC-26/S1/B01 waited on "Awaiting transfer: VPC46-80102 from Jayant OC (1 card, 1 trips)", and deleting the trip did not clear it. Read on live: the first row of VLB_S/9TH-DEC26/S1/351 (door V463) was the unloading (05:29) of the trip the 8 Dec Shift C card VLB_S/8TH-DEC26/S3/328 loaded with Vpc 52; it was written "Vpc 46", which matched Jayant's VPC46 (no transfer history: never at Dudhichua). Clearing the name left the row linked to VPC46, so the hold stayed with no label. Owner: "fix this issue and it should not repeat again".
@@ -265,7 +273,7 @@ The log book options request and the manual save read vehicle transfer history f
 
 Source entries remain allowed from the start of the transfer month through the transfer date, inclusive. Destination entries start on the transfer date itself. Both sites may enter that date; eligibility follows the book date, not the transfer time, approval time or save time. This supersedes the earlier exact-time split for log-book entries. Existing valid historical assignments remain available. Shared assignment validation applies the same calendar rule to manual and scanned cards without shortening overnight shifts. Regression coverage: test/transfer-entry-dates.test.mjs and test/log-book-transfers.test.mjs.
 
-A machine the Equipment master holds at a site its latest completed transfer left (VPC82, TPC80 and V642-V644 at Jayant OC; the owner confirmed on 11 Dec 2026 they work there) takes cards at both sites from that transfer's date (`unrecordedReturn`), so it is never hidden everywhere. Fleet reconciliation is not changed by this.
+Historical note (superseded for entry on 17 Dec): unrecordedReturn previously reopened the master site. Entry now requires the common calendar policy above; physical reconciliation is unchanged.
 
 Two completed transfers of one date are read as a chain, each starting where the one before it ended (`transfersInOrder` in `shared/equipment-transfer-history.mjs`), never in the order they are listed. 12 Dec 2026: E57 and E58 (Lalpeth to Majri and Majri to Gauri Pauni, both dated 12 Nov) were refused at Gauri Pauni for every date because the two were read the wrong way round.
 

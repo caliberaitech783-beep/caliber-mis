@@ -13,6 +13,6 @@ export default function ScanEquipmentDateCheck({token}){
    <label>Book date<input required type="date" aria-label="Assignment check book date" value={bookDate} onChange={e=>{setBookDate(e.target.value);setResult(null);}}/></label>{' '}
    <label>Door number<input required aria-label="Assignment check door number" value={doorText} onChange={e=>{setDoorText(e.target.value);setResult(null);}}/></label>{' '}
    <button disabled={busy} type="submit">{busy?'Checking assignment…':'Check scan assignment'}</button></form>
-  {error&&<p role="alert">{error}</p>}{result&&<div role="status"><strong>{result.eligible?'Eligible for scan review':'Equipment needs review'}</strong><p>{result.doorText} · {result.location} · {result.bookDate}</p>{result.issues.map((issue,i)=><p key={i}>{issue.message}</p>)}</div>}
+  {error&&<p role="alert">{error}</p>}{result&&<div role="status"><strong>{result.eligible?'Eligible for scan review':'Equipment needs review'}</strong><p>{result.doorText} · {result.location} · {result.bookDate}</p><p>Entry-date validation: {result.entryValidation?.eligible?'Allowed':result.entryValidation?.message||'Needs checking'}</p>{result.hoursChecked&&<><p>BD hours: {result.hours.every(row=>row.eligible)?'Passed':'Needs checking'} ({result.hours.length} shifts checked)</p>{result.hours.map((row,i)=><p key={'hours-'+i}>{row.shift}: {row.eligible?'Allowed - BD hours '+row.breakdownHours:row.error}</p>)}</>}{result.issues.map((issue,i)=><p key={i}>{issue.message}</p>)}</div>}
  </details>;
 }

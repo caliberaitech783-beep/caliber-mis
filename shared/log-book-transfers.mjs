@@ -1,6 +1,6 @@
 import {canonicalSiteName} from './site-location.mjs';
 import {indiaDateTimeEpoch} from './report-date-range.mjs';
-import {transferForAsset,pendingTransfers,unrecordedReturn,transfersInOrder} from './equipment-transfer-history.mjs';
+import {transferForAsset,pendingTransfers,unrecordedReturn,transfersInOrder,entryAssignmentPeriods} from './equipment-transfer-history.mjs';
 
 const day=86400000;
 const hours=3600000;
@@ -9,29 +9,7 @@ const clockTime=value=>/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(value||''
 
 // Entry eligibility follows the book date, independent of transfer/approval times.
 export function entryAssignmentWindows(asset,transfers){
- // Transfers of one date are taken as a chain (transfersInOrder), never in the order they were listed.
- const moves=transfersInOrder(transfers.filter(t=>transferForAsset(t,asset)&&(!t.status||t.status==='Completed')).flatMap(t=>{
-  const at=indiaDateTimeEpoch(t.transferDate);
-  return canonicalSiteName(t.source)&&canonicalSiteName(t.destination)&&canonicalSiteName(t.source)!==canonicalSiteName(t.destination)&&Number.isFinite(at)
-   ?[{source:t.source,destination:t.destination,at,destinationAcceptedAt:t.destinationAcceptedAt,sourceApprovedAt:t.sourceApprovedAt}]:[];
- }),move=>move.at);
- const windows=[];
- let start=null;
- for(const move of moves){
-  windows.push({site:move.source,start,end:move.at+day,dateOnly:true});
-  start=move.at;
- }
- if(moves.length)windows.push({site:moves.at(-1).destination,start,end:null,dateOnly:true});
- // The Vehicle Master holds it at a site no transfer brought it to: that site enters from the last transfer.
- const gap=moves.length?unrecordedReturn(asset,transfers):null;
- if(gap)windows.push({site:gap.current,start:indiaDateTimeEpoch(gap.transferDate),end:null,dateOnly:true});
- for(const t of pendingTransfers(asset,transfers).sort((a,b)=>a.transferDate.localeCompare(b.transferDate)).slice(0,1)){
-  const cutoff=indiaDateTimeEpoch(t.transferDate)+day;
-  if(!moves.length)windows.push({site:t.source,start:null,end:cutoff,dateOnly:true});
-  for(const window of windows)if(canonicalSiteName(window.site)===canonicalSiteName(t.source)&&(window.end===null||window.end>cutoff))window.end=cutoff;
-  windows.push({site:t.destination,start:indiaDateTimeEpoch(t.transferDate),end:null,dateOnly:true});
- }
- return windows;
+ return entryAssignmentPeriods(asset,transfers).map(period=>({site:period.site,start:period.start===null?null:indiaDateTimeEpoch(period.start),end:period.end===null?null:indiaDateTimeEpoch(period.end)+day,dateOnly:true}));
 }
 
 // Physical fleet reconciliation retains its exact transfer boundaries.

@@ -1,3 +1,4 @@
+import {requireEntrySiteOnDate} from '../../shared/equipment-transfer-history.mjs';
 import {batchVehicles} from './batch-vehicles.mjs';
 import {normalizedSiteSql,siteSqlSpellings} from '../../shared/site-location-sql.mjs';
 import {activeBookReader} from '../../shared/active-log-books.mjs';
@@ -378,10 +379,11 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
  if(!shift)fail('No active Shift Master entry matches this batch shift at this site. Correct the Shift Master first.',409);
  const hours=isJayantSite({site:batch.site})?fleetShiftHours(shift):input.entryMode==='working-only'?(shiftHours||fleetShiftHours(shift)):shiftHours||(()=>{const start=text(shift.startTime||shift.start),end=text(shift.endTime||shift.end);const m=v=>{const p=v.match(/^(\d{1,2}):(\d{2})/);return p?Number(p[1])*60+Number(p[2]):null};const a=m(start),b=m(end);const span=a!==null&&b!==null?((b-a+1440)%1440)/60:8;return span===12?12:8;})();
  const asset=(await client.query("SELECT record_data FROM master_records WHERE master_name='Equipment master' AND id=$1",[assetId])).rows[0]?.record_data;
- const transfers=asset?(await client.query("SELECT record_data FROM master_records WHERE master_name='Vehicle transfers'")).rows.map(row=>row.record_data).filter(move=>transferForAsset(move,{...asset,id:assetId})):[];
+ const transfers=ops.entryTransfers??(asset?(await client.query("SELECT record_data FROM master_records WHERE master_name='Vehicle transfers'")).rows.map(row=>row.record_data).filter(move=>transferForAsset(move,{...asset,id:assetId})):[]);
  const shiftMasters=['day','night'].includes(input.manualShift)?(await client.query("SELECT id,record_data FROM master_records WHERE master_name='Shift Master'")).rows.map(row=>({...row.record_data,id:String(row.id)})):[];
  const window=manualShiftWindow({...input,location:batch.site,shiftHours:hours},shift,shiftMasters)||shift;
- const portion=logBookAssignment(assignmentWindows({...asset,id:assetId},transfers),batch.site,batch.report_date,window.startTime||window.start,hours);
+ requireEntrySiteOnDate({...asset,id:assetId},transfers,batch.site,batch.report_date);
+ const portion=null;
  const scheduled=portion?.partial?Math.round((portion.end-portion.start)/3600)/1000:hours;
  let pulse=null;
  if(input.entryMode==='working-only'){
@@ -402,7 +404,7 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
   idleHoursEntered:num(input.idleHours),meterGapReasons:input.meterGapReasons,batchId:batch.id,fleetTrips:elbTripCount(row),bookShiftCode:batch.shift};
  // The saved card this entry saves again (also a relief card sent twice): its reading is not compared with itself.
  const gapRecordId=additional?(input.requestKey?(await activeBookReader(client).query('SELECT id FROM mis_log_books WHERE request_key=$1 AND deleted_at IS NULL',[input.requestKey])).rows[0]?.id??null:null):row.logbook_id||null;
- const data=await ops.resolve(client,'equipment',body,{...(operatorSplit?{operatorSplit,enforceEmployeeSite:true}:{}),manualEntry:true,savedManualShift,savedShift,gapRecordId});
+ const data=await ops.resolve(client,'equipment',body,{transfers:ops.entryTransfers||transfers,...(operatorSplit?{operatorSplit,enforceEmployeeSite:true}:{}),manualEntry:true,savedManualShift,savedShift,gapRecordId});
  Object.assign(data,{shiftStatus:status,statusReason:body.statusReason,fleetTrips:elbTripCount(row),batchId:batch.id,bookShiftCode:batch.shift,entrySource:'batch-fleet'});
  if(workingHours!==null)data.totalWorkingHmr=workingHours;
  if(pulse){

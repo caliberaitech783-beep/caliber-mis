@@ -79,7 +79,7 @@ test('a vehicle the Pulse fleet no longer lists is judged by its transfer dates,
  assert.equal(issues(source,'2026-12-13').length,1);
  assert.equal(issues(source,'2026-11-11').length,1);
  assert.deepEqual(issues(destination,'2026-12-12'),[]);
- assert.equal(issues(destination,'2026-12-03').length,1);
+ assert.deepEqual(issues(destination,'2026-12-03'),[],'an outgoing source may enter from the 1st of its transfer month');
  // A machine with no transfer history is still unknown, wherever the stored master holds it.
  assert.equal(issues(majri,'2026-12-03','E9')[0].reason,'unknown-machine');
  // A fleet row for the same door always answers by itself: nothing is added beside it.
@@ -87,8 +87,8 @@ test('a vehicle the Pulse fleet no longer lists is judged by its transfer dates,
  assert.equal(scanFleetForEntryDate(listed,linked,{doorText:'E57',location:source,bookDate:'2026-12-03'}).length,listed.length);
  assert.deepEqual(issues(source,'2026-12-03','E57',listed),[]);
 });
-test('stored holds of vehicles that left the site are judged again (signature 7)',()=>{
+test('stored holds of vehicles that left the site are judged again (signature 8)',()=>{
  const draft={doorText:'E57',location:source,bookDate:'2026-12-03'};
- const previous=JSON.parse(scanFleetSignature(draft));assert.equal(previous[0],7);previous[0]=6;
+ const previous=JSON.parse(scanFleetSignature(draft));assert.equal(previous[0],8);previous[0]=7;
  assert.equal(scanFleetReviewNeedsRefresh({draft,raw_fields:{fleetReview:{signature:JSON.stringify(previous),issues:[{door:'E57'}],error:''}}},'reader'),true);
 });

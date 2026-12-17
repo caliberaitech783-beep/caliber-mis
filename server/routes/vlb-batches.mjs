@@ -523,7 +523,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   const record=await batchTransaction(req,async(client,batch)=>{
    if(!mayEnterFleet(batch,req.batchActor))fail('Only an MIS user or MIS administrator can enter machines for this batch.',403);
    const readHours=lockedReadHours(logBookOps.readHours&& (input=>logBookOps.readHours({...input,client,...(entryTransfers?{entryTransfers}:{})})),prefetched);
-   return saveFleetEntry(client,batch,req.params.assetId,req.body||{},req.batchActor.login,{allowEditSaved:Boolean(req.batchActor.mis||req.batchActor.admin||req.batchActor.siteEditor&&!batch.closed_at),resolve:logBookOps.resolve,insert:logBookOps.insert,applyHours:data=>logBookOps.applyHours(data,req.batchActor.login,readHours),readHours});
+   return saveFleetEntry(client,batch,req.params.assetId,req.body||{},req.batchActor.login,{entryTransfers,allowEditSaved:Boolean(req.batchActor.mis||req.batchActor.admin||req.batchActor.siteEditor&&!batch.closed_at),resolve:logBookOps.resolve,insert:logBookOps.insert,applyHours:data=>logBookOps.applyHours(data,req.batchActor.login,readHours),readHours});
   });
   // The machine list for the page is read after the commit (see actionAnswer).
   const pulseRows=await coveragePulseRows(req);const info=await actionAnswer(req,async(db,batch)=>stageDetails(db,batch,{assets:await batchVehicles(db,batch,await equipmentAssets(db),entryTransfers),pulseRows}));
