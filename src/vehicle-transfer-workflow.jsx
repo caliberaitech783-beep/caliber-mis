@@ -8,6 +8,7 @@ import SearchableSelect from './searchable-select.jsx';
 import TableSmartPrint from './table-smart-print.jsx';
 import './vehicle-transfer-workflow.css';
 import DateInput from "./date-input.mjs";
+import TemporaryTransfers from './temporary-transfers.jsx';
 
 const indiaDateInput = () => {
   const parts = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'})
@@ -124,6 +125,8 @@ export default function VehicleTransferWorkflow({session, Dialog, embedded = fal
   const [showForm, setShowForm] = useState(false);
   const [workingId, setWorkingId] = useState('');
   const [notice, setNotice] = useState('');
+  // Vehicle transfers move a machine for good; Temporary transfers lend it from one date to another (owner, 18 Dec 2026).
+  const [register, setRegister] = useState('permanent');
   const token = session?.token || localStorage.getItem('nerveCenterToken') || '';
   const load = async () => {
     setState((current) => ({...current, loading: true, error: ''}));
@@ -178,7 +181,13 @@ export default function VehicleTransferWorkflow({session, Dialog, embedded = fal
   const releaseCount = vehicleTransferViewRecords(state.records, VEHICLE_TRANSFER_VIEW.RELEASE).length;
   const acceptCount = vehicleTransferViewRecords(state.records, VEHICLE_TRANSFER_VIEW.ACCEPT).length;
   const printTitle = ['Vehicle transfers', activeView === VEHICLE_TRANSFER_VIEW.RELEASE ? 'Release Vehicle' : activeView === VEHICLE_TRANSFER_VIEW.ACCEPT ? 'Accept Vehicle' : 'All Transfers', query.trim() ? `search "${query.trim().slice(0, 30)}"` : ''].filter(Boolean).join(' · ');
+  const registerSwitch = <div className="vehicle-transfer-tabs vehicle-transfer-registers" role="tablist" aria-label="Transfer registers">
+    <button type="button" role="tab" aria-selected={register === 'permanent'} className={register === 'permanent' ? 'active' : ''} onClick={() => setRegister('permanent')}><ArrowRightLeft /> Vehicle transfers</button>
+    <button type="button" role="tab" aria-selected={register === 'temporary'} className={register === 'temporary' ? 'active' : ''} onClick={() => setRegister('temporary')}><Clock /> Temporary transfers</button>
+  </div>;
+  if (register === 'temporary') return <section className={`vehicle-transfer-workflow${embedded ? ' embedded' : ''}`}>{registerSwitch}<TemporaryTransfers session={session} Dialog={Dialog} /></section>;
   return <section className={`vehicle-transfer-workflow${embedded ? ' embedded' : ''}`}>
+    {registerSwitch}
     <header className="vehicle-transfer-heading"><div><span>CONTROLLED VEHICLE MOVEMENT</span><h1>Vehicle transfers</h1><p>MIS submission, source PM approval, destination MIS verification, PM acceptance, and Vehicle Master update in one register.</p></div><div><button type="button" className="secondary" onClick={load} disabled={state.loading}><RefreshCw /> Refresh</button>{state.capabilities.canSubmit && <button type="button" className="primary" onClick={() => setShowForm(true)}><Plus /> New transfer</button>}</div></header>
     <div className="vehicle-transfer-kpis">
       <article><ArrowRightLeft /><span>Total transfers</span><b>{counts.total}</b></article>

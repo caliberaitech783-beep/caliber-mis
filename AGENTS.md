@@ -83,6 +83,16 @@ The dated selector, scan gate, manual/scan validation and saves, batch equipment
 
 This supersedes the earlier generic unrecordedReturn entry exception: the current master cannot reopen a source period without a recorded return. An incomplete transfer record or an unrecorded return gives a transfer-history-needs-checking error. Keep physical fleet history unchanged.
 
+### Temporary Transfer master (owner, 18 Dec 2026)
+
+A machine lent to another site from one date to another, without a Vehicle transfer. Table `mis_temporary_transfers`; routes in `server/routes/temporary-transfers.mjs`; screen is the "Temporary transfers" tab of the Vehicle transfers page (`src/temporary-transfers.jsx`).
+
+- Only an `active` row counts. It reaches every entry check as one more row of the transfer list marked `temporary:true` (`withTemporaryTransfers` in `server/services/temporary-transfers.mjs`, added inside `readEntryTransfers` and the local fallbacks). `entryAssignmentPeriods` reads it: on the From and To dates both sites may enter the machine; on the dates between them only the destination may, and the lending site's batch does not ask for it. After the To date the machine is the lending site's again with nothing to record.
+- `transferForAsset` returns false for a temporary row, so the Vehicle Master site, physical fleet reconciliation and `unrecordedReturn` never see it. Use `temporaryTransfersFor` to read them.
+- Raised by an MIS User, MIS Manager or administrator of either site; approved by the lending site's Project Manager by OTP (same OTP controls as express transfers). At most 30 days. No two temporary transfers of one machine may share a date.
+- Saved cards are protected: a request is refused when the lending site already holds a card between the dates; the To date cannot be brought forward past, nor an approved transfer cancelled over, a card saved at the destination. A later To date needs the PM OTP again.
+- Old Pulse does not know temporary transfers; it keeps the machine at its own site.
+
 # A trip row loaded nothing on this card holds no transfer (16 December 2026)
 
 Dudhichua OC, 16 December 2026 (report "VPC46 Batch Lock Issue"): Lock VLB of CMLL/DUDHICHUA OC/9TH-DEC-26/S1/B01 waited on "Awaiting transfer: VPC46-80102 from Jayant OC (1 card, 1 trips)", and deleting the trip did not clear it. Read on live: the first row of VLB_S/9TH-DEC26/S1/351 (door V463) was the unloading (05:29) of the trip the 8 Dec Shift C card VLB_S/8TH-DEC26/S3/328 loaded with Vpc 52; it was written "Vpc 46", which matched Jayant's VPC46 (no transfer history: never at Dudhichua). Clearing the name left the row linked to VPC46, so the hold stayed with no label. Owner: "fix this issue and it should not repeat again".

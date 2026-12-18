@@ -4,7 +4,8 @@ import {normalizedSiteSql,siteSqlSpellings} from '../../shared/site-location-sql
 import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {dashboardActiveBooks as activeBatchBooks} from './dashboard-active-books.mjs';
 import {entryAssignmentWindows as assignmentWindows,logBookAssignment} from '../../shared/log-book-transfers.mjs';
-import {transferForAsset} from '../../shared/equipment-transfer-history.mjs';
+import {transferForAsset,temporaryTransfersFor} from '../../shared/equipment-transfer-history.mjs';
+import {activeTemporaryTransfers} from '../services/temporary-transfers.mjs';
 import {idleShiftHours} from '../../shared/breakdown-hours-source.mjs';
 import {validShiftHours,isJayantSite} from '../../shared/site-shift-hours.mjs';
 import {cardWorkingHmr,shareCardOperator,elbCardsNeedDuplicateReview} from '../../shared/log-book-shared-shift.mjs';
@@ -383,7 +384,7 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
  if(!shift)fail('No active Shift Master entry matches this batch shift at this site. Correct the Shift Master first.',409);
  const hours=isJayantSite({site:batch.site})?fleetShiftHours(shift):input.entryMode==='working-only'?(shiftHours||fleetShiftHours(shift)):shiftHours||(()=>{const start=text(shift.startTime||shift.start),end=text(shift.endTime||shift.end);const m=v=>{const p=v.match(/^(\d{1,2}):(\d{2})/);return p?Number(p[1])*60+Number(p[2]):null};const a=m(start),b=m(end);const span=a!==null&&b!==null?((b-a+1440)%1440)/60:8;return span===12?12:8;})();
  const asset=(await client.query("SELECT record_data FROM master_records WHERE master_name='Equipment master' AND id=$1",[assetId])).rows[0]?.record_data;
- const transfers=ops.entryTransfers??(asset?(await client.query("SELECT record_data FROM master_records WHERE master_name='Vehicle transfers'")).rows.map(row=>row.record_data).filter(move=>transferForAsset(move,{...asset,id:assetId})):[]);
+ const transfers=ops.entryTransfers??(asset?[...(await client.query("SELECT record_data FROM master_records WHERE master_name='Vehicle transfers'")).rows.map(row=>row.record_data).filter(move=>transferForAsset(move,{...asset,id:assetId})),...temporaryTransfersFor({...asset,id:assetId},await activeTemporaryTransfers(client))]:[]);
  const shiftMasters=['day','night'].includes(input.manualShift)?(await client.query("SELECT id,record_data FROM master_records WHERE master_name='Shift Master'")).rows.map(row=>({...row.record_data,id:String(row.id)})):[];
  const window=manualShiftWindow({...input,location:batch.site,shiftHours:hours},shift,shiftMasters)||shift;
  requireEntrySiteOnDate({...asset,id:assetId},transfers,batch.site,batch.report_date);

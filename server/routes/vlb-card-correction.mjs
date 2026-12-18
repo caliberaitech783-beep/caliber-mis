@@ -31,6 +31,7 @@ import {waivedMeters} from '../../shared/meter-fault.mjs';
 import {vlbCountedTrips} from '../../shared/vlb-trip-handover.mjs';
 import {validateTripEquipment} from '../../shared/trip-equipment-validation.mjs';
 import {attachTransferHistory,assetForSiteOnDate} from '../../shared/equipment-transfer-history.mjs';
+import {withTemporaryTransfers} from '../services/temporary-transfers.mjs';
 import {withEquipmentAliases} from '../../shared/equipment-aliases.mjs';
 import {drillJobMetrics} from '../../shared/drill-log-book.mjs';
 import {savedCardPages} from '../../shared/trip-card-sheet.mjs';
@@ -228,7 +229,7 @@ export function summaryProblems(card,touched){
 // A machine number written in a correction is read against Equipment Master like one typed on the entry screen.
 async function resolveMachines(client,kind,next,touched){
  if(!touched.machines.length&&!touched.summaryMachines.length)return;
- const historical=attachTransferHistory((await client.query("SELECT id,record_data FROM master_records WHERE master_name='Equipment master'")).rows.map(row=>({...row.record_data,id:String(row.id)})),(await client.query("SELECT record_data FROM master_records WHERE master_name='Vehicle transfers'")).rows.map(row=>row.record_data));
+ const historical=attachTransferHistory((await client.query("SELECT id,record_data FROM master_records WHERE master_name='Equipment master'")).rows.map(row=>({...row.record_data,id:String(row.id)})),await withTemporaryTransfers(client,(await client.query("SELECT record_data FROM master_records WHERE master_name='Vehicle transfers'")).rows.map(row=>row.record_data)));
  const assets=(await withEquipmentAliases(client,historical)).map(asset=>assetForSiteOnDate(asset,next.location,next.bookDate));
  const validation=validateTripEquipment(next,assets,{anySite:kind==='vehicle'&&twoStageEnabled()});
  const problems=[];

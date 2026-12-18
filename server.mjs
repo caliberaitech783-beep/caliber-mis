@@ -16,6 +16,7 @@ import {REPORT_LINK_WORDS,mayOpenReportLink,reportLinkDownload,reportLinkFileNam
 import {registerMisTelegram} from './server/routes/mis-telegram.mjs';
 import {registerReleaseNotice,RELEASE_NOTICE_PURPOSE} from './server/routes/release-notice.mjs';
 import {registerVehicleTransferExpress} from './server/routes/vehicle-transfer-express.mjs';
+import {registerTemporaryTransfers} from './server/routes/temporary-transfers.mjs';
 import {registerEquipmentCreateExpress} from './server/routes/equipment-create-express.mjs';
 import {registerEquipmentAliases,reconcileEquipmentAliases,readAliasApprover,misManagerLogins,sendAliasWeeklySummary,demoteUnapprovedAliases,aliasOtpEnabled} from './shared/equipment-aliases.mjs';
 import {createOtpDelivery,telegramOutboxSender} from './server/services/otp-delivery.mjs';
@@ -8420,6 +8421,9 @@ let hrSiteMoveOutbox=null;
 registerEmployeeSiteMoves(app,{pool,requireSession,requireAdministrator,getSiteScope:logBookScope,pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),headLogins:oneDayOtpHeadLogins,afterMove:()=>hrSiteMoveOutbox?.flush()});
 registerVehicleTransferExpress(app,{...expressOtpDeps,auditEvent:(req,{action,reference,details})=>{req.audit={eventType:'Vehicle transfer',module:'Vehicle transfers',action,targetType:'Vehicle transfer',targetReference:reference,changedFields:details?.changedFields||[],details};},
   notify:async(client,transfer)=>{const recipients=await vehicleTransferPmLogins(client,transfer.destination);await addTicketNotificationsBestEffort(client,recipients,transfer.transferNo,`Express transfer ${transfer.transferNo}: ${transfer.equipment} joined ${transfer.destination} from ${transfer.source} with source-site PM OTP approval.`,null,{whatsapp:false});}});
+// Temporary Transfer master (owner, 18 Dec 2026): a machine lent to another site from one date to another, approved by the lending site's PM by OTP.
+registerTemporaryTransfers(app,{pool,requireSession,accessContext:vehicleTransferAccessContext,pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),siteOptions:client=>vehicleTransferSiteOptions(client),pulseMasterSync,
+  auditEvent:(req,{action,reference,details})=>{req.audit={eventType:'Vehicle transfer',module:'Vehicle transfers',action,targetType:'Temporary transfer',targetReference:reference,changedFields:[],details};}});
 // Written-machine aliases (card "L21" = Pulse DEMO21-00179) learned once in scan review and applied to every later card.
 registerEquipmentAliases(app,{pool,protect:requireSession,requireAdministrator,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),pmLogins:vehicleTransferPmLogins,deliver:request=>approvalOtpDelivery.send(request),audit:(req,{action,reference,details})=>{req.audit={eventType:'Master data',module:'Equipment master',action,targetType:'Equipment alias',targetReference:reference,changedFields:[],details};}});
 registerEquipmentCreateExpress(app,{...expressOtpDeps,auditEvent:(req,{action,reference,details})=>{req.audit={eventType:'Master data',module:'Equipment master',action,targetType:'Equipment',targetReference:reference,changedFields:[],details};}});

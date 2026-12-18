@@ -2,6 +2,7 @@ import {canonicalSiteName} from './site-location.mjs';
 
 const clean=value=>String(value??'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
 const currentSite=asset=>asset.transferCurrentSite||asset.currentLocation||asset.site||asset.location||'';
+const ddmmyyyy=value=>String(value).split('-').reverse().join('-');
 const date=value=>{const text=String(value||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(text))return '';const stamp=Date.parse(text+'T00:00:00Z');return Number.isFinite(stamp)&&new Date(stamp).toISOString().slice(0,10)===text?text:'';};
 
 // Confirmed operational history (20 Nov 2026): these two Jayant machines were
@@ -20,8 +21,18 @@ const confirmedSiteOnDate=(asset,site,bookDate)=>{
  return canonicalSiteName(site)===canonicalSiteName(rule.site);
 };
 
+// Temporary transfers (owner, 18 Dec 2026): a machine lent to another site from one date to another, after which it is
+// back at its own site with no return transfer. They travel in the same list as the transfers, marked temporary, and
+// never change where the Vehicle Master or a recorded transfer puts the machine: only the entry dates below.
+export const isTemporaryTransfer=transfer=>transfer?.temporary===true;
+export function temporaryTransfersFor(asset={},transfers=[]){
+ return transfers.filter(t=>isTemporaryTransfer(t)&&matchesAsset(t,asset)&&date(t.fromDate)&&date(t.toDate)&&t.fromDate<=t.toDate
+  &&canonicalSiteName(t.source)&&canonicalSiteName(t.destination)&&canonicalSiteName(t.source)!==canonicalSiteName(t.destination));
+}
 // Prefer stable identifiers. A name is deliberately not enough to associate a transfer.
-export function transferForAsset(transfer={},asset={}){
+// A temporary transfer is not a move of the machine: every reading of the recorded moves leaves it out.
+export function transferForAsset(transfer={},asset={}){return !isTemporaryTransfer(transfer)&&matchesAsset(transfer,asset);}
+function matchesAsset(transfer={},asset={}){
  const transferId=String(transfer.equipmentMasterId||''),assetId=String(asset.id||'');
  if(transferId)return Boolean(assetId&&transferId===assetId);
  const oracle=clean(transfer.oracleEquipmentTno),assetOracle=clean(asset.oracleEquipmentTno);
@@ -131,7 +142,19 @@ export function entryAssignmentPeriods(asset={},transfers=[]){
   for(const period of periods)if(canonicalSiteName(period.site)!==canonicalSiteName(confirmed.site)&&(period.start===null||period.start<after))period.start=after;
   periods.push({site:confirmed.site,start:null,end:confirmed.through});
  }
- return periods.filter(period=>period.start===null||period.end===null||period.start<=period.end);
+ // A temporary transfer opens its destination from the first to the last date, both included, and closes the site that
+ // lent the machine on the dates strictly between them: on the two end dates the machine may have worked at either site.
+ let dated=periods;
+ for(const loan of temporaryTransfersFor(asset,transfers)){
+  const lender=canonicalSiteName(loan.source),next=[];
+  for(const period of dated){
+   const apart=canonicalSiteName(period.site)!==lender||(period.end!==null&&period.end<=loan.fromDate)||(period.start!==null&&period.start>=loan.toDate);
+   if(apart)next.push(period);else next.push({...period,end:loan.fromDate},{...period,start:loan.toDate});
+  }
+  next.push({site:loan.destination,start:loan.fromDate,end:loan.toDate,temporary:true});
+  dated=next;
+ }
+ return dated.filter(period=>period.start===null||period.end===null||period.start<=period.end);
 }
 export function entryDateEligibility(asset={},transfers=[],site='',bookDate=''){
  const target=canonicalSiteName(site),day=date(bookDate);
@@ -139,6 +162,8 @@ export function entryDateEligibility(asset={},transfers=[],site='',bookDate=''){
  const historyIssue=transfers.some(t=>transferForAsset(t,asset)&&(!t.status||t.status==='Completed'||PENDING.has(String(t.status).trim()))&&(!date(t.transferDate)||!canonicalSiteName(t.source)||!canonicalSiteName(t.destination)));
  if(historyIssue)return {eligible:false,code:'TRANSFER_HISTORY_REQUIRED',message:'Transfer history needs checking: a transfer date, source or destination is missing or invalid.'};
  const eligible=entryAssignmentPeriods(asset,transfers).some(period=>canonicalSiteName(period.site)===target&&(period.start===null||period.start<=day)&&(period.end===null||day<=period.end));
+ const away=eligible?null:temporaryTransfersFor(asset,transfers).find(loan=>canonicalSiteName(loan.source)===target&&loan.fromDate<day&&day<loan.toDate);
+ if(away)return {eligible:false,code:'TEMPORARY_TRANSFER_AWAY',message:`This machine is on temporary transfer to ${away.destination} from ${ddmmyyyy(away.fromDate)} to ${ddmmyyyy(away.toDate)}. Its cards between those dates are entered at ${away.destination}.`};
  if(!eligible&&target===canonicalSiteName(currentSite(asset))&&unrecordedReturn(asset,transfers))return {eligible:false,code:'TRANSFER_HISTORY_REQUIRED',message:'Transfer history needs checking: the current master site has no recorded return transfer for this entry date.'};
  return eligible?{eligible:true,code:'ENTRY_SITE_ALLOWED',message:''}:{eligible:false,code:'ASSET_ENTRY_DATE_SITE',message:'This asset was not assigned to this site on the selected entry date. The source may enter from the 1st of the transfer month through the transfer date; the destination from that date onward.'};
 }
@@ -178,6 +203,7 @@ export function attachTransferHistory(assets=[],transfers=[]){
 export function visibleForEntry(asset,allowed){
  const history=asset.transferHistory||[];
  return allowed(currentSite(asset))||
+  temporaryTransfersFor(asset,history).some(loan=>allowed(loan.destination))||
   history.some(t=>(!t.status||t.status==='Completed')&&
    ((t.source&&allowed(t.source))||(date(t.transferDate)&&t.destination&&allowed(t.destination))))||
   pendingTransfers(asset,history).some(t=>allowed(t.destination));
