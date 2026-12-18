@@ -18,7 +18,7 @@ import {OPERATIONAL_START} from '../shared/operational-start.mjs';
 import {REFRESH_HINT} from '../shared/caliber-id-check.mjs';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 import ActionsTable from './actions-table.jsx';
-import {EVERY,dmy,when,todayInIndia,recheckDates,emptyRecheck,addRecheckAnswer,recheckSiteRows,cardsOfSite,recheckSlotRows,cardsOfSlot,lookAlikeText,reasonCounts,recheckListSheets,recheckRecordSheets,recheckConfirmedSheets,keepRecheckAnswer,keptRecheckAnswer} from './caliber-recheck-model.mjs';
+import {EVERY,dmy,when,todayInIndia,monthStartInIndia,recheckDates,emptyRecheck,addRecheckAnswer,recheckSiteRows,cardsOfSite,recheckSlotRows,cardsOfSlot,lookAlikeText,reasonCounts,recheckListSheets,recheckRecordSheets,recheckConfirmedSheets,keepRecheckAnswer,keptRecheckAnswer} from './caliber-recheck-model.mjs';
 import './caliber-recheck.css';
 
 const count=value=>Number(value||0).toLocaleString('en-IN');
@@ -53,7 +53,7 @@ function OriginalCardPreview({card,token,onClose}){
 // under it when a site is pressed, work as on the page. Its first reading takes the days read in the last few minutes
 // from the browser (src/caliber-recheck-model.mjs), and a login that may not open the page sees nothing.
 export default function CaliberRecheck({session,ReportSection,embedded=false,onOpenPage}){
- const [from,setFrom]=useState(OPERATIONAL_START),[to,setTo]=useState(todayInIndia());
+ const [from,setFrom]=useState(monthStartInIndia),[to,setTo]=useState(todayInIndia());
  const [held,setHeld]=useState(emptyRecheck),[progress,setProgress]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [open,setOpen]=useState({site:'',slot:null}),[confirming,setConfirming]=useState(false),[running,setRunning]=useState(false),[refused,setRefused]=useState([]),[record,setRecord]=useState(null);
  // What the last Submit did, said on its own line: the page's notices are far above Step 3.
