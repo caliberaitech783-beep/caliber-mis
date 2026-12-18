@@ -17,6 +17,7 @@ import {OTHER_CARDS_SQL,PERSON_HOLD_SQL} from '../server/rules/driver-one-site-p
 import {OVERLAP_CANDIDATES_SQL} from '../server/rules/cross-card-overlap.mjs';
 import {VEHICLE_SAVE_LOCK_SQL,VEHICLE_SAVE_LOCK_KEY} from '../shared/vehicle-save-lock.mjs';
 import {activeBookReader} from '../shared/active-log-books.mjs';
+import {ensureLogBookPeople,resetPeopleKeysReady} from '../server/services/log-book-people.mjs';
 
 process.env.VLB_TWO_STAGE_BATCHES='0';
 
@@ -99,8 +100,8 @@ test('an entry is re-checked in a fixed number of questions and every card keeps
  await db.exec(LOG_BOOK_SCHEMA);
  for(const m of masters)await db.query('INSERT INTO master_records VALUES($1,$2,$3)',[m.id,m.master_name,JSON.stringify(m.record_data)]);
  // Every statement the server sends is counted, the save locks too: each is one trip to the database in production.
- let queries=0,tail=Promise.resolve();
- const query=(q,a)=>{queries++;return q.includes('advisory_xact_lock')?Promise.resolve({rows:[{held:true}]}):!a&&q.includes(';')?db.exec(q):db.query(q,a);};
+ let queries=0,keyedReads=0,tail=Promise.resolve();
+ const query=(q,a)=>{queries++;if(typeof q==='string'&&q.includes('FROM mis_log_book_people p'))keyedReads++;return q.includes('advisory_xact_lock')?Promise.resolve({rows:[{held:true}]}):!a&&q.includes(';')?db.exec(q):db.query(q,a);};
  const pool={query,connect:async()=>{const previous=tail;let done;tail=new Promise(r=>done=r);await previous;return {query,release(){done()}}}};
  const app=express();app.use(express.json({limit:'20mb'}));
  const numberOf=image=>Number(Buffer.from(image).toString('latin1').match(/card(\d+)$/)?.[1]??0);
@@ -180,4 +181,21 @@ test('an entry is re-checked in a fixed number of questions and every card keeps
  const edited=await call('/api/scan-cards/'+cards[0].id,'PUT',{draft:{...cards[0].draft,closingKmr:''},revision:cards[0].revision,action:'save'});
  assert.equal(edited.status,200,JSON.stringify(edited.data));
  cards=await same('after editing one card');assert.match(errors(cards[0]),/Closing KMR is missing/);
+
+ // 5. Once mis_log_book_people is ready (server/services/log-book-people.mjs) the rules ask the keyed form of their
+ //    questions: the entry still shares them, both reads still agree, and the clashes of 1 and 2 still show.
+ assert.notEqual(await ensureLogBookPeople(pool,{log:{log(){}},fillPauseMs:0}),'busy');
+ resetPeopleKeysReady(true);t.after(()=>resetPeopleKeysReady());
+ keyedReads=0;
+ const ready=(await same('with the people keys ready')).map(errors);
+ assert.ok(keyedReads>0,'the rules asked the keyed questions');
+ const again=(await db.query("INSERT INTO mis_log_books(book_no,book_type,book_date,site,asset_id,data,request_key,created_by) VALUES('VLB/OTHER/2','vehicle','2026-12-19','Majri OC',900,$1,$2,'bob') RETURNING id",[JSON.stringify({bookDate:'2026-12-19',location:'Majri OC',employeeId:String(driver.draft.employeeId),caliberId:'emp'+(502),employeeName:'Driver 2',bookShiftCode:'S1',cardShift:'I',door:'M900'}),randomUUID()])).rows[0].id;
+ cards=await same('keys ready: after the driver was saved at another site');
+ assert.notEqual(errors(cards[2]),ready[2],'keys ready: the other site\'s card shows on this card');
+ await db.query('UPDATE mis_log_books SET deleted_at=NOW() WHERE id=$1',[again]);
+ const covering=(await db.query("INSERT INTO mis_log_books(book_no,book_type,book_date,site,asset_id,data,request_key,created_by) VALUES('VLB/SAME/2','vehicle','2026-12-19','Sasti OC',$1,$2,$3,'bob') RETURNING id",[vehicle.draft.assetId,JSON.stringify({bookDate:'2026-12-19',location:'Sasti OC',assetId:String(vehicle.draft.assetId),employeeId:'77777',caliberId:'EMP9',bookShiftCode:'S1',cardShift:'I',door:vehicle.draft.doorText||'',scanCardNumber:'OTHER-CARD-2',trips:[{loadingTime:'08:10',unloadingTime:'08:50',tripCount:1}]}),randomUUID()])).rows[0].id;
+ cards=await same('keys ready: after a card of the same vehicle with the same minutes was saved');
+ assert.notEqual(errors(cards[10]),ready[10],'keys ready: the saved card shows on this card');
+ await db.query('UPDATE mis_log_books SET deleted_at=NOW() WHERE id=$1',[covering]);
+ cards=await same('keys ready: after that card was deleted');assert.deepEqual(cards.map(errors),ready);
 });

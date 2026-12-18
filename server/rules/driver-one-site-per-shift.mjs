@@ -34,6 +34,7 @@ import {cardDutyShift} from '../../shared/duty-shift.mjs';
 import {isDummyEmployeeId} from '../../shared/dummy-employee-ids.mjs';
 import {employeeNumber} from '../../shared/hr-employee-master.mjs';
 import {withoutRowSecurityRequest} from '../services/row-security.mjs';
+import {peopleKeysReady} from '../services/log-book-people.mjs';
 
 const text=value=>String(value??'').trim();
 const people=data=>[[text(data?.employeeId),text(data?.caliberId).toUpperCase()],[text(data?.operatorSplit?.secondOperatorId),text(data?.operatorSplit?.secondOperatorCaliberId).toUpperCase()]].filter(([id,code])=>id||code);
@@ -54,6 +55,14 @@ export const OTHER_CARDS_SQL=`SELECT id,book_no,book_type,data FROM mis_log_book
    OR data->'operatorSplit'->>'secondOperatorId'=ANY($3::text[]) OR upper(data->'operatorSplit'->>'secondOperatorCaliberId')=ANY($4::text[])
    OR ${numberSql("data->>'caliberId'")}=ANY($5::text[]) OR ${numberSql("data->'operatorSplit'->>'secondOperatorCaliberId'")}=ANY($5::text[]))
  ORDER BY id LIMIT 200`;
+// The same question once mis_log_book_people is ready (server/services/log-book-people.mjs): the card ids of the people
+// on that date come from its index, and only those cards are read, with every comparison above still applied. Reading
+// all 3,212 cards of a date took 240 ms under load on 18 Dec 2026, because row security keeps an index on the card's
+// fields from being searched. Same arguments, same rows.
+export const OTHER_CARDS_KEYED_SQL=OTHER_CARDS_SQL.replace(' ORDER BY id LIMIT 200',`
+  AND id=ANY(ARRAY(SELECT p.logbook_id FROM mis_log_book_people p WHERE p.book_date=$1::date AND p.key=ANY(ARRAY(
+   SELECT 'e:'||v FROM unnest($3::text[]) v UNION ALL SELECT 'c:'||v FROM unnest($4::text[]) v UNION ALL SELECT 'n:'||v FROM unnest($5::text[]) v))))
+ ORDER BY id LIMIT 200`);
 // The same real person on both cards: the same master line, the same code, or the same employee number. A dummy ID
 // stands for many temporary drivers and is nobody in particular.
 function samePerson(data,other){
@@ -91,7 +100,8 @@ export async function otherSiteSameShift(client,data,recordId=null){
  if(!site||!duty.code||duty.conflict||!who.length||!text(data?.bookDate))return null;
  const ids=who.map(([id])=>id).filter(Boolean),codes=who.map(([,code])=>code).filter(Boolean),numbers=[...new Set(codes.map(employeeNumber).filter(Boolean))];
  await holdPeople(client,data,batchShift(duty.code));
- const {rows}=await withoutRowSecurityRequest(()=>activeBookReader(client).query(OTHER_CARDS_SQL,[text(data.bookDate).slice(0,10),recordId==null||recordId===''?null:String(recordId),ids,codes,numbers]));
+ const sql=await peopleKeysReady(client)?OTHER_CARDS_KEYED_SQL:OTHER_CARDS_SQL;
+ const {rows}=await withoutRowSecurityRequest(()=>activeBookReader(client).query(sql,[text(data.bookDate).slice(0,10),recordId==null||recordId===''?null:String(recordId),ids,codes,numbers]));
  for(const row of rows){
   const other=row.data||{},otherSite=canonicalSiteName(other.location),otherDuty=cardDutyShift(other);
   if(!otherSite||otherSite===site||otherDuty.conflict||!otherDuty.code||batchShift(otherDuty.code)!==batchShift(duty.code))continue;

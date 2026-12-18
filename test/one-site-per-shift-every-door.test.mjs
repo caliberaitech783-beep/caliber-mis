@@ -49,8 +49,9 @@ test('every statement that writes a card is known, so a new door cannot skip the
 
 test('each door that changes who, when or where runs the rule, and the rule reads past the site wall',()=>{
  const rule=read('server/rules/driver-one-site-per-shift.mjs');
- assert.match(rule,/withoutRowSecurityRequest\(\(\)=>activeBookReader\(client\)\.query\(OTHER_CARDS_SQL/,'the other site\'s cards are read as the server, never as the login');
- assert.match(rule,/await holdPeople\(client,data,batchShift\(duty\.code\)\);\s*const \{rows\}=await withoutRowSecurityRequest/,'the person is held before the cards are read');
+ // Either form of the question (all cards of the date, or the cards mis_log_book_people names) is read as the server.
+ assert.match(rule,/const sql=await peopleKeysReady\(client\)\?OTHER_CARDS_KEYED_SQL:OTHER_CARDS_SQL;\s*const \{rows\}=await withoutRowSecurityRequest\(\(\)=>activeBookReader\(client\)\.query\(sql,/,'the other site\'s cards are read as the server, never as the login');
+ assert.match(rule,/await holdPeople\(client,data,batchShift\(duty\.code\)\);\s*const sql=await peopleKeysReady\(client\)[^\n]*\n\s*const \{rows\}=await withoutRowSecurityRequest/,'the person is held before the cards are read');
  const book=read('server/routes/log-book.mjs');
  assert.match(book,/const elsewhere=await otherSiteSameShift\(client,data,recordId\);if\(elsewhere\)fail\(/,'card save and scan save (resolveLogBookData)');
  const drill=book.indexOf("await assertOneSitePerShift(client,{...data,bookShiftCode:batch.shift});"),drillInsert=book.indexOf("INSERT INTO mis_log_books(book_no,book_type,book_date,site,asset_id,data,request_key,created_by) VALUES($1,'dlb'");
