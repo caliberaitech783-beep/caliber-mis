@@ -232,6 +232,7 @@ const CaliberRecheck=createLazyFeature(()=>import("./caliber-recheck.jsx"),undef
 const CaliberPunchRecheck=createLazyFeature(()=>import("./caliber-punch-recheck.jsx"),undefined,{loadingLabel:"Loading Caliber Punch Re-check…"});
 const MachineCategoryRecheck=createLazyFeature(()=>import("./machine-category-recheck.jsx"),undefined,{loadingLabel:"Loading Machine Category Re-check…"});
 const MachineRoster=createLazyFeature(()=>import("./machine-roster.jsx"),undefined,{loadingLabel:"Loading Machine Roster…"});
+const TemporaryTransfers=createLazyFeature(()=>import("./temporary-transfers.jsx"),undefined,{loadingLabel:"Loading temporary transfers…"});
 const TripExceptionTime=createLazyFeature(()=>import("./trip-exception-time.jsx"),undefined,{loadingLabel:"Loading Trip Exception Time…"});
 const FinalRoster=createLazyFeature(()=>import("./final-roster.jsx"),undefined,{loadingLabel:"Loading Final Attendance Roster…"});
 const SalaryProcessing=createLazyFeature(()=>import("./salary-processing.jsx"),undefined,{loadingLabel:"Loading Salary Processing…"});
@@ -11820,6 +11821,8 @@ function App() {
     if(name==='Machine Category Re-check')return canOpenAdminPage('Caliber ID Re-check');
     // Machine Roster: the site-wise machine list, for the same people, read only.
     if(name==='Machine Roster')return canOpenAdminPage('Caliber ID Re-check');
+    // Temporary transfers (owner, 18 Dec 2026): the people who enter cards raise them; the server decides by role and site who may do what.
+    if(name==='Temporary transfers')return canOpenAdminPage('Caliber ID Re-check')||vehicleTransferRoleAccess;
     // Trip Exception Time (spec 2026-12-03, 5.7): Vehicle Log Book, Trip Card Bulk Scan or Reports rights (a site MIS login) or a Pulse administrator, as the link and the routes (shared canAskTripException).
     if(name==='Trip Exception Time')return canAskTripException(session,responsiveMobile?'mobile':'desktop');
     // Final Attendance Roster, for salary (owner, 28 Nov 2026): the same people, each for the sites of their login.
@@ -11877,8 +11880,8 @@ function App() {
   const erpMenuGroups = (canOpenAdminPage) => [
           // Final Attendance Roster and Salary Processing moved to HR Pulse (owner, 30 Nov 2026: "final attendence roaster and salary
           // processing should move from MIS to HR"): no sidebar entry here; HR Pulse › Payroll Management opens ?page= of them.
-          // Vehicle transfers (with its Temporary transfers tab, owner 18 Dec 2026) had no entry in this sidebar: it sits after Capacity master.
-          {name:'Masters',pages:[...['Users & employees','Employee master','A Form Master','Employee Current Location','Caliber ID Re-check','Caliber Punch Re-check','Machine Category Re-check','Equipment master','Machine Roster','Attendance approval','Daily Mapping','Capacity master','Vehicle transfers','Region master','Shift Master'].filter(canOpenAdminPage).map(page=>page==='Users & employees'?{label:'Login Details',page}:page==='Vehicle transfers'?{label:'Vehicle & Temporary Transfers',page}:page==='Attendance approval'?{label:'Attendance Approval (Trip Cards)',page}:page==='Region master'?{label:regionMasterTitle,page}:page==='Machine Roster'?{label:'Machine Roster (Trip Card)',page}:page),...['Work Order master','Financial Year master','Company master'].filter(canOpenAdminPage).map(page=>({label:page==='Work Order master'?'Work Contract master':page,page})),...(canOpenAdminPage('Pulse Master Sync')?[{label:'Sync all masters',page:'Pulse Master Sync'}]:[])]},
+          // Temporary transfers (owner, 18 Dec 2026) is its own page here, after Capacity master: the Vehicle transfers page is not open to Pulse-II logins.
+          {name:'Masters',pages:[...['Users & employees','Employee master','A Form Master','Employee Current Location','Caliber ID Re-check','Caliber Punch Re-check','Machine Category Re-check','Equipment master','Machine Roster','Attendance approval','Daily Mapping','Capacity master','Temporary transfers','Region master','Shift Master'].filter(canOpenAdminPage).map(page=>page==='Users & employees'?{label:'Login Details',page}:page==='Temporary transfers'?{label:'Temporary Transfers',page}:page==='Attendance approval'?{label:'Attendance Approval (Trip Cards)',page}:page==='Region master'?{label:regionMasterTitle,page}:page==='Machine Roster'?{label:'Machine Roster (Trip Card)',page}:page),...['Work Order master','Financial Year master','Company master'].filter(canOpenAdminPage).map(page=>({label:page==='Work Order master'?'Work Contract master':page,page})),...(canOpenAdminPage('Pulse Master Sync')?[{label:'Sync all masters',page:'Pulse Master Sync'}]:[])]},
           {name:'WhatsApp Integration',pages:whatsappNav.map(([name])=>name).filter(canOpenAdminPage)},
           {name:'MIS',pages:[...(canOpenAdminPage('Batch reopening approvals')?[{label:'Batch reopening approvals',page:'Batch reopening approvals'}]:[]),{label:'Create Batch',page:'Create VLB Batch'},{label:'Vehicle Log Book (VLB)',page:'Vehicle Log Book Options',activePages:['Vehicle Log Book','Trip Card Bulk Scan','Saved VLB']},{label:'LMV Log Book (LMV)',page:'LMV Log Book',activePages:['LMV Manual','LMV Scan']},{label:'Drill Log Book (DLB)',page:'Drill Log Book'},{label:'Trip Exception Time',page:'Trip Exception Time'},{label:'Equipment Log Book (ELB)',page:'Equipment Log Book Options',activePages:['Equipment Log Book','Job Card Bulk Scan','Create VLB Batch']}].filter(item=>canOpenAdminPage(item.page))},
           {name:'Reports',pages:[...['VLB Reports','ELB Reports','Fleet Capacity','Equipment Deployment'].filter(canOpenAdminPage),...(canOpenAdminPage('Reports')?[...new Set(operationReports.map(r=>r.group))].map(group=>({label:group,children:operationReports.filter(r=>r.group===group).map(r=>({label:r.title,page:'Reports',reportCategory:'operations-'+r.id}))})):[])],keepEmpty:canOpenAdminPage('Reports')},
@@ -12297,6 +12300,8 @@ function App() {
     <PurgeDataPage token={authToken} />
   ) : backupAdminPages.has(renderedActive) ? (
     <BackupAdministration section={renderedActive} session={session} onNavigate={selectMenu} />
+  ) : renderedActive === "Temporary transfers" ? (
+    <section className="vehicle-transfer-workflow"><TemporaryTransfers session={session} Dialog={Modal} /></section>
   ) : renderedActive === "Vehicle transfers" ? (
     <VehicleTransferWorkflow session={session} Dialog={Modal} />
   ) : renderedActive === "Capacity master" ? (

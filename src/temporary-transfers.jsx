@@ -7,6 +7,7 @@ import {canonicalSiteName} from '../shared/site-location.mjs';
 import SmartSelect from './smart-select.jsx';
 import SearchableSelect from './searchable-select.jsx';
 import DateInput from './date-input.mjs';
+import './vehicle-transfer-workflow.css';
 
 const STATUS_LABEL = {awaiting_otp: 'Waiting for PM OTP', active: 'Approved', cancelled: 'Cancelled'};
 const indiaToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
