@@ -44,7 +44,7 @@ export default function SavedReportSteps({id,title,period,levels,answered=CLOSED
  // Step 2: the dates down the side and the shifts across, the count of the report in each box.
  const grid=dateShiftGrid(slots.rows,{sumKeys:['count'],lineOf:r=>manySites?siteDateLine(r):dateLine(r)});
  const dayColumns=[{key:'count',label:'Day '+noun,value:t=>t.count,
-  render:(totals,line)=><>{totals.count}{id==='vehicle'&&line&&onExportDay&&<div data-print-hide=""><button type="button" className="secondary" disabled={busy||!dataReady} title="Print every shift and equipment category for this date and site" onClick={()=>onExportDay(line.list[0])}>Export Day Logbooks</button></div>}</>}];
+  render:(totals,line)=><>{totals.count}{['vehicle','dlb'].includes(id)&&line&&onExportDay&&<div data-print-hide=""><button type="button" className="secondary" disabled={busy||!dataReady} title="Print every shift and equipment category for this date and site" onClick={()=>onExportDay(line.list[0])}>Export Day Logbooks</button></div>}</>}];
  const gridExport=dateShiftExport(grid,{count:r=>r.count,countLabel:noun,dayColumns});
  const slotWhere=siteLabel+' · '+(slot?slot.label:'');
 
@@ -57,7 +57,7 @@ export default function SavedReportSteps({id,title,period,levels,answered=CLOSED
    description={'The '+noun+' of each date and shift. Press a box for that shift by equipment category, or the All dates line for every date and shift together.'}
    rows={gridExport.rows} columns={gridExport.columns} rowKey={r=>r.id} showSearch={false} recordDateFilter={false}>
    <DateShiftGrid grid={grid} count={r=>r.count} countLabel={label} dayColumns={dayColumns} onOpen={r=>openSlot(r)} onOpenAll={()=>openSlot(null)}
-    lineAction={['vehicle','equipment'].includes(id)&&onViewDay?line=><button type="button" className="secondary" disabled={busy||!dataReady} onClick={()=>onViewDay(line.list[0])}>View all categories</button>:null}
+    lineAction={['vehicle','equipment','dlb'].includes(id)&&onViewDay?line=><button type="button" className="secondary" disabled={busy||!dataReady} onClick={()=>onViewDay(line.list[0])}>View all categories</button>:null}
     isLinePicked={line=>Boolean(viewedDay)&&line.list[0]?.date===viewedDay.date&&line.list[0]?.site===viewedDay.site}
     isPicked={r=>slot?.key===r.date+'|'+r.shift&&(!manySites||slot.siteKey===r.key.split('|')[2])} allPicked={slot?.key===EVERY} ariaLabel={title+' by date and shift'} emptyMessage="Nothing at this site in these dates."/>
   </ReportSection>}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dayLogbookParams,dayLogbookHtml,dayLogbookSheets,downloadDayLogbookExcel,exportDayLogbooks,withLogbookTotals} from '../src/day-logbook-export.mjs';
+import {dayRegisterName,dayLogbookParams,dayLogbookHtml,dayLogbookSheets,downloadDayLogbookExcel,exportDayLogbooks,withLogbookTotals} from '../src/day-logbook-export.mjs';
 import {stepItems,stepLevels} from '../src/saved-report-steps-model.mjs';
 import {readFileSync} from 'node:fs';
 import {transformWithOxc} from 'vite';
@@ -40,6 +40,25 @@ function browser(){
  return {state,button,buttons,preview,win:{open:()=>preview,alert:m=>state.alerts.push(m)}};
 }
 
+const drillTable={columns:[...columns.slice(0,7),'Machine running','Drill work','Equipment category'],
+ rows:['Shift C','Shift A'].map((shift,i)=>[date,site,'DLB-'+i,'D'+i,'Operator','ID',shift,6,'12 holes','Drill'])};
+
+test('DLB day export requests drills and keeps drill work in print and each Excel shift sheet',async()=>{
+ const b=browser();let params,report;
+ await exportDayLogbooks({id:'dlb',date,site,token:'t'},{win:b.win,fetcher:async url=>{
+  params=new URL(url,'https://example.com').searchParams;
+  return {ok:true,json:async()=>({levels:{table:drillTable}})};
+ },excel:async data=>{report=data;return {saved:true};}});
+ assert.deepEqual(Object.fromEntries(params),{id:'dlb',from:date,to:date,openSite:'jayant ob',slot:'*',category:'*'});
+ assert.match(b.state.html,/DLB Logbook Register/);
+ assert.match(b.state.html,/12 holes/);
+ await b.buttons['excel-day'].onclick();
+ const sheets=dayLogbookSheets(report);
+ assert.deepEqual(sheets.map(s=>s.name),['Shift A','Shift C']);
+ assert.deepEqual(sheets.flatMap(s=>s.rows),[...drillTable.rows].reverse());
+ assert.ok(sheets.every(s=>s.title.startsWith('DLB Logbook Register')));
+});
+
 test('authorized day request loads full report before enabling print',async()=>{
  const b=browser();let request;
  await exportDayLogbooks({date,site,token:'test-token'},{win:b.win,fetcher:async(url,options)=>{request={url,options};return {ok:true,json:async()=>({levels:{table:{columns,rows}}})};}});
@@ -67,7 +86,7 @@ test('preview Excel uses the loaded day report and reports download errors witho
  await exportDayLogbooks({date,site,token:'t'},{win:b.win,fetcher:async()=>({ok:true,json:async()=>({levels:{table:{columns,rows}}})}),excel:async(report)=>{exported=report;throw Error('Folder unavailable');}});
  assert.match(b.state.html,/Export Excel/);
  await b.buttons['excel-day'].onclick();
- assert.deepEqual(exported,{date,site,columns,rows});
+ assert.deepEqual(exported,{id:'vehicle',date,site,columns,rows});
  assert.equal(b.buttons['excel-day'].disabled,false);
  assert.match(b.buttons['export-status'].textContent,/Folder unavailable/);
  b.button.onclick();assert.equal(b.state.prints,1);
@@ -106,6 +125,11 @@ test('Step 2 offers the day export on a date row, including All sites, and disab
  find(Component({...props,busy:true}));
  assert.equal(findButton(gridProps.dayColumns[0].render({count:769},{list:[chosen]})).props.disabled,true);
  assert.equal(gridProps.lineAction({list:[chosen]}).props.disabled,true);
+ find(Component({...props,id:'dlb',title:'DLB Logbook Register'}));
+ exported=viewed=null;
+ gridProps.lineAction({list:[chosen]}).props.onClick();
+ findButton(gridProps.dayColumns[0].render({count:5},{list:[chosen]})).props.onClick();
+ assert.equal(viewed,chosen);assert.equal(exported,chosen);
  find(Component({...props,id:'equipment',title:'Equipment Logbook Register'}));
  const equipmentButton=gridProps.lineAction({list:[chosen]});
  assert.equal(equipmentButton.props.children[0],'View all categories');
@@ -131,7 +155,7 @@ test('Step 2 offers the day export on a date row, including All sites, and disab
  assert.deepEqual(values(step4.rows[3]),['Total (selection)',null,null,136.1,12,48]);
 });
 
-for(const id of ['vehicle','equipment'])test(id+' complete day view selects all 769 books across every shift and category, and no other date or site',()=>{
+for(const id of ['vehicle','equipment','dlb'])test(id+' complete day view selects all 769 books across every shift and category, and no other date or site',()=>{
  const counts=[14,3,256,240,251,5],shifts=['Day','Night','Shift A','Shift B','Shift C',''];
  const books=counts.flatMap((count,shift)=>Array.from({length:count},(_,i)=>[date,site,'BOOK-'+shift+'-'+i,'V'+i,'ID','Driver',shifts[shift]]));
  const report={columns:columns.slice(0,7),rows:[...books,[date,'Majri OC','OTHER-SITE'],['2026-11-02',site,'OTHER-DATE']]};
@@ -143,9 +167,9 @@ for(const id of ['vehicle','equipment'])test(id+' complete day view selects all 
  assert.ok(new Set(selected.rows.map(r=>r.at(-1))).size>1);
 });
 
-for(const reportId of ['vehicle','equipment'])test(reportId+' all-category view loads the complete day and provides the same rows to PDF and Excel controls',async()=>{
+for(const reportId of ['vehicle','equipment','dlb'])test(reportId+' all-category view loads the complete day and provides the same rows to PDF and Excel controls',async()=>{
  const React={createElement:(type,props,...children)=>({type,props:{...props,children}})};
- const table=reportId==='equipment'?
+ const table=reportId==='dlb'?drillTable:reportId==='equipment'?
   {columns:['Date','Opening HMR','Closing HMR','Running HRS','Trips','Equipment category'],rows:[
    [date,100,104,4,40,'Excavator'],[date,50,52,'2','30','Excavator'],[date,10,10,0,0,'Dozer'],
   ]}:{columns:[...columns,'KM','Running HRS'],rows:[
@@ -157,7 +181,7 @@ for(const reportId of ['vehicle','equipment'])test(reportId+' all-category view 
  const source=readFileSync(new URL('../src/day-logbook-view.jsx',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default function','function');
  const {code}=await transformWithOxc(source,'day-logbook-view.jsx',{jsx:{runtime:'classic'}});
  let state={table:null,error:'',busy:true},effect,request;
- const Component=new Function('React','useState','useEffect','dayLogbookParams','withLogbookTotals','fetch',code+';return DayLogbookView;')(React,()=>[state,next=>{state=next;}],fn=>{effect=fn;},dayLogbookParams,withLogbookTotals,async(url,options)=>{request={url,options};return {ok:true,json:async()=>({levels:{table}})};});
+ const Component=new Function('React','useState','useEffect','dayRegisterName','dayLogbookParams','withLogbookTotals','fetch',code+';return DayLogbookView;')(React,()=>[state,next=>{state=next;}],fn=>{effect=fn;},dayRegisterName,dayLogbookParams,withLogbookTotals,async(url,options)=>{request={url,options};return {ok:true,json:async()=>({levels:{table}})};});
  const Section=()=>{},props={date,site,token:'test-token',reportId,ReportSection:Section,onClose(){}};
  Component(props);const cleanup=effect();await new Promise(resolve=>setImmediate(resolve));
  assert.equal(request.options.headers.Authorization,'Bearer test-token');
@@ -166,9 +190,12 @@ for(const reportId of ['vehicle','equipment'])test(reportId+' all-category view 
  assert.equal(params.get('slot'),date+'|*');assert.equal(params.get('category'),'*');assert.equal(params.has('shift'),false);
  const tree=Component(props),section=tree.props.children.flat(Infinity).find(n=>n?.type===Section);
  assert.equal(section.props.exportLabel,'Export PDF / Excel');assert.equal(section.props.dataReady,true);
- assert.ok(section.props.title.includes((reportId==='equipment'?'Equipment':'Vehicle')+' Logbook Register'));
+ assert.ok(section.props.title.includes(({dlb:'DLB',equipment:'Equipment',vehicle:'Vehicle'}[reportId])+' Logbook Register'));
  assert.equal(section.props.category,'operations-'+reportId+'-day');
- if(reportId==='equipment'){
+ if(reportId==='dlb'){
+  assert.deepEqual(section.props.rows,drillTable.rows);
+  assert.deepEqual(section.props.columns.map(c=>c.label),drillTable.columns);
+ }else if(reportId==='equipment'){
   const values=row=>section.props.columns.map(c=>c.value(row));
   assert.equal(section.props.columns[5].label,'Avg trips / running hr');
   assert.deepEqual(section.props.rows.slice(0,-1).map(values),[
