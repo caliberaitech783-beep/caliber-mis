@@ -1,4 +1,4 @@
-import {activeBookReader} from '../../shared/active-log-books.mjs';
+import {fewCardsReader} from '../../shared/active-log-books.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {displaySiteName} from '../../shared/region-scope.mjs';
 import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
@@ -23,7 +23,7 @@ export async function findOtherVlbCards(client,data,recordId=null){
  if(!/^(?:0|-?[1-9][0-9]{0,18})$/.test(asset))return [];
  const id=BigInt(asset);
  if(id< -9223372036854775808n||id>9223372036854775807n)return [];
- const {rows}=await activeBookReader(client).query(`SELECT id,book_no,data FROM mis_log_books WHERE book_type='vehicle' AND deleted_at IS NULL AND book_date=$1 AND asset_id=$2::bigint AND ($3::bigint IS NULL OR id<>$3::bigint) ORDER BY id`,[data.bookDate,asset,recordId===null||recordId===undefined?null:String(recordId)]);
+ const {rows}=await fewCardsReader(client).query(`SELECT id,book_no,data FROM mis_log_books WHERE book_type='vehicle' AND deleted_at IS NULL AND book_date=$1 AND asset_id=$2::bigint AND ($3::bigint IS NULL OR id<>$3::bigint) ORDER BY id`,[data.bookDate,asset,recordId===null||recordId===undefined?null:String(recordId)]);
  const site=canonicalSiteName(data.location);
  return rows.filter(row=>canonicalSiteName(row.data?.location)===site&&vlbRecordShift(row.data)===shift).map(row=>({id:String(row.id),bookNo:row.book_no,additional:Boolean(text(row.data?.duplicateReason)),data:row.data}));
 }

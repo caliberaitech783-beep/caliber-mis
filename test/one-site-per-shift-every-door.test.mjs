@@ -50,7 +50,7 @@ test('every statement that writes a card is known, so a new door cannot skip the
 test('each door that changes who, when or where runs the rule, and the rule reads past the site wall',()=>{
  const rule=read('server/rules/driver-one-site-per-shift.mjs');
  // Either form of the question (all cards of the date, or the cards mis_log_book_people names) is read as the server.
- assert.match(rule,/const sql=await peopleKeysReady\(client\)\?OTHER_CARDS_KEYED_SQL:OTHER_CARDS_SQL;\s*const \{rows\}=await withoutRowSecurityRequest\(\(\)=>activeBookReader\(client\)\.query\(sql,/,'the other site\'s cards are read as the server, never as the login');
+ assert.match(rule,/const sql=await peopleKeysReady\(client\)\?OTHER_CARDS_KEYED_SQL:OTHER_CARDS_SQL;\s*const \{rows\}=await withoutRowSecurityRequest\(\(\)=>fewCardsReader\(client\)\.query\(sql,/,'the other site\'s cards are read as the server, never as the login');
  assert.match(rule,/await holdPeople\(client,data,batchShift\(duty\.code\)\);\s*const sql=await peopleKeysReady\(client\)[^\n]*\n\s*const \{rows\}=await withoutRowSecurityRequest/,'the person is held before the cards are read');
  const book=read('server/routes/log-book.mjs');
  assert.match(book,/const elsewhere=await otherSiteSameShift\(client,data,recordId\);if\(elsewhere\)fail\(/,'card save and scan save (resolveLogBookData)');

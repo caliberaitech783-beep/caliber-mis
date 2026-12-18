@@ -1,4 +1,4 @@
-import {activeBookReader} from '../../shared/active-log-books.mjs';
+import {fewCardsReader} from '../../shared/active-log-books.mjs';
 // One vehicle or one driver cannot be in two places at once (owner, 1 Dec 2026, R1, E1, E2). A card with a December
 // book date is refused when any of its timed trips overlaps, by at least one minute, a timed trip or job on another
 // saved card of the same vehicle, or of the same driver / operator, in any book (VLB, ELB, LMV) and any shift label:
@@ -99,7 +99,7 @@ export async function assertNoCrossCardOverlap(client,kind,data,{recordId=null,l
  if(data.assetId)await lock(client,data.assetId);
  if(personOf(data))await lock(client,'person:'+personOf(data));
  const sql=await peopleKeysReady(client)?OVERLAP_CANDIDATES_KEYED_SQL:OVERLAP_CANDIDATES_SQL;
- const rows=(await activeBookReader(client).query(sql,[data.bookDate,String(data.assetId??''),personOf(data),recordId])).rows;
+ const rows=(await fewCardsReader(client).query(sql,[data.bookDate,String(data.assetId??''),personOf(data),recordId])).rows;
  const conflicts=crossCardConflicts(kind,data,rows);
  if(conflicts.length)fail(conflicts.slice(0,5).map(row=>row.message).join(' ')+(conflicts.length>5?` And ${conflicts.length-5} more.`:''));
 }

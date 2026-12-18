@@ -220,7 +220,8 @@ const woNumber=r=>text(r.workOrderNo||r.workOrderNumber||r.woNo||r.contractNo||r
 // savedManualShift: the Day / Night choice of the saved card this save belongs to, when the caller has read it (the ELB
 // Manual machine entry: the machine's saved card, also for its relief card). Otherwise it is read from the edited card.
 // savedShift: the shift labels and Shift Hrs of that saved card, for the strict shift rule (shared/duty-shift.mjs).
-export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null,transfers:knownTransfers=null,recordId:editedId=null,requestKey=null,savedManualShift,savedShift=null,gapRecordId=null,transactional=false}={}){
+export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=false,operatorSplit,manualEntry=false,assets:knownAssets=null,transfers:knownTransfers=null,recordId:editedId=null,requestKey=null,savedManualShift,savedShift=null,gapRecordId=null,transactional=false,lap=()=>{}}={}){
+ // lap: the card auto-save's step timer (server/services/auto-save-steps.mjs); it only measures.
  const lock=transactional?transactionVehicleLocks():undefined;
  requireOperationalDate(input.bookDate||systemBookDate());
  // A retried save (the same save reference) is judged as the card it already saved, never against itself (owner, 1 Dec
@@ -237,7 +238,7 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  const validation=validateTripEquipment(input,assets,{anySite:kind==='vehicle'&&twoStageEnabled()});
  const equipmentErrors=[...new Set(Object.values(validation.issues))];
  if(equipmentErrors.length)fail(equipmentErrors.join(' '));
- input=validation.draft;
+ input=validation.draft;lap('check.trips');
  const differences=machineDiscrepancies(input.trips,input.scanMachineSummary);if(differences.length)fail(differences.join(' '));
  }
  const selectedAsset=historicalAssets.find(asset=>String(asset.id)===String(input.assetId));
@@ -331,7 +332,8 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
   if(strict)fail(strict);
  }
  // One person, one site per date and duty shift (owner, 9 Dec 2026; server/rules/driver-one-site-per-shift.mjs).
- {const elsewhere=await otherSiteSameShift(client,data,recordId);if(elsewhere)fail(otherSiteSameShiftMessage(elsewhere,data));}
+ lap('check.masters');
+ {const elsewhere=await otherSiteSameShift(client,data,recordId);if(elsewhere)fail(otherSiteSameShiftMessage(elsewhere,data));}lap('check.oneSite');
  // Trip times are saved on the shift's clock (owner, 17 Nov 2026): "12:50" written on a Shift C card is saved as 00:50,
  // and the written time stays on the row. The minutes of each row and the gap between rows follow the saved times.
  // Owner, 7 Dec 2026 (Sl. No. 8): the unloading time of the previous card's open trip, typed by MIS when it is not on
@@ -349,9 +351,10 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  // with or without trip times, under one lock on the vehicle.
  // Owner, 7 Dec 2026 (Sl. No. 12): an opening that does not continue from the previous card is kept on the card as a
  // difference with its reason (server/rules/meter-gap.mjs); for a VLB this is the meter continuity check itself.
- await keepOpeningGaps(client,kind,data,input,{recordId:recordId||gapRecordId,lock});
- if(kind==='vehicle')await assertTripsFinished(client,data,{recordId,lock});
- await assertNoCrossCardOverlap(client,kind,data,{recordId,lock});
+ lap('check.times');
+ await keepOpeningGaps(client,kind,data,input,{recordId:recordId||gapRecordId,lock});lap('check.meters');
+ if(kind==='vehicle')await assertTripsFinished(client,data,{recordId,lock});lap('check.openTrip');
+ await assertNoCrossCardOverlap(client,kind,data,{recordId,lock});lap('check.overlap');
  // Every book uses the same calendar decision; a transfer never shortens an overnight shift.
  requireEntrySiteOnDate(historicalRecord||{...asset,id:data.assetId},historicalRecord?.transferHistory||[],data.location,data.bookDate);
  data.chassis=text(asset.chassis||asset.chassisNo);

@@ -10,14 +10,17 @@ const shiftOf=field=>`CASE regexp_replace(regexp_replace(upper(trim(COALESCE(mis
 const shiftSql=`COALESCE(${['bookShiftCode','cardShift','batchShift','shiftName','manualShift','shiftPeriod'].map(shiftOf).join(',')},'')`;
 // Active-operation visibility, not deletion: retained cards remain available to recovery.
 // Exact ownership wins over a replacement with the same site/date/shift.
+// fewCards: the same cards for a question that finds only a few (fewCardsReader below).
 const policies=new WeakMap();
-export async function activeLogBookFilter(pool){
- if(policies.has(pool))return policies.get(pool);
+export async function activeLogBookFilter(pool,{fewCards=false}={}){
+ const pick=kept=>fewCards?kept.few:kept.all;
+ if(policies.has(pool))return pick(policies.get(pool));
  const tables=['mis_vlb_batches','mis_vlb_batch_entries','mis_vlb_batch_fleet','mis_elb_batch_entries','mis_dlb_batch_entries'];
  const available=(await pool.query('SELECT name,to_regclass(name)::text AS present,(SELECT array_agg(attname::text) FROM pg_attribute WHERE attrelid=to_regclass(name) AND attnum>0 AND NOT attisdropped) AS columns FROM unnest($1::text[]) AS name',[[...tables,'mis_log_books']])).rows;
  const has=name=>available.some(row=>row.name===name&&row.present);
  const clauses=["mis_log_books.deleted_at IS NULL","COALESCE(mis_log_books.data->>'permanentlyDeleted','false')<>'true'"];
  if(!has('mis_vlb_batches'))return clauses.join(' AND ');
+ const few=[...clauses];
  const columns=name=>available.find(row=>row.name===name)?.columns;
  const batchColumns=columns('mis_vlb_batches');
  const inactive='('+['deleted_at','archived_at','purged_at'].map(field=>!batchColumns?`to_jsonb(b)->>'${field}' IS NOT NULL`:batchColumns.includes(field)?`b.${field} IS NOT NULL`:'FALSE').join(' OR ')+')';
@@ -28,13 +31,19 @@ export async function activeLogBookFilter(pool){
  const links=linked.map(table=>`SELECT e.logbook_id FROM ${table} e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id IS NOT NULL`);
  // Uncorrelated ID sets let PostgreSQL hash the links once, rather than scan
  // the fleet table once per card (older schemas have no logbook_id index there).
- clauses.push(`COALESCE(mis_log_books.data->>'batchId','') NOT IN (SELECT b.id::text FROM mis_vlb_batches b WHERE ${inactive})`);
+ const ownBatchActive=`COALESCE(mis_log_books.data->>'batchId','') NOT IN (SELECT b.id::text FROM mis_vlb_batches b WHERE ${inactive})`;
+ clauses.push(ownBatchActive);few.push(ownBatchActive);
  if(links.length)clauses.push(`mis_log_books.id NOT IN (${links.map(sql=>sql+' AND '+inactive).join(' UNION ALL ')})`);
+ // The list above reads every batch entry ever saved, however few cards are asked for. For a few cards each link table
+ // is asked about that card alone, through its logbook_id index: a scalar subquery, which PostgreSQL never turns back
+ // into a list of the whole table.
+ const linkOf=(table,condition='')=>`COALESCE((SELECT TRUE FROM ${table} e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id=mis_log_books.id${condition} LIMIT 1),FALSE)`;
+ for(const table of linked)few.push('NOT '+linkOf(table,' AND '+inactive));
  // EXISTS can use each link's logbook_id index when its ownership set is too
  // large for work_mem. IN (UNION of every link) can fall back to repeatedly
  // scanning a materialized history for every card.
  const linkedOwner=linked.map(table=>`EXISTS (SELECT 1 FROM ${table} e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id=mis_log_books.id)`);
- const hasOwner=`COALESCE(mis_log_books.data->>'batchId','') IN (SELECT b.id::text FROM mis_vlb_batches b)${linkedOwner.length?' OR '+linkedOwner.join(' OR '):''}`;
+ const ownerOf=links=>["COALESCE(mis_log_books.data->>'batchId','') IN (SELECT b.id::text FROM mis_vlb_batches b)",...links].join(' OR ');
  // Resolve legacy ownership at the time of the save. A replacement cannot
  // claim the original's cards; a restored original is active again. A card
  // imported before its first batch belongs to that first matching batch.
@@ -45,8 +54,11 @@ export async function activeLogBookFilter(pool){
  // Hash membership sets once; CASE guarantees legacy matching is skipped for
  // known owners and dates without inactive batches. Exact owners
  // and linked deleted cards have already been excluded above.
- if(['site','book_date','shift'].every(column=>available.find(row=>row.name==='mis_vlb_batches')?.columns?.includes(column)))clauses.push(`(CASE WHEN mis_log_books.book_date NOT IN (SELECT b.book_date FROM mis_vlb_batches b WHERE ${inactive} AND b.book_date IS NOT NULL) THEN TRUE WHEN (${hasOwner}) THEN TRUE ELSE COALESCE((SELECT NOT ${inactive} FROM mis_vlb_batches b CROSS JOIN LATERAL (SELECT ${shiftSql} AS shift,${siteSql("COALESCE(NULLIF(mis_log_books.data->>'location',''),mis_log_books.site)")} AS site,${createdAt('mis_log_books','mis_log_books')} AS saved_at) card_scope WHERE ${scope} ORDER BY CASE WHEN b.shift=${code} THEN 0 ELSE 1 END,CASE WHEN ${batchAt}<=${cardAt} THEN 0 ELSE 1 END,CASE WHEN ${batchAt}<=${cardAt} THEN ${batchAt} END DESC,${batchAt} ASC,b.id LIMIT 1),TRUE) END)`);
- const predicate=clauses.join(' AND ');if(tables.every(has))policies.set(pool,predicate);return predicate;
+ if(['site','book_date','shift'].every(column=>available.find(row=>row.name==='mis_vlb_batches')?.columns?.includes(column))){
+  const legacy=hasOwner=>`(CASE WHEN mis_log_books.book_date NOT IN (SELECT b.book_date FROM mis_vlb_batches b WHERE ${inactive} AND b.book_date IS NOT NULL) THEN TRUE WHEN (${hasOwner}) THEN TRUE ELSE COALESCE((SELECT NOT ${inactive} FROM mis_vlb_batches b CROSS JOIN LATERAL (SELECT ${shiftSql} AS shift,${siteSql("COALESCE(NULLIF(mis_log_books.data->>'location',''),mis_log_books.site)")} AS site,${createdAt('mis_log_books','mis_log_books')} AS saved_at) card_scope WHERE ${scope} ORDER BY CASE WHEN b.shift=${code} THEN 0 ELSE 1 END,CASE WHEN ${batchAt}<=${cardAt} THEN 0 ELSE 1 END,CASE WHEN ${batchAt}<=${cardAt} THEN ${batchAt} END DESC,${batchAt} ASC,b.id LIMIT 1),TRUE) END)`;
+  clauses.push(legacy(ownerOf(linkedOwner)));few.push(legacy(ownerOf(linked.map(table=>linkOf(table)))));
+ }
+ const kept={all:clauses.join(' AND '),few:few.join(' AND ')};if(tables.every(has))policies.set(pool,kept);return pick(kept);
 }
 
 // Opt-in adapter for operational readers. Recovery/audit/backup readers keep
@@ -105,4 +117,14 @@ export function activeBookReader(database){
   const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value;
  }});
  readers.set(database,proxy);wrapped.add(proxy);return proxy;
+}
+// The same active cards as activeBookReader, for a question that names one machine, person or card number and so finds
+// only a few cards (17 Dec 2026: the check of a card auto-save asks several, and each read every batch entry). Never for
+// a report, a list or a join of many cards: there the one-time list of activeBookReader is faster.
+export function fewCardsReader(database){
+ if(!database||wrapped.has(database))return database;
+ return {query:async(sql,args)=>{
+  if(operationalBookSql(sql,'TRUE')===sql)return database.query(sql,args);
+  return database.query(operationalBookSql(sql,await activeLogBookFilter(database,{fewCards:true})),args);
+ }};
 }

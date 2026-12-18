@@ -173,7 +173,7 @@ async function laterSheetNote(client,original,input){
 }
 // The sheet box travels with the saved card only for VLB trip cards.
 const scanSheetField=(batch,draft)=>{const sheet=scanBookKind(batch)==='vehicle'?parseTripCardSheet(draft?.tripCardSheet):null;return sheet?{tripCardSheet:formatTripCardSheet(sheet)}:{};};
-export async function checkScanCard(client,kind,card,input=card.draft,{enforceEmployeeSite=false,context:knownContext,duplicates=null,masters:knownMasters=null,transactional=false}={}){
+export async function checkScanCard(client,kind,card,input=card.draft,{enforceEmployeeSite=false,context:knownContext,duplicates=null,masters:knownMasters=null,transactional=false,lap=()=>{}}={}){
  if(kind==='vehicle')input=ignoreScanLoadingWithoutEquipment(input);
  if(kind==='vehicle'&&card.raw_fields?.tripLocationRuleVersion===1)input={...input,location:tripCardLocation(input.location),tripLocationRuleVersion:1};
  // OCR notes describe the original extraction; current values determine review issues.
@@ -195,15 +195,15 @@ export async function checkScanCard(client,kind,card,input=card.draft,{enforceEm
  }}
  if(kind==='vehicle'&&(input.machineNotationRuleVersion===1||card.raw_fields?.machineNotation?.version===1)){const readEquipment=async()=>{const rows=(await activeBookReader(client).query(MASTER_SQL,[['Equipment master','Vehicle transfers']])).rows;return withEquipmentAliases(client,attachTransferHistory(scanEquipmentMasters(rows),rows.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data)));};const equipment=(knownMasters?.equipment||await readEquipment()).map(asset=>assetForSiteOnDate(asset,input.location,input.bookDate));input=normalizeScanEquipmentRows({...input,machineNotationRuleVersion:1,tripBodyRuleVersion:card.raw_fields?.tripBodyRuleVersion||input.tripBodyRuleVersion||1},equipment);errors.push(...new Set(Object.values(scanEquipmentMatchIssues(input,equipment))));}if(card.page_count<card.expected_pages)errors.push('The back page is missing. Reject this card and rescan both sides.');
  for(const [key,label] of [['bookDate','Book date'],['location','Location'],['assetId','Door number'],['employeeId',kind==='vehicle'?'Driver':'Operator'],['shiftHours','Shift hours'],...(lmv?[]:[['shiftId','Shift'],['openingHmr','Opening HMR'],['closingHmr','Closing HMR']]),...(kind==='vehicle'?[['openingKmr','Opening KMR'],['closingKmr','Closing KMR']]:[])])if(input[key]===undefined||input[key]===null||input[key]==='')errors.push(label+' is missing or unreadable.');
- try{data=await resolveLogBookData(client,scanBookKind({kind,expected_context:context}),input,{enforceEmployeeSite,assets:knownMasters?.assets||null,transactional});}catch(e){errors.push(e.message)}
+ lap('check.card');try{data=await resolveLogBookData(client,scanBookKind({kind,expected_context:context}),input,{enforceEmployeeSite,assets:knownMasters?.assets||null,transactional,lap});}catch(e){errors.push(e.message)}lap('check.rules');
  const number=cardKey(kind==='vehicle'?input.aFormNo:input.jobCardNo);
- const duplicateImage=duplicates?await duplicates.image(card):await findEarlierImageDuplicate(client,card);if(duplicateImage)errors.push('Duplicate card.');
+ const duplicateImage=duplicates?await duplicates.image(card):await findEarlierImageDuplicate(client,card);lap('check.image');if(duplicateImage)errors.push('Duplicate card.');
  if(data)requireOperationalDate(data.bookDate);
  if(data&&number){
   // The same card number, door and date on a live card in any entry for this date, site and shift, or in a saved log book, is a duplicate. A certain identity blocks with the original named; an uncertain one asks the operator to confirm first.
   const batch={id:card.batch_id,kind,expected_context:context};
   const identity={bookDate:data.bookDate,door:input.doorTextWritten||card.raw_fields?.door||input.doorText||data.door,number,current:data};
-  const original=duplicates?await duplicates.content(card,identity):await findContentDuplicate(client,kind,card,batch,identity);
+  const original=duplicates?await duplicates.content(card,identity):await findContentDuplicate(client,kind,card,batch,identity);lap('check.sameCard');
   const sheetNote=original&&kind==='vehicle'&&!lmv?await laterSheetNote(client,original,input):'';
   if(sheetNote)warnings.push(sheetNote);
   else if(original?.kind==='continuation')warnings.push(continuationNote(original));
@@ -924,7 +924,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
     if(card.revision!==req.body.revision)fail('Card changed. Reload before automatic saving.',409);
     card.draft=await applyBatchContext(c,batch.expected_context,card.draft);timer.lap('context');
     requireLogBookSite(req.logBookScope,card.draft.location);
-    const check=await checkScanCard(c,batch.kind,card,undefined,{enforceEmployeeSite:req.logBookScope.sites!==null,context:batch.expected_context,masters,transactional:true});timer.lap('check');
+    const check=await checkScanCard(c,batch.kind,card,undefined,{enforceEmployeeSite:req.logBookScope.sites!==null,context:batch.expected_context,masters,transactional:true,lap:timer.lap});timer.lap('check');
     const issueOptions=await scanIssueOptions(c,batch,issueMasters,masters.attach,masters.assets);timer.lap('issues');
     if(!canAutoSaveScanCard({...card,checks:check},batch.kind,issueOptions,isLmvScan(batch)))fail('Correct the card before saving: '+[...new Set([...check.errors,...check.warnings,...Object.values(manualScanIssues(card.draft,batch.kind,card.raw_fields,issueOptions,isLmvScan(batch)))])].join(' '),409);
     const data={...check.data,...scanSheetField(batch,card.draft),meterCorrectionHistory:card.raw_fields?.meterCorrectionHistory||[],scanCardNumber:check.number||null,scanCardId:card.id,scanBatchId:batch.id,scanEntrySource:card.raw_fields?.entrySource||undefined,scanSaveMode:'automatic-validation',autoSavedBy:actor,autoSavedAt:new Date().toISOString()};
