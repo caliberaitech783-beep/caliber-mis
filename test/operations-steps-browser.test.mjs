@@ -208,7 +208,7 @@ async function screen(initial,answers){
  const useRef=init=>{const i=refAt++;if(!refs[i])refs[i]={current:init};return refs[i];};
  const useEffect=(effect,deps)=>{const i=effectAt++,before=ran[i];if(before&&deps&&before.length===deps.length&&deps.every((value,k)=>Object.is(value,before[k])))return;ran[i]=deps||null;cleanups[i]?.();cleanups[i]=effect()||null;};
  const fetchImpl=(url,{headers}={})=>{asked.push(String(url));assert.equal(headers.Authorization,'Bearer test');const body=answers(String(url));return Promise.resolve({ok:true,status:200,json:async()=>body});};
- const environment={...operations,...loadClock,...filterOptions,SmartSelect:'select',TripTimingReport,LoadingMachineReport,ShiftChartReport,PerformanceMarksReport,ShiftEdgeReport,SavedReportSteps,DayLogbookView,CLOSED_STEPS,hasReportSteps,stepReport,stepAnswer,stepOpening,stepsInBrowser,React,
+ const environment={exportDayLogbooks:request=>request,...operations,...loadClock,...filterOptions,SmartSelect:'select',TripTimingReport,LoadingMachineReport,ShiftChartReport,PerformanceMarksReport,ShiftEdgeReport,SavedReportSteps,DayLogbookView,CLOSED_STEPS,hasReportSteps,stepReport,stepAnswer,stepOpening,stepsInBrowser,React,
   useTimingSteps:()=>({view:null,answered:null,current:false,busy:false,error:'',options:null,totals:null,rows:null,stats:null,startedAt:0,loadMs:0}),servedLoadText:()=>'',stepKind:()=>'',canAskTripException:()=>false,
   encodeDateRange,parseDateRange,monthStartDate:date=>date.slice(0,8)+'01',shiftDisplayName,useCallback:fn=>fn,useRef,useEffect,useMemo:fn=>fn(),useState,fetch:fetchImpl};
  const render=new Function(...Object.keys(environment),code+';return SavedOperationReports')(...Object.values(environment));
@@ -219,7 +219,7 @@ async function screen(initial,answers){
 // The fixture as the reading route sends it.
 const stepRecord=(id,type,date,asset,site,shift,extra={})=>({id,book_no:'B'+id,book_type:type,data:{bookDate:date,location:site,shiftId:shift.id,shiftName:shift.name,assetId:asset.id,door:asset.door,employeeName:'SAMPLE '+asset.id,employeeId:'E'+asset.id,
  workOrderContract:'WO-1',openingKmr:100,closingKmr:140,openingHmr:10,closingHmr:16,shiftHours:8,breakdownHours:0,completedTrips:3,...extra}});
-const RECORDS=[stepRecord(1,'vehicle',D10,assets[0],SITE,shifts[0]),stepRecord(2,'vehicle',D10,assets[1],SITE,shifts[0]),stepRecord(4,'vehicle',D11,assets[0],SITE,shifts[0]),stepRecord(5,'vehicle',D10,assets[3],OTHER,shifts[3]),stepRecord(3,'equipment',D10,assets[2],SITE,shifts[1])];
+const RECORDS=[stepRecord(1,'vehicle',D10,assets[0],SITE,shifts[0]),stepRecord(2,'vehicle',D10,assets[1],SITE,shifts[0]),stepRecord(4,'vehicle',D11,assets[0],SITE,shifts[0]),stepRecord(5,'vehicle',D10,assets[3],OTHER,shifts[3]),stepRecord(3,'equipment',D10,assets[2],SITE,shifts[1]),stepRecord(6,'dlb',D10,assets[5],SITE,shifts[0])];
 const READING={range:D10+'|'+D11,withCards:false,assets,shifts,scanConnected:null,stats:{records:RECORDS.length},records:RECORDS,cards:[]};
 const READING_CARDS={...READING,withCards:true,scanConnected:true,cards:scanCards};
 const SERVER_STEP={id:'daily',totals:{logbooks:0,assets:0,trips:0,reportRows:0},note:'',scanConnected:null,options:{site:[],shift:[],asset:[],employee:[],workOrder:[]},levels:{sites:{rows:[],total:null},slots:null,categories:null,table:null,siteLabel:''}};
@@ -227,7 +227,7 @@ const answers=url=>url.startsWith('/api/reports/operations/steps-reading?')?(url
 const drawn=tree=>nodes(tree,SavedReportSteps)[0];
 const expected=(id,open,filters=FILTERS,reading=READING)=>stepAnswer(held(reading),stepReport(held(reading),id,filters,false),{id,filters,open:stepOpening(open)});
 
-for(const reportId of ['vehicle','equipment'])test(reportId+' View all categories opens the selected day below Step 2 and closes when a shift is selected',async()=>{
+for(const reportId of ['vehicle','equipment','dlb'])test(reportId+' View all categories opens the selected day below Step 2 and closes when a shift is selected',async()=>{
  const view=await screen([{...FILTERS}],answers);
  view({reportId});await wait(150);
  let tree=view({reportId}),steps=drawn(tree);
@@ -235,6 +235,7 @@ for(const reportId of ['vehicle','equipment'])test(reportId+' View all categorie
  steps.props.onOpen({site,slot:null,category:null});
  steps=drawn(view({reportId}));
  const line=steps.props.levels.slots.rows[0];
+ if(reportId!=='equipment')assert.deepEqual(steps.props.onExportDay(line),{id:reportId,date:line.date,site:line.site,token:'test'});
  steps.props.onViewDay(line);
  tree=view({reportId});
  const full=nodes(tree,DayLogbookView)[0];assert.ok(full);
