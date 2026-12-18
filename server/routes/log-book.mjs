@@ -1,4 +1,5 @@
 import {readEntryTransfers} from '../services/log-book-transfer-history.mjs';
+import {withTemporaryTransfers} from '../services/temporary-transfers.mjs';
 import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {applySchemaMigration} from '../services/schema-migration.mjs';
 import {dashboardActiveBooks as activeBatchBooks} from '../rules/dashboard-active-books.mjs';
@@ -230,7 +231,7 @@ export async function resolveLogBookData(client,kind,input,{enforceEmployeeSite=
  {const {meterFaultApproval:_ignored,...rest}=input;input={...rest,meterFaultApproval:await attachMeterFaultApproval(client,{...input,bookKind:kind})};}
  if(!recordId&&requestKey)recordId=(await activeBookReader(client).query('SELECT id FROM mis_log_books WHERE request_key=$1 AND deleted_at IS NULL LIMIT 1',[requestKey])).rows[0]?.id??null;
  // knownAssets already carry their transfer history and aliases (readSaveEquipment in the scan routes).
- const historicalAssets=knownAssets||attachTransferHistory((await client.query("SELECT id,record_data FROM master_records WHERE master_name='Equipment master'")).rows.map(r=>({...r.record_data,id:String(r.id)})),knownTransfers||(await client.query("SELECT record_data FROM master_records WHERE master_name='Vehicle transfers'")).rows.map(row=>row.record_data));
+ const historicalAssets=knownAssets||attachTransferHistory((await client.query("SELECT id,record_data FROM master_records WHERE master_name='Equipment master'")).rows.map(r=>({...r.record_data,id:String(r.id)})),knownTransfers||await withTemporaryTransfers(client,(await client.query("SELECT record_data FROM master_records WHERE master_name='Vehicle transfers'")).rows.map(row=>row.record_data)));
  let resolved={...input};if(!resolved.workOrderId){const rows=(await client.query('SELECT id,record_data FROM master_records WHERE master_name=ANY($1::text[])',[woNames])).rows.map(r=>({...r.record_data,id:String(r.id)}));const latest=latestWorkOrder(rows,resolved.location,resolved.bookDate||systemBookDate());if(latest)resolved.workOrderId=latest.id;}input=resolved;
  if(kind==='vehicle'||kind==='lmv'){
  const assets=(knownAssets||await withEquipmentAliases(client,historicalAssets)).map(asset=>assetForSiteOnDate(asset,input.location,input.bookDate));

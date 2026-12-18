@@ -8,6 +8,9 @@ export const dmy=value=>{const m=String(value||'').match(/^(\d{4})-(\d{2})-(\d{2
 export const when=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
 export const todayInIndia=(now=Date.now())=>new Date(now+5.5*3600000).toISOString().slice(0,10);
 // Every date of the period, oldest first; never before the first operating day.
+// The page opens on the current month only (18 Dec 2026: "only latest or current month not the completed month"):
+// the 1st of the month in India, never before the first operating day. An older month is still read when From is set to it.
+export const monthStartInIndia=(now=Date.now())=>{const first=todayInIndia(now).slice(0,8)+'01';return first>=OPERATIONAL_START?first:OPERATIONAL_START;};
 export function recheckDates(from,to){
  const start=from>=OPERATIONAL_START?from:OPERATIONAL_START,dates=[];
  for(let day=Date.parse(start+'T00:00:00Z');day<=Date.parse(to+'T00:00:00Z')&&dates.length<400;day+=86400000)dates.push(new Date(day).toISOString().slice(0,10));

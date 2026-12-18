@@ -17,6 +17,7 @@ function fixture({bd=0,trips=0,unavailable=false,surfaceMiner=false,secondSite='
   if(sql.includes("data->'operatorSplit'"))return {rows:[{split:savedSplit??null}]};
   if(sql.startsWith('SELECT asset_id FROM mis_vlb_batch_fleet'))return {rows:[{asset_id:'19'}]};
   if(sql.includes("master_name='Vehicle transfers'"))return {rows:[]};
+  if(sql.includes("to_regclass('mis_temporary_transfers')"))return {rows:[{t:null}]};
   if(sql.includes("master_name='Equipment master'"))return {rows:[{id:'19',record_data:{door:row.door,site:'Sasti OC',group:surfaceMiner?'Surface Miner':'Excavator'}}]};
   if(sql.includes("master_name='Shift Master'"))return {rows:[{id:'4',record_data:shift}]};
   if(sql.includes('WHERE master_name=ANY'))return {rows:[]};

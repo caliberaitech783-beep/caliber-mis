@@ -1,3 +1,12 @@
+# Card upload: the picture comparison runs on the workers (17 December 2026)
+
+Owner, 17 December 2026, after the freeze log named it (39 of 59 freezes since the release of 2e62769 had `POST /api/scan-batches/:id/cards` running): "Fix the card upload".
+
+- **Why it held the server**: every upload is compared with every live card of its date and site (`findVisualDuplicate`, `closestFingerprint`), with an alignment search on each: about 10 ms of CPU a card, so 3 s for 300 cards of one site and day, on the main thread, while the entry's transaction and locks were open and every other page waited.
+- **Now** the comparison runs on the fingerprint workers (`closestFingerprintInWorker`, `pool.closest` in `server/services/scan-fingerprint-pool.mjs`; the worker answers `{closest}` jobs with `closestIndex`). Only the fingerprints travel; the answer (closest card, distance, duplicate / suspect / different) is exactly the main thread's. A worker that cannot start or stops does the work in this thread, as for the fingerprint.
+- Not changed: what counts as a duplicate, the locks and their order, the fingerprint itself. Never move the comparison back onto the main thread.
+- `test/scan-upload-gate.test.mjs` checks it.
+
 # Slow VLB pages: the dashboard's re-check and the freeze log (17 December 2026)
 
 Owner, 17 December 2026: "fix the slow VLB batch pages too" (Card auto-save, Open scan batch and Open batch over 3 s in the release speed review). The live log of that afternoon showed the server's event loop held for about a third of the time (211 freezes in 8 minutes, 160 s), while the Log Book dashboard's Caliber ID Re-check was asked 221 times: it judges every date since 1 Nov afresh each time an administrator opens the dashboard.
@@ -36,6 +45,16 @@ installWorkPriority deliberately adds its scheduling queues to waitingCount. A r
 
 Production headroom passed before staging warmup and failed after the full staging/sync period. Before starting staging, configure-staging-capacity.mjs sets MIS_DATABASE_POOL_MAX=4 with --slot-settings, verifies it is sticky, and verifies the production value did not change. Never let this small validation budget swap into production. Keep the pre/post headroom and performance gates unchanged. test/staging-capacity.test.mjs verifies the write targets staging only.
 
+# Card save checks read only the cards of the person or the vehicle (18 December 2026)
+
+Owner, 18 December 2026: "Yes, do it" (take on the card auto-save checks, after the master-data revision fix of PR 854). Two checks run on every card save and every scan entry check, and each read every card around the card, because the live mis_log_books has FORCEd row security and PostgreSQL may not search an index on a card's fields (`data->>'employeeId'` is not leakproof) before the site policy. Measured on live, a quiet morning: "one person, one site per shift" read all 3,212 cards of the date (28,762 pages, 47 ms; 240 ms on average under load); the cross-card overlap check read the 3,992 cards of three days (40,895 pages, 67 ms; 166 ms under load).
+
+- **mis_log_book_people** (`server/services/log-book-people.mjs`): one line per live card and key (`e:` employeeId, `c:` Caliber ID in capitals, `n:` employee number, of the driver / operator and of an ELB's second operator; `a:` the vehicle), with its date. A trigger on mis_log_books keeps it for every write (insert, any update, delete, truncate); an autosave that changes neither people, vehicle, date nor deleted writes nothing there. It holds no card data and has no row security of its own: the checks only take card ids from it and read the cards from mis_log_books as before.
+- **Built at start by the app server** (`ensureLogBookPeople`, advisory lock, trigger under a 5 s lock wait, the older cards filled 2,000 ids at a time, then the index (key, book_date) CONCURRENTLY). `/api/health` shows it as `logBookPeople`.
+- **Used only when ready**: the trigger is there and the index is valid (`peopleKeysReady`, asked at most once a minute until then). Until then both checks ask exactly as before. Ready, they ask `OTHER_CARDS_KEYED_SQL` and `OVERLAP_CANDIDATES_KEYED_SQL`: the same SQL with `id=ANY(<ids from the side table>)` added, so every condition of the rule still applies and a key too many changes nothing. Measured on live with the ids given: 2,847 and 3,605 pages, about 20 ms each, most of it the shared filter of deleted batches (`activeBookReader`), which is not changed.
+- A scan entry still shares both questions for all its cards (`server/rules/scan-validation-cache.mjs` knows both forms).
+- **Never** take a card id from a key the trigger does not write, never drop the trigger while the index stays, and never read only the side table without the rule's own comparisons. `test/log-book-people.test.mjs` (keys exact after every kind of write, both forms give the same cards) and `test/scan-entry-grouped-reads.test.mjs` (section 5, keys ready) check it.
+
 # Connection pressure and speed (17 December 2026)
 
 The owner requires deployment and read-only E56/E57/E58 checks without reducing scan, upload, extraction, save/next or batch speed. Fleet reconciliation indexes normalized breakdown chassis/door keys once, retaining chassis precedence, feed order and duplicate rows. Notification polling selects the newest 50 recipient rows before detail joins, using crm_notifications_latest_idx (recipient_login, created_at DESC, id DESC). No notification result cache or entry mutation is added. Keep release health and isolated before/after performance limits unchanged. Synthetic fleet benchmark: 500 machines / 40,000 requests, identical results, 785 ms before / 180 ms after. Tests: notification-bounded-read and fleet-reconciliation.
@@ -63,6 +82,16 @@ All vehicle entry paths use entryAssignmentPeriods / entryDateEligibility / requ
 The dated selector, scan gate, manual/scan validation and saves, batch equipment entry and BD-hours eligibility use this policy. A save's transfer snapshot is passed to all its checks and hours lookup; do not re-read Pulse inside its transaction. Never treat the presence of any transfer windows as permission or swallow an assignment error in BD hours. Signature 8 refreshes old scan holds. The read-only Diagnostics check exercises entry-date validation and actual BD-hours reads at every site shift without updating a card, draft or entry. Tests: test/entry-date-consistency.test.mjs (E56/E57/E58, Sasti, 10/11 Dec, successive transfers, later approvals and negative boundaries).
 
 This supersedes the earlier generic unrecordedReturn entry exception: the current master cannot reopen a source period without a recorded return. An incomplete transfer record or an unrecorded return gives a transfer-history-needs-checking error. Keep physical fleet history unchanged.
+
+### Temporary Transfer master (owner, 18 Dec 2026)
+
+A machine lent to another site from one date to another, without a Vehicle transfer. Table `mis_temporary_transfers`; routes in `server/routes/temporary-transfers.mjs`; screen is the "Temporary transfers" tab of the Vehicle transfers page (`src/temporary-transfers.jsx`).
+
+- Only an `active` row counts. It reaches every entry check as one more row of the transfer list marked `temporary:true` (`withTemporaryTransfers` in `server/services/temporary-transfers.mjs`, added inside `readEntryTransfers` and the local fallbacks). `entryAssignmentPeriods` reads it: on the From and To dates both sites may enter the machine; on the dates between them only the destination may, and the lending site's batch does not ask for it. After the To date the machine is the lending site's again with nothing to record.
+- `transferForAsset` returns false for a temporary row, so the Vehicle Master site, physical fleet reconciliation and `unrecordedReturn` never see it. Use `temporaryTransfersFor` to read them.
+- Raised by an MIS User, MIS Manager or administrator of either site; approved by the lending site's Project Manager by OTP (same OTP controls as express transfers). At most 30 days. No two temporary transfers of one machine may share a date.
+- Saved cards are protected: a request is refused when the lending site already holds a card between the dates; the To date cannot be brought forward past, nor an approved transfer cancelled over, a card saved at the destination. A later To date needs the PM OTP again.
+- Old Pulse does not know temporary transfers; it keeps the machine at its own site.
 
 # A trip row loaded nothing on this card holds no transfer (16 December 2026)
 
@@ -2024,3 +2053,11 @@ Owner, 14 December 2026: "make all the things mandate present in 0 trips in VLB 
 - A zero-trip attendance entry cannot be saved as Unassigned and remarks cannot be blank, for any reason. The server enforces the same rule, so a direct request cannot bypass the screen.
 - VTC Training is unchanged: it still has no machine and uses its own required training-place remarks.
 - `src/shift-attendance.jsx` holds the form rule, `server/routes/shift-attendance.mjs` holds the save rule, and `test/shift-attendance.test.mjs` plus `test/shift-attendance-driver-search.test.mjs` check both books and both layers.
+
+# Caliber ID Re-check opens on the current month (18 December 2026)
+
+Asked on 18 December 2026, on the page reading 01-11-2026 to 18-12-2026 (48 days): "i want to see only lastest or current month not the completed month", then "Merge and go live".
+
+- The page, and the same box in dashboard Sr 1, open with From = the 1st of the current month in India (`monthStartInIndia` in `src/caliber-recheck-model.mjs`), never before the first operating day. To stays today.
+- The build's choice: a completed month is still read when From is set back to it and Re-check is pressed, because its cards can still need correcting. Block it only on the owner's word.
+- `test/caliber-recheck.test.mjs` checks it.

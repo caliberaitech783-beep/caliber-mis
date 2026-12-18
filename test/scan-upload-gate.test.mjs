@@ -1,11 +1,12 @@
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {EventEmitter} from 'node:events';
 import {createCanvas} from '@napi-rs/canvas';
 import {createKeyedSerializer,uploadDuplicateLockKey} from '../server/services/scan-upload-gate.mjs';
-import {createFingerprintPool,fingerprintWorkerCount} from '../server/services/scan-fingerprint-pool.mjs';
-import {fingerprintScanImage} from '../server/services/scan-fingerprint.mjs';
+import {createFingerprintPool,fingerprintWorkerCount,closestIndex} from '../server/services/scan-fingerprint-pool.mjs';
+import {fingerprintScanImage,closestFingerprint,FINGERPRINT_VERSION} from '../server/services/scan-fingerprint.mjs';
 import {fingerprintForUpload} from '../server/services/scan-duplicates.mjs';
 
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
@@ -82,6 +83,25 @@ test('a real worker thread gives the same fingerprint as the main thread',async(
  assert.equal(await fingerprintForUpload(Buffer.from('not an image'),{fingerprint:async()=>{throw Error('bad image');}}),null,'a failed fingerprint never fails the upload');
 });
 
+// 17 Dec 2026: comparing an upload with every live card of its date and site took about 10 ms of CPU a card (3 s for
+// 300 cards of one site and day) on the server's main thread, and every page waited. It runs on the workers now.
+const gridPrint=seed=>{const cells=new Uint8Array(64*90);let s=seed;for(let i=0;i<cells.length;i++){s=(s*1103515245+12345)>>>0;cells[i]=s%5===0?(s%7)*30:0;}return {version:FINGERPRINT_VERSION,cols:64,rows:90,cells:Buffer.from(cells).toString('base64')};};
+test('the closest card is found on a worker thread with exactly the main thread\'s answer',async()=>{
+ const upload=gridPrint(1),fingerprints=[gridPrint(2),null,gridPrint(3),upload,gridPrint(4)],settings={enabled:true,skipPercent:15,suspectPercent:30};
+ const want=closestFingerprint(upload,fingerprints.map((fingerprint,index)=>({index,fingerprint})),settings);
+ assert.deepEqual(closestIndex(upload,fingerprints,settings),{index:want.candidate.index,distance:want.distance,match:want.match});
+ assert.equal(want.candidate.index,3);assert.equal(want.match,'duplicate');
+ const pool=createFingerprintPool({size:1});
+ try{assert.deepEqual(await pool.closest(upload,fingerprints,settings),closestIndex(upload,fingerprints,settings));
+  assert.equal(await pool.closest(upload,[null,null],settings),null,'no comparable card');}
+ finally{await pool.close();}
+ const crashing=createFingerprintPool({size:1,createWorker:()=>fakeWorker(worker=>worker.emit('error',Error('crashed'))),compare:async()=>({inThread:true})});
+ assert.deepEqual(await crashing.closest(upload,fingerprints,settings),{inThread:true},'a lost worker still gives the answer');
+ await crashing.close();
+ const duplicates=readFileSync(new URL('../server/services/scan-duplicates.mjs',import.meta.url),'utf8');
+ assert.match(duplicates,/const best=await closest\(fingerprint,rows,settings\);/);
+ assert.match(duplicates,/\{closest=closestFingerprintInWorker\}=\{\}/);
+});
 test('the upload handler saves the picture and fingerprint before taking a connection, inside the entry queue',async()=>{
  const source=await fs.readFile(new URL('../server/routes/bulk-card-scanning.mjs',import.meta.url),'utf8');
  const start=source.indexOf("app.post('/api/scan-batches/:id/cards'"),end=source.indexOf("app.get('/api/scan-cards/:id/image'");

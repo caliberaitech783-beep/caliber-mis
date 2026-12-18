@@ -3,9 +3,9 @@ import {operationalScanSql} from '../../shared/operational-start.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {cardMachineKey,separatorCorrectedKey} from '../../shared/scan-machine-rules.mjs';
 import {decodeScanRow} from '../rules/scan-text-storage.mjs';
-import {fingerprintScanImage,closestFingerprint,scanFingerprintSettings} from './scan-fingerprint.mjs';
+import {fingerprintScanImage,scanFingerprintSettings} from './scan-fingerprint.mjs';
 import {isMultiSheet} from '../../shared/trip-card-sheet.mjs';
-import {fingerprintInWorker} from './scan-fingerprint-pool.mjs';
+import {fingerprintInWorker,closestFingerprintInWorker} from './scan-fingerprint-pool.mjs';
 import {vlbRecordShift} from '../../shared/vlb-batch-format.mjs';
 import {shareCardOperator} from '../../shared/log-book-shared-shift.mjs';
 
@@ -106,11 +106,12 @@ export async function findExactDuplicate(client,imageHash,excludeId=null){
 }
 
 // Closest fingerprint among live cards for the same date and site, in every shift of the day.
-export async function findVisualDuplicate(client,batch,fingerprint,settings=scanFingerprintSettings(),excludeId=null){
+export async function findVisualDuplicate(client,batch,fingerprint,settings=scanFingerprintSettings(),excludeId=null,{closest=closestFingerprintInWorker}={}){
  if(!settings.enabled||!fingerprint)return null;
  const batches=await sameDayBatches(client,batch);
  const rows=(await activeBookReader(client).query(`SELECT c.id,c.batch_id,b.name AS batch_name,c.ordinal,c.fingerprint,l.book_no FROM mis_scan_cards c JOIN mis_scan_batches b ON b.id=c.batch_id LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${liveCardSql('c')} AND c.batch_id=ANY($1::uuid[]) AND c.fingerprint IS NOT NULL AND ($2::uuid IS NULL OR c.id<>$2)`,[batches.map(b=>b.id),excludeId])).rows;
- const best=closestFingerprint(fingerprint,rows,settings);
+ // On a worker thread: comparing with every card of the day held the server's main thread for seconds (17 Dec 2026).
+ const best=await closest(fingerprint,rows,settings);
  if(!best||best.match==='different')return null;
  return {match:best.match,distance:best.distance,original:originalSummary(best.candidate)};
 }
