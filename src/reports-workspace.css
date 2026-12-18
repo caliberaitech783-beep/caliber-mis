@@ -322,6 +322,11 @@
   gap: 12px;
 }
 
+/* A step's long explanation: closed until its line is pressed. */
+.report-description-more { margin-top: 4px; }
+.report-description-more > summary { width: fit-content; cursor: pointer; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.report-description-more > p { margin-top: 4px; }
+
 .generated-report-heading-actions {
   display: flex;
   align-items: center;

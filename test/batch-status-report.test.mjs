@@ -170,3 +170,11 @@ test('the report route reads only permitted sites and never changes data',async 
  assert.equal(detail.stages[3].workMinutes,59);assert.equal(detail.timeline[4].sinceShiftEnd,8);
  assert.equal(statements.some(sql=>/\b(INSERT|UPDATE|DELETE|ALTER|CREATE|DROP)\b/i.test(sql)),false,'the report only reads');
 });
+
+// Owner, 18 Dec 2026: the long explanation under the Step 1 heading is a drop-down, closed until it is pressed.
+test('Step 1 keeps its long explanation in a closed drop-down',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const page=await readFile(new URL('../src/batch-status-report.jsx',import.meta.url),'utf8'),section=await readFile(new URL('../src/main.jsx',import.meta.url),'utf8');
+ assert.match(page,/description=\{'One line per site, best first'\+asOf\+'\.'\} descriptionMore=\{'Total batches/);
+ assert.match(section,/\{descriptionMore && <details className="report-description-more"><summary>/,'closed: no open attribute');
+});

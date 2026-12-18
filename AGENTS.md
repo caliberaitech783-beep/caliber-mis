@@ -1,3 +1,11 @@
+# Batch Status Step 1: the long explanation is a closed drop-down (18 December 2026)
+
+Owner, 18 December 2026, with a photo of the Step 1 · All sites heading and its eight lines of explanation: make it a drop-down, "hide default. Whenever required, we can show it", then "merge and make it live".
+
+- Under the heading only "One line per site, best first · as on …" stays. The rest (what Total, Completed, Balance, Done, the colours, Batch not created and Last batch / shift locked mean) is under "What the columns mean", closed each time the page opens.
+- `ReportSection` (`src/main.jsx`) takes `descriptionMore` for this; any other step can use it. Nothing in the text or the figures changed.
+- `test/batch-status-report.test.mjs` checks it.
+
 # "Gauri Pauni OC" is the one Gauri Pauni site (18 December 2026)
 
 Owner, 18 December 2026, with an ELB Manual card of Gauri Pauni OC (2nd) dated 10-12-2026 refusing CMLL22675 ("This is Shubham Kumar, DOZER OPERATOR, Gauri Pauni OC. This number is not at gauri pauni ob 2nd"): "why this error is showing now as that employee is is gauri pauni".
