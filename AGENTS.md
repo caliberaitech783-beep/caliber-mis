@@ -1,3 +1,12 @@
+# "Gauri Pauni OC" is the one Gauri Pauni site (18 December 2026)
+
+Owner, 18 December 2026, with an ELB Manual card of Gauri Pauni OC (2nd) dated 10-12-2026 refusing CMLL22675 ("This is Shubham Kumar, DOZER OPERATOR, Gauri Pauni OC. This number is not at gauri pauni ob 2nd"): "why this error is showing now as that employee is is gauri pauni".
+
+- The cause: HR Pulse sent a worker who joined through its joining form with Site Master's own name of the mine, "Gauri Pauni OC". That is not a name `hrSiteName` knew, so the minute copy added the worker with that text as the site, and `canonicalSiteName` read it as another site than "Gauri Pauni OC (2nd)".
+- `SITE_ALIASES` in `shared/site-location.mjs`: "gauri pauni ob" (also "gouri pauni ob", "gouri pouni ob") is "gauri pauni ob 2nd", as "dhoptala ob" is "dhoptala ob 2nd". There is one Gauri Pauni site; `hr-attendance-access.mjs` and the transfer OTP routing already read it so. It holds for every date, so no record is rewritten and no move is dated.
+- HR Pulse now sends such a worker as "Gauri Pauni OB 2nd" (caliber-hr `joinedSite`), so new joiners are added under the right name.
+- `test/site-location.test.mjs` checks it. A login scope written by hand as `gauri pauni ob` is no longer a key of its own (`test/trip-card-attendance.test.mjs` now uses the site's real key).
+
 # Card upload: the picture comparison runs on the workers (17 December 2026)
 
 Owner, 17 December 2026, after the freeze log named it (39 of 59 freezes since the release of 2e62769 had `POST /api/scan-batches/:id/cards` running): "Fix the card upload".

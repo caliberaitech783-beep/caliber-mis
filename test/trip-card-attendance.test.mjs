@@ -130,7 +130,7 @@ test('the attendance read puts the batch names on its cards (the stored days kee
  assert.equal(await dayCardBatchesText({query:()=>{throw Error('no read');}},[]),'{}');
  const seen=[];
  const week=buildAttendanceWeek({cardsJson:[JSON.stringify([{id:'11',site:'Gauri Pauni OC',book_type:'equipment',batches:[]}]),JSON.stringify([{id:'12',site:'Gauri Pauni OC',book_type:'equipment',batches:[]},{id:'13',site:'Majri OC',book_type:'equipment',batches:[]}])],
-  linksJson,mastersJson:'{"assets":[],"employees":[],"shifts":[]}',filters:{from:'2026-11-01',to:'2026-11-02'},scope:{sites:['gauri pauni ob']},build:({records})=>{seen.push(...records);return {};}});
+  linksJson,mastersJson:'{"assets":[],"employees":[],"shifts":[]}',filters:{from:'2026-11-01',to:'2026-11-02'},scope:{sites:['gauri pauni ob 2nd']},build:({records})=>{seen.push(...records);return {};}});
  assert.ok(week);
  assert.deepEqual(seen.map(r=>[r.id,r.batches.map(b=>b.name)]),[['11',['GP2/VLB/01-11/A']],['12',[]]],'batches put on, and a card of a site outside the login left out');
 });

@@ -23,6 +23,10 @@ test("legacy WCL locations match their renamed dashboard sites", () => {
     canonicalSiteName("GOURI POUNI OB (2ND)"),
     canonicalSiteName("Gauri Pauni OB (2nd)"),
   );
+  // Owner, 18 Dec 2026: HR Pulse's "Gauri Pauni OC" is the one Gauri Pauni site.
+  for (const name of ["Gauri Pauni OC", "Gauri Pauni OB", "GOURI POUNI OC", "Gouri Pauni OB"]) {
+    assert.equal(canonicalSiteName(name), canonicalSiteName("Gauri Pauni OC (2nd)"), name);
+  }
   assert.equal(canonicalSiteName("Lalpeth II"), canonicalSiteName("Lalpeth OB"));
 });
 

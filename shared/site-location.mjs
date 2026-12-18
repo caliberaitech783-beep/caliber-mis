@@ -7,6 +7,13 @@ export const SITE_ALIASES = new Map([
   ["dhoptala ii", "dhoptala ob 2nd"],
   ["dhoptala ob", "dhoptala ob 2nd"],
   ["gauri pauni", "gauri pauni ob 2nd"],
+  // "Gauri Pauni OC" without "(2nd)" is the same mine, as "Dhoptala OB" is Dhoptala OB (2nd): there is one Gauri Pauni
+  // site. HR Pulse's Site Master writes it so, and a worker who joined through HR Pulse's joining form was added here
+  // under that name; a card of Gauri Pauni OC (2nd) then refused the person as being of another site (owner, 18 Dec
+  // 2026, CMLL22675 on an ELB card: "This number is not at gauri pauni ob 2nd").
+  ["gauri pauni ob", "gauri pauni ob 2nd"],
+  ["gouri pauni ob", "gauri pauni ob 2nd"],
+  ["gouri pouni ob", "gauri pauni ob 2nd"],
   ["gouri ob", "gauri pauni ob 2nd"],
   ["gouri pouni", "gauri pauni ob 2nd"],
   ["gouri pouni ob 2nd", "gauri pauni ob 2nd"],
