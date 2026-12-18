@@ -63,9 +63,21 @@ jobs:
           [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || unset CLAUDE_CODE_OAUTH_TOKEN
           npm install -g @anthropic-ai/claude-code --no-audit --no-fund
           set -o pipefail
-          claude -p "$(cat .speed-fix/prompt.md)" --output-format stream-json --verbose --max-turns 80 \
-            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(node:*),Bash(npm test:*),Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(ls:*)" \
-            | tee .speed-fix/stream.jsonl | node scripts/speed-fix-agent.mjs show
+          investigate() {
+            claude -p "$(cat .speed-fix/prompt.md)" --output-format stream-json --verbose --max-turns 80 \
+              --allowedTools "Read,Edit,Write,Glob,Grep,Bash(node:*),Bash(npm test:*),Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(ls:*)"
+          }
+          investigate | tee .speed-fix/stream.jsonl | node scripts/speed-fix-agent.mjs show
+          changes=$(git status --porcelain --untracked-files=all -- . ':(exclude).speed-fix')
+          if [ -z "$changes" ]; then
+            node scripts/speed-fix-agent.mjs note "The first review made no changes. Checking a second explanation and the local tests."
+            if [ -f .speed-fix/summary.md ]; then
+              mv .speed-fix/summary.md .speed-fix/first-review.md
+            fi
+            echo 'Independent second review. Read .speed-fix/first-review.md if present. Check the first conclusion against another possible cause. Run a focused local test or reproduction, explain what it ruled out and write a fresh summary. Keep every safety rule above.' >> .speed-fix/prompt.md
+            # The relay follows byte offsets. Preserve the first pass.
+            investigate | tee -a .speed-fix/stream.jsonl | node scripts/speed-fix-agent.mjs show
+          fi
       - name: Open the pull request
         id: publish
         if: steps.claim.outputs.mode == 'fix'

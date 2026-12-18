@@ -41,7 +41,26 @@ export function changedFilesProblem(files){
  return bad.length?`The AI changed files it may not change: ${bad.join(', ')}.`:'';
 }
 
-export function agentBrief(request,context={}){
+// Only the Actions runner reads this snapshot, once per claimed scan-open issue.
+// Keep it separate from the size-limited general context so slow reads aren't cut off.
+export async function scanEvidence(request,get=fetch){
+ if(request.action!=='scan-open')return '';
+ const missing='Recent scan timings unavailable. Record the evidence gap and use local tests.';
+ try{
+  const response=await get(HEALTH,{signal:AbortSignal.timeout(5000)});
+  if(!response.ok)return missing;
+  const stats=(await response.json())?.scanReading?.entryReadSteps;
+  if(!stats?.reads)return missing;
+  return [
+   'Recent scan reads in milliseconds (entryReadSteps). This rolling sample may differ from the alert window.',
+   'Compare full and partial reads and afterWarmup. Separate queue and connection waits from card checks and filling.',
+   'Use the slowest individual reads. Do not add maxima across requests or count fillSteps twice.',
+   JSON.stringify(stats)
+  ].join('\n');
+ }catch{return missing;}
+}
+
+export function agentBrief(request,context={},evidence=''){
  const f=request.figures||{};
  return [
   `# Speed fix for Pulse-II MIS: ${request.actionName}`,
@@ -51,17 +70,21 @@ export function agentBrief(request,context={}){
   `${f.count} calls, average ${seconds(f.averageMs)}, worst ${seconds(f.maxMs)}, ${f.count?Math.floor(f.within*100/f.count):0}% inside the ${seconds(f.limitMs)} limit.`,
   'The owner\'s hard rule: 95 of every 100 calls finish inside the limit (open scan batch 3 s, scan batch list 2 s, open VLB batch 3 s, card auto-save 3 s, close batch 10 s).',
   '',
+  ...(evidence?[evidence,'']:[]),
   '## Live figures when the fix was taken (JSON)',
   '```json',JSON.stringify(context,null,1).slice(0,12000),'```',
   '',
   '## Your task',
   `1. Find why "${request.actionName}" is slow in this repository's code (its route is in server.mjs and server/routes, rules in server/rules, shared/).`,
+  'Trace the slow step into its helpers and tests. Check at least two plausible causes against the timings and run a relevant local test or synthetic reproduction before concluding. Never run workloads against production.',
+  'If a tool fails, retry with a simpler command or another allowed tool. Use Write for the summary. A tool error alone does not explain a slow request.',
   '2. Make it faster WITHOUT changing what it does: the same answers, the same checks, the same rules, the same saved data. A speed fix only: fewer database round trips, a narrower read, a missing plain-column index, work done side by side, a cache of master lists. Never remove a check, a rule or a refusal to save time.',
   '3. Keep the change small and in server.mjs, server/, shared/, src/ or test/ only. Never touch .github/, scripts/, package files, the speed gate or the approval gate.',
   '4. Add or update a test under test/ that shows the change, then run it with `node --test <file>` and run `node --test test/speed-gate.test.mjs` plus the tests of every file you changed. All must pass.',
   '5. Do not commit, push or open a pull request: the workflow does that after you. There is no human approval: it goes live on its own, at once, as soon as every check passes, so be careful.',
   `6. Write ${DIR}/summary.md: 3 to 6 short lines in plain English for a non-technical owner: what was slow, what you changed, what the tests and speed gate showed. If you found no safe fix, change no code and say why in ${DIR}/summary.md.`,
   '',
+  'If unchanged, start the summary with a specific reason and the evidence still needed in 220 characters for Telegram. Include the hypotheses checked and test results below it. Omit secrets, personal data, raw errors and links. Never guess a cause or force a change.',
   '## Updates for the user',
   'The user who pressed Fix it watches your progress in a pop-up. Send a short update at each stage with',
   '`node scripts/speed-fix-agent.mjs note "<one short line>"`: when you start reading the code, when you find the cause,',
@@ -85,7 +108,7 @@ async function claim(){
  const r=answer.request;
  mkdirSync(DIR,{recursive:true});
  writeFileSync(`${DIR}/request.json`,JSON.stringify(r));
- const brief=agentBrief(r,answer.context||{});
+ const brief=agentBrief(r,answer.context||{},await scanEvidence(r));
  writeFileSync(`${DIR}/prompt.md`,brief);
  // The brief for the AI step, as a multi-line step output.
  const mark='BRIEF_'+r.id;
@@ -197,12 +220,21 @@ async function show(){
  }
 }
 
+export function noFixNote(report){
+ const reason=cut(String(report||'').trim().split(/\r?\n/)[0],240);
+ return reason?`No change published. ${reason}`:'Neither review produced a change or a usable explanation. Check the investigation log in GitHub Actions.';
+}
+
 async function publish(){
  const r=request();
  writeFileSync(STOP,'1');await sendNotes(r.id).catch(()=>{});
  // The relay sends Claude's last working lines itself once it sees the stop file (within 3 seconds).
  const files=porcelainFiles(execFileSync('git',['status','--porcelain','--untracked-files=all'],{encoding:'utf8',maxBuffer:64*1024*1024})).filter(f=>!f.startsWith(DIR+'/'));
- if(!files.length){output('pr','');return end(r.id,'no-fix','Claude found no safe speed fix; nothing was changed.');}
+ if(!files.length){
+  output('pr','');
+  const first=`${DIR}/first-review.md`;
+  return end(r.id,'no-fix',noFixNote(summary()||(existsSync(first)?readFileSync(first,'utf8'):'')));
+ }
  const problem=changedFilesProblem(files);
  if(problem){output('pr','');return end(r.id,'failed',problem+' Nothing was published.');}
  const branch=`speed-fix/${r.id}`,who=r.requestedBy?.name||r.requestedBy?.login||'a user';
