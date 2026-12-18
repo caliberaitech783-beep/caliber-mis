@@ -644,6 +644,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   let visibility;try{visibility=(await client.query("SELECT md5(COALESCE(string_agg(id::text||':'||COALESCE(deleted_at::text,'')||':'||COALESCE(archived_at::text,'')||':'||COALESCE(purged_at::text,''),'|' ORDER BY id),'')) AS signature FROM mis_vlb_batches WHERE deleted_at IS NOT NULL OR archived_at IS NOT NULL OR purged_at IS NOT NULL")).rows[0]?.signature;}catch{return null;}
   return memoKey(String(revision),String(corrections),visibility,await loadEquipmentAliases(client),Math.floor(Date.now()/1800000));
  };
+ setTimeout(()=>filterLogBookSites.warm?.(),0).unref?.();
  app.get('/api/scan-batches/:id',...protect,wrap(async(req,res)=>{
   if(req.query.progress==='1')return sendScanProgress(req,res);
   const batch=await getBatch(pool,req.params.id);
