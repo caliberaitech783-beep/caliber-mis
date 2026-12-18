@@ -70,7 +70,16 @@ const describeMachine=(written,kind)=>{const m=identifyCardMachine(written,kind=
 // a missing table is created on first use instead of being prepared per wrapper.
 export async function ensureEquipmentAliases(pool){await pool.query(EQUIPMENT_ALIAS_SCHEMA);}
 const LINK_SQL="LEFT JOIN pulse_master_links l ON l.local_id=a.equipment_id AND l.master_name='Equipment master'";
-const tablePresent=async(pool,name)=>(await pool.query(`SELECT to_regclass('${name}') IS NOT NULL AS present`)).rows[0]?.present;
+// A table once seen is not asked about again for the same pool (a save asked this up to three times);
+// an absent table is asked every time, so a table made later is still found.
+const seenTables=new WeakMap();
+const tablePresent=async(pool,name)=>{
+ const seen=pool&&typeof pool==='object'?(seenTables.get(pool)||seenTables.set(pool,new Set()).get(pool)):null;
+ if(seen?.has(name))return true;
+ const present=(await pool.query(`SELECT to_regclass('${name}') IS NOT NULL AS present`)).rows[0]?.present;
+ if(present&&seen)seen.add(name);
+ return present;
+};
 // Reads never create the schema: they may run inside another transaction (manual save, batch
 // stages) where a failed statement would abort it. Before the first write the table is simply
 // absent and there are no aliases. Only active aliases resolve a written label; a suspended
