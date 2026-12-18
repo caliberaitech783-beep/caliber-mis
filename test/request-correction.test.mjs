@@ -77,7 +77,10 @@ test('the panel names the saved card being edited and keeps the card under revie
  assert.match(panel,/<strong>Editing saved card \{record\.book_no\}<\/strong>/);
  assert.match(panel,/is closed and stays closed\./);
  assert.match(panel,/on the right is not changed here\./);
- assert.match(panel,/<h3>Previous saved card · \{record\.book_no\}<\/h3>/);
+ // 18 Dec 2026: a card the warning names is not called the "previous" card, and another machine's card says so.
+ assert.match(panel,/<h3>\{record\.named\?'Saved card named in the warning':'Previous saved card'\} · \{record\.book_no\}<\/h3>/);
+ assert.match(panel,/\{otherMachine&&<p className="scan-warning" role="note">This is /);
+ assert.match(panel,/go back to the card review and correct it there/);
  assert.match(panel,/api\('\/api\/log-books\/card-corrections',\{method:'POST'/);
 });
 
