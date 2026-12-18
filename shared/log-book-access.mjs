@@ -90,6 +90,8 @@ export function createLogBookSiteCache({pool=null,ttlMs=60_000,now=()=>Date.now(
     if(scope.sites===null)return null;
     return (await all(client)).filter(site=>siteAllowed(scope,site));
   };
+  // Reads the list in the background (as the server) so the first caller after a start finds it ready.
+  permitted.warm=()=>{if(shared&&!sites&&!reading)refresh(pool).catch(()=>{});};
   permitted.remember=site=>{
     if(typeof site!=='string'||!site||sites?.includes(site))return;
     remembered.add(site);
