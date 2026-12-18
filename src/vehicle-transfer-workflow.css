@@ -51,3 +51,26 @@
 .vehicle-transfer-form footer button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:10px 16px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);font-weight:700}
 @media(max-width:1100px){.vehicle-transfer-kpis{grid-template-columns:repeat(2,1fr)}.vehicle-transfer-kpis article{border-bottom:1px solid var(--line)}.vehicle-transfer-kpis article:nth-child(2n){border-right:0}.vehicle-transfer-kpis article:last-child{grid-column:1/-1;border-right:0;border-bottom:0}.vehicle-transfer-summary{grid-template-columns:1fr 1fr}.vehicle-transfer-summary>div:last-child{grid-column:1/-1}.vehicle-transfer-progress{grid-template-columns:repeat(2,1fr);gap:12px}.vehicle-transfer-progress li:nth-child(2)::after{display:none}}
 @media(max-width:700px){.vehicle-transfer-heading{align-items:flex-start;flex-direction:column}.vehicle-transfer-heading>div:last-child{width:100%}.vehicle-transfer-heading button{flex:1;justify-content:center}.vehicle-transfer-kpis{grid-template-columns:1fr}.vehicle-transfer-kpis article{grid-column:auto!important;border-right:0;border-bottom:1px solid var(--line)!important}.vehicle-transfer-kpis article:last-child{border-bottom:0!important}.vehicle-transfer-summary{grid-template-columns:1fr}.vehicle-transfer-summary>div:last-child{grid-column:auto}.vehicle-transfer-progress{grid-template-columns:1fr;gap:8px}.vehicle-transfer-progress li:nth-child(2)::after{display:block}.vehicle-transfer-progress li:not(:last-child)::after{left:13px;right:auto;top:28px;bottom:-8px;width:2px;height:auto}.vehicle-transfer-tabs{display:grid;grid-template-columns:1fr}.vehicle-transfer-tabs button{width:100%}.vehicle-transfer-toolbar{align-items:stretch;flex-direction:column}.vehicle-transfer-actions button{flex:1;justify-content:center}.modal.vehicle-transfer-form-modal{width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}.vehicle-transfer-form{padding:16px 16px 0}.vehicle-transfer-form .formgrid{grid-template-columns:minmax(0,1fr);gap:15px}.vehicle-transfer-form .full{grid-column:auto}.vehicle-transfer-form footer{margin:0 -16px;padding:14px 16px calc(16px + env(safe-area-inset-bottom))}.vehicle-transfer-form footer button{flex:1}}
+
+/* Temporary Transfer master (src/temporary-transfers.jsx) */
+.temporary-transfer-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+.temporary-transfer-status{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;font-size:13px;font-weight:700;background:#fff4d6;color:#7a5200}
+.temporary-transfer-status svg{width:15px;height:15px}
+.temporary-transfer-status.active{background:#dff5e6;color:#17633a}
+.temporary-transfer-status.cancelled{background:#eceef1;color:#59616d}
+.temporary-transfer-dates{display:block;margin-top:6px;color:var(--muted);font-weight:600}
+.temporary-transfer-row.cancelled{opacity:.72}
+.temporary-transfer-actions{flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--line)}
+.temporary-transfer-actions input{width:130px;min-height:40px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:16px;letter-spacing:2px}
+.temporary-transfer-actions .danger{margin-left:auto;color:#a3261f}
+.temporary-transfer-otp-note{display:inline-flex;align-items:center;gap:6px;color:#7a5200;font-weight:600}
+.temporary-transfer-otp-note svg{width:17px;height:17px}
+.temporary-transfer-to{display:inline-flex;align-items:center;gap:8px;font-weight:600}
+.temporary-transfer-error{display:flex;align-items:center;gap:8px;margin-top:10px;padding:10px 12px;border:1px solid #e3b1ad;border-radius:6px;background:#fdf0ef;color:#8f1d16;font-weight:600}
+.temporary-transfer-error svg{flex:none;width:17px;height:17px}
+@media (max-width:720px){.temporary-transfer-kpis{grid-template-columns:1fr}.temporary-transfer-actions .danger{margin-left:0}}
+.vehicle-transfer-kpis.temporary-transfer-kpis article{border-bottom:0}
+.vehicle-transfer-kpis.temporary-transfer-kpis article:nth-child(2n){border-right:1px solid var(--line)}
+.vehicle-transfer-kpis.temporary-transfer-kpis article:last-child{grid-column:auto;border-right:0}
+@media (max-width:720px){.vehicle-transfer-kpis.temporary-transfer-kpis article{border-right:0;border-bottom:1px solid var(--line)}.vehicle-transfer-kpis.temporary-transfer-kpis article:last-child{border-bottom:0}}
+.vehicle-transfer-actions.temporary-transfer-actions{justify-content:flex-start}
