@@ -7564,7 +7564,7 @@ function showOpenedStep(node) {
   setTimeout(() => { stepOpenedInThisPress = false; }, 0);
   if (node.getBoundingClientRect().top > window.innerHeight * 0.6) node.scrollIntoView({ block: "start" });
 }
-function ReportSection({ title, description, category = "general", icon: ReportIcon = FileBarChart, rows = [], columns = [], query = "", showSearch = true, stepSearch = false, stepColumnFilters = false, emptyMessage = "No records available", rowKey, rowClassName, isTotalRow, isSubtotalRow, headingControl = null, controls = null, exportLabel = "Smart Print", smartPrintAction = false, onResetSearch = null, recordDateFilter = null, reportKey = "", dataReady = true, rowAction, rowEditor, onRowClick = null, onBack = null, backLabel = "Back", quickSort = false, extraExports = [], children }) {
+function ReportSection({ title, description, descriptionMore = "", category = "general", icon: ReportIcon = FileBarChart, rows = [], columns = [], query = "", showSearch = true, stepSearch = false, stepColumnFilters = false, emptyMessage = "No records available", rowKey, rowClassName, isTotalRow, isSubtotalRow, headingControl = null, controls = null, exportLabel = "Smart Print", smartPrintAction = false, onResetSearch = null, recordDateFilter = null, reportKey = "", dataReady = true, rowAction, rowEditor, onRowClick = null, onBack = null, backLabel = "Back", quickSort = false, extraExports = [], children }) {
   const totalLine = reportTotalLine(isTotalRow, isSubtotalRow, columns), recordCount = rows.filter((row) => !totalLine(row) && !isSubtotalRow?.(row)).length;
   const [exportView, setExportView] = useState(null);
   const TableViewport = category === "vehicle-history" ? VehicleHistoryScroll : "div";
@@ -7588,6 +7588,8 @@ function ReportSection({ title, description, category = "general", icon: ReportI
           <div>
             <h2>{title}</h2>
             <p>{description}</p>
+            {/* Owner, 18 Dec 2026: the long explanation of a step is a drop-down, closed until it is pressed. */}
+            {descriptionMore && <details className="report-description-more"><summary>What the columns mean</summary><p>{descriptionMore}</p></details>}
           </div>
         </div>
         <div className="generated-report-heading-actions">
