@@ -104,3 +104,11 @@ test('only an approved temporary transfer reaches the entry checks and the batch
   assert.equal(canonicalSiteName((await batchVehicles(db,{site:'Dudhichua OC',report_date:'2026-12-07',closed_at:new Date()}))[0].currentLocation),canonicalSiteName('Jayant OC'),'a closed batch reads the master as it is');
  }finally{await db.close()}
 });
+
+test('the sidebar has a way to the page: Masters › Vehicle & Temporary Transfers',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const main=readFileSync(new URL('../src/main.jsx',import.meta.url),'utf8');
+ assert.match(main,/'Capacity master','Vehicle transfers','Region master'/);
+ assert.match(main,/page==='Vehicle transfers'\?\{label:'Vehicle & Temporary Transfers',page\}/);
+ assert.match(main,/renderedActive === "Vehicle transfers" \? \(\s*<VehicleTransferWorkflow /);
+});
