@@ -1,7 +1,10 @@
 // Temporary Transfer master: the requests, their OTP and the list (owner, 18 Dec 2026).
 // The rule itself is in server/services/temporary-transfers.mjs and shared/equipment-transfer-history.mjs.
 //
-// - An MIS User or MIS Manager of either site asks. The Project Manager of the site that lends the machine approves by
+// - An MIS User or MIS Manager asks, for a machine of the sites of their own login only (owner, 18 Dec 2026: the machine
+//   list shows "only those vehicles and equipments of his own site"). An administrator with no site given has every site.
+//   Both sites see the transfer once it is raised.
+// - The asking is by the lending site. The Project Manager of the site that lends the machine approves by
 //   OTP, as for an express transfer. Nothing changes until the OTP is entered.
 // - The To date can be brought forward, or the transfer cancelled, without an OTP; a later To date needs the OTP again.
 // - Dates on which a card of the machine is already saved are protected: the request names the cards instead of
@@ -43,12 +46,17 @@ export async function savedCardsAt(client,assetId,site,from,to){
 const shift=(value,days)=>new Date(Date.parse(value+'T00:00:00Z')+days*86400000).toISOString().slice(0,10);
 const cardList=cards=>cards.slice(0,6).map(card=>`${card.bookNo} (${ddmmyyyy(card.bookDate)})`).join(', ')+(cards.length>6?` and ${cards.length-6} more`:'');
 
-export function registerTemporaryTransfers(app,{pool,requireSession,accessContext,pmLogins,deliver,siteOptions=async()=>[],pulseMasterSync=null,auditEvent=()=>{}}){
+export function registerTemporaryTransfers(app,{pool,requireSession,accessContext,pmLogins,deliver,siteOptions=async()=>[],siteScope=null,pulseMasterSync=null,auditEvent=()=>{}}){
  let schema;
  const ensureSchema=()=>schema||=pool.query(TEMPORARY_TRANSFER_SCHEMA).catch(error=>{schema=null;throw error;});
  const transaction=async fn=>{const client=await pool.connect();try{await client.query('BEGIN');const result=await fn(client);await client.query('COMMIT');return result}catch(e){await client.query('ROLLBACK').catch(()=>{});throw e}finally{client.release()}};
  const wrap=fn=>async(req,res,next)=>{try{await ensureSchema();res.set('Cache-Control','no-store');await fn(req,res)}catch(e){if(e.status)return res.status(e.status).json({error:e.message,...(e.extra||{})});next(e)}};
  const login=req=>text(req.session.login||req.session.name).toLowerCase();
+ // The sites of the login itself: the scope its cards are entered under (siteScope), else the scope of its role.
+ const ownSites=async(req,context)=>{
+  const scope=siteScope?await siteScope(req.session):context.scope;
+  return context.administrator&&!scope?.sites?.length?{sites:null}:scope;
+ };
  const inScope=(context,row)=>context.administrator||[row.source,row.destination].some(site=>reportScopeIncludesSite(context.scope,site));
  const view=row=>({id:row.id,transferNo:row.transfer_no,assetId:row.asset_id,door:row.door,source:row.source,destination:row.destination,fromDate:row.from_date,toDate:row.to_date,
   days:temporaryTransferDays(row.from_date,row.to_date),reason:row.reason,status:row.status,requestedBy:row.requested_by,requestedAt:row.requested_at,approvedBy:row.approved_by,approvedAt:row.approved_at,
@@ -80,6 +88,7 @@ export function registerTemporaryTransfers(app,{pool,requireSession,accessContex
  app.get('/api/temporary-transfers',requireSession,wrap(async(req,res)=>{
   const context=await accessContext(req.session,pool);
   if(!context.canView)otpFail('Only MIS users, MIS managers, assigned Project or Production Managers, and administrators can view temporary transfers.',403);
+  const own=await ownSites(req,context);
   const [{rows},{rows:otps},{rows:equipment},sites]=await Promise.all([
    pool.query(`SELECT ${COLUMNS} FROM mis_temporary_transfers ORDER BY requested_at DESC LIMIT 500`),
    pool.query("SELECT * FROM mis_temporary_transfer_otps WHERE status='sent' AND expires_at>NOW()"),
@@ -88,7 +97,7 @@ export function registerTemporaryTransfers(app,{pool,requireSession,accessContex
   ]);
   const live=new Map(otps.map(row=>[row.transfer_id,row]));
   const machines=equipment.map(row=>{const data=row.record_data||{};return {id:String(row.id),door:text(data.door||data.doorNo||equipmentDoorNumber(data)||data.equipmentName),site:displaySiteName(data.currentLocation||data.location||data.site||''),group:text(data.group||data.itemName)};})
-   .filter(machine=>machine.door&&machine.site&&(context.administrator||context.canSubmit));
+   .filter(machine=>machine.door&&machine.site&&(context.administrator||context.canSubmit)&&reportScopeIncludesSite(own,machine.site));
   res.json({records:rows.filter(row=>inScope(context,row)).map(row=>({...view(row),otp:publicOtp(live.get(row.id))})),machines,sites,canSubmit:Boolean(context.canSubmit||context.administrator),maxDays:30});
  }));
 
@@ -105,7 +114,7 @@ export function registerTemporaryTransfers(app,{pool,requireSession,accessContex
    const known=await siteOptions(client);
    if(known.length&&!known.some(site=>canonicalSiteName(site)===canonicalSiteName(destination)))otpFail('Select the destination site from the list.');
    const row={id:randomUUID(),transfer_no:`TT-${Date.now()}-${randomUUID().slice(0,4).toUpperCase()}`,asset_id:String(assetId),door:text(equipment.door||equipment.doorNo||equipmentDoorNumber(equipment)||equipment.equipmentName),source,destination,from_date:fromDate,to_date:toDate,reason};
-   if(!inScope(context,row))otpFail('You can raise a temporary transfer only for a machine of your sites, or one coming to your sites.',403);
+   if(!reportScopeIncludesSite(await ownSites(req,context),source))otpFail(`${row.door} belongs to ${source}, which is not a site of your login. A temporary transfer is raised by the machine's own site.`,403);
    // The machine must be the lending site's on both end dates, by the same rule its cards are judged with.
    const transfers=await readEntryTransfers(client,pulseMasterSync,undefined,{allowLocalFallback:true});
    const [dated]=attachTransferHistory([equipment],transfers);

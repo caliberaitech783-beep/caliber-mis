@@ -6,6 +6,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {LOG_BOOK_SCHEMA} from '../server/routes/log-book.mjs';
 import {registerTemporaryTransfers} from '../server/routes/temporary-transfers.mjs';
 import {readEntryTransfers} from '../server/services/log-book-transfer-history.mjs';
+import {canonicalSiteName} from '../shared/site-location.mjs';
 
 // Owner, 18 Dec 2026: Temporary Transfer master. The lending site's PM approves by OTP; nothing changes before that.
 test('a temporary transfer is requested, approved by the lending PM\'s OTP, changed and cancelled',async t=>{
@@ -19,7 +20,7 @@ test('a temporary transfer is requested, approved by the lending PM\'s OTP, chan
  const audits=[];
  registerTemporaryTransfers;const app=express();app.use(express.json());
  registerTemporaryTransfers(app,{pool,requireSession:(req,res,next)=>{req.session={login:req.headers.authorization,name:req.headers.authorization};next()},
-  accessContext:async session=>({canView:session.login!=='stranger',canSubmit:!['viewer','stranger'].includes(session.login),administrator:false,scope:{sites:session.login==='sasti-mis'?['sasti oc']:null}}),
+  accessContext:async session=>({canView:session.login!=='stranger',canSubmit:!['viewer','stranger'].includes(session.login),administrator:session.login==='admin',scope:{sites:session.login==='sasti-mis'?[canonicalSiteName('Sasti OC')]:session.login==='dudhichua-mis'?[canonicalSiteName('Dudhichua OC')]:session.login==='jayant-mis'?[canonicalSiteName('Jayant OC')]:session.login==='admin'?[]:null}}),
   pmLogins:async(client,site)=>({'jayant oc':['pm-jayant'],'dudhichua oc':['pm-dudhichua']})[String(site).toLowerCase()]||[],deliver,
   siteOptions:async()=>['Jayant OC','Dudhichua OC','Sasti OC','Nowhere OC'],auditEvent:(req,event)=>audits.push(event.action)});
  app.use((error,req,res,next)=>res.status(500).json({error:error.message}));
@@ -32,6 +33,14 @@ test('a temporary transfer is requested, approved by the lending PM\'s OTP, chan
  assert.equal((await call('/api/temporary-transfers',null,'stranger','GET')).status,403);
  assert.equal((await call('/api/temporary-transfers',ask,'viewer')).status,403);
  assert.equal((await call('/api/temporary-transfers',ask,'sasti-mis')).status,403,'neither site is the requester\'s');
+ // Owner, 18 Dec 2026: a login sees and lends only the machines of its own site.
+ const receiving=await call('/api/temporary-transfers',ask,'dudhichua-mis');
+ assert.equal(receiving.status,403);assert.match(receiving.data.error,/belongs to Jayant OC, which is not a site of your login/);
+ const doors=async login=>(await call('/api/temporary-transfers',null,login,'GET')).data.machines.map(machine=>machine.door).sort();
+ assert.deepEqual(await doors('jayant-mis'),['TPC80 - 50126','V101']);
+ assert.deepEqual(await doors('dudhichua-mis'),[]);
+ assert.deepEqual(await doors('admin'),['L5','TPC80 - 50126','V101'],'an administrator with no site has every site');
+ assert.deepEqual(await doors('viewer'),[],'a login that cannot raise one is given no machines');
  assert.match((await call('/api/temporary-transfers',{...ask,destination:'Jayant OB'})).data.error,/already at this site/);
  assert.match((await call('/api/temporary-transfers',{...ask,destination:'Mars OC'})).data.error,/from the list/);
  assert.match((await call('/api/temporary-transfers',{...ask,toDate:'2027-02-01'})).data.error,/at most 30 days/);
@@ -89,5 +98,6 @@ test('a temporary transfer is requested, approved by the lending PM\'s OTP, chan
  assert.deepEqual(list.data.records[0].history.map(step=>step.action),['Requested','Approved','Extended','To date brought forward','Cancelled']);
  assert.ok(list.data.machines.some(machine=>machine.door==='TPC80 - 50126'&&machine.site==='Jayant OC'));
  assert.equal((await call('/api/temporary-transfers',null,'sasti-mis','GET')).data.records.length,0,'another site does not see it');
+ assert.equal((await call('/api/temporary-transfers',null,'dudhichua-mis','GET')).data.records.length,1,'the site the machine was sent to sees it');
  assert.deepEqual(audits,['Request temporary transfer OTP','Approve temporary transfer by OTP','Request temporary transfer extension OTP','Extend temporary transfer by OTP','Bring temporary transfer To date forward','Cancel temporary transfer']);
 });
