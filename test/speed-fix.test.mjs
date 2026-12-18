@@ -10,7 +10,7 @@ import {registerSpeedFix,SPEED_FIX_DAILY,SPEED_FIX_AUTO_DAILY,speedFixStartMessa
 import {registerBatchChangeApproval,AUTOPILOT} from '../server/routes/batch-change-approval.mjs';
 import {fixEstimate,stepKey,isOpenFix} from '../shared/speed-fix-steps.mjs';
 import {addCall,emptyFigures} from '../shared/speed-report.mjs';
-import {changedFilesProblem,checksState,agentBrief,porcelainFiles} from '../scripts/speed-fix-agent.mjs';
+import {changedFilesProblem,checksState,agentBrief,scanEvidence,noFixNote,porcelainFiles} from '../scripts/speed-fix-agent.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
 
 const calls=(limit,list)=>list.reduce((f,ms)=>addCall(f,ms,limit),emptyFigures());
@@ -277,4 +277,34 @@ test('the changed files are read whole from git status, first line included',()=
  assert.equal(changedFilesProblem(porcelainFiles(output).slice(0,2)),'','the run of 12 Dec 2026 is allowed');
  const agent=readFileSync(new URL('../scripts/speed-fix-agent.mjs',import.meta.url),'utf8');
  assert.match(agent,/const files=porcelainFiles\(execFileSync\('git',\['status','--porcelain','--untracked-files=all'\]/,'not through the trimming sh()');
+});
+
+test('only a scan-open investigation reads the bounded health snapshot, independently of general context',async()=>{
+ const r={action:'scan-open',actionName:'Open scan batch',start:10};
+ let calls=0;
+ const get=async(url,{signal})=>{
+  calls++;
+  assert.ok(signal instanceof AbortSignal);
+  return {ok:true,json:async()=>({private:'unrelated',scanReading:{entryReadSteps:{
+   reads:4,afterWarmup:{reads:2},slowest:[{cards:38,partial:false,steps:{'card-check':1273}}]
+  }}})};
+ };
+ assert.equal(await scanEvidence({action:'auto-save'},get),'');
+ const brief=agentBrief(r,{large:'x'.repeat(16000)},await scanEvidence(r,get));
+ assert.equal(calls,1);
+ assert.match(brief,/"card-check":1273/);
+ assert.match(brief,/"afterWarmup":/);
+ assert.doesNotMatch(brief,/unrelated/);
+ for(const fail of [async()=>{throw Error('timeout')},async()=>({ok:false}),async()=>({ok:true,json:async()=>({})})]){
+  assert.match(await scanEvidence(r,fail),/unavailable/);
+ }
+});
+
+test('Telegram explains an unchanged review without including private working notes',()=>{
+ const note=noFixNote('Only four reads were recorded. Need a slow full read.\nInternal test detail');
+ const message=speedFixEndMessage({status:'no-fix',actionName:'Open scan batch',date:'2026-12-18',start:10,note});
+ assert.match(message,/Need a slow full read/);
+ assert.doesNotMatch(message,/Internal test detail/);
+ assert.ok(noFixNote('x'.repeat(600)).length<=300);
+ assert.match(noFixNote(''),/investigation log/);
 });
