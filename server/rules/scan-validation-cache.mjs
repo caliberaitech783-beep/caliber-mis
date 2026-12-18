@@ -1,7 +1,7 @@
 import {METER_NEIGHBOUR_SQL} from './vlb-meter-continuity.mjs';
 import {VEHICLE_SAVE_LOCK_SQL} from '../../shared/vehicle-save-lock.mjs';
-import {PERSON_HOLD_SQL,OTHER_CARDS_SQL,OTHER_CARD_PEOPLE_COLUMNS} from './driver-one-site-per-shift.mjs';
-import {OVERLAP_CANDIDATES_SQL} from './cross-card-overlap.mjs';
+import {PERSON_HOLD_SQL,OTHER_CARDS_SQL,OTHER_CARDS_KEYED_SQL,OTHER_CARD_PEOPLE_COLUMNS} from './driver-one-site-per-shift.mjs';
+import {OVERLAP_CANDIDATES_SQL,OVERLAP_CANDIDATES_KEYED_SQL,OVERLAP_KEYS_ONE,OVERLAP_KEYS_MANY} from './cross-card-overlap.mjs';
 import {employeeNumber} from '../../shared/hr-employee-master.mjs';
 
 // Opening a scan entry checks every card. On 11 Dec 2026 each card asked the database ten questions of its own
@@ -16,13 +16,15 @@ import {employeeNumber} from '../../shared/hr-employee-master.mjs';
 const MASTERS_BY_ID_SQL='SELECT id,master_name,record_data FROM master_records WHERE id=ANY($1::bigint[])';
 const ENTRY_READS=new Set(["SELECT to_regclass('mis_meter_gap_reasons') AS t",'SELECT reasons FROM mis_meter_gap_reasons WHERE id=1']);
 const tailOf=sql=>sql.slice(sql.indexOf('mis_log_books')+'mis_log_books'.length);
-const OTHER_HEAD='SELECT id,book_no,book_type,data FROM ',OTHER_TAIL=tailOf(OTHER_CARDS_SQL),OTHER_LIMIT=' LIMIT 200',OTHER_GROUP_LIMIT=5000;
-const OVERLAP_HEAD='SELECT id,book_no,book_type,asset_id::text AS asset_id,data FROM ',OVERLAP_TAIL=tailOf(OVERLAP_CANDIDATES_SQL);
+// Each rule asks one of two forms of its question: reading the cards of the date, or (once mis_log_book_people is
+// ready, server/services/log-book-people.mjs) only the cards its index names. Both are shared the same way.
+const OTHER_HEAD='SELECT id,book_no,book_type,data FROM ',OTHER_TAILS=[tailOf(OTHER_CARDS_SQL),tailOf(OTHER_CARDS_KEYED_SQL)],OTHER_LIMIT=' LIMIT 200',OTHER_GROUP_LIMIT=5000;
+const OVERLAP_HEAD='SELECT id,book_no,book_type,asset_id::text AS asset_id,data FROM ',OVERLAP_TAILS=[tailOf(OVERLAP_CANDIDATES_SQL),tailOf(OVERLAP_CANDIDATES_KEYED_SQL)];
 const OVERLAP_ONE="AND (asset_id=NULLIF($2,'')::bigint OR ($3::text<>'' AND data->>'employeeId'=$3))";
 const OVERLAP_MANY="AND (asset_id=ANY($2::bigint[]) OR data->>'employeeId'=ANY($3::text[]))";
 // The shared reads are built by editing the rule's own SQL. If a rule's SQL changes shape these stop matching and
 // every card is simply asked on its own again; test/scan-entry-grouped-reads.test.mjs then fails on the query count.
-export const GROUPED_READS_READY=OTHER_TAIL.endsWith(OTHER_LIMIT)&&OVERLAP_TAIL.includes(OVERLAP_ONE);
+export const GROUPED_READS_READY=OTHER_TAILS.every(tail=>tail.endsWith(OTHER_LIMIT))&&OVERLAP_TAILS.every(tail=>tail.includes(OVERLAP_ONE))&&OVERLAP_TAILS[1].includes(OVERLAP_KEYS_ONE);
 
 const wholeNumber=value=>{
  const text=typeof value==='number'||typeof value==='bigint'?String(value):typeof value==='string'?value:null;
@@ -126,7 +128,7 @@ export function scanValidationClient(client,{assetIds=[],preview=null}={}){
    const pending=(async()=>{
     const assetsOf=new Set(assetId?[assetId]:[]),persons=new Set(person?[person]:[]);
     for(const draft of drafts()){const id=wholeNumber(text(draft.assetId));if(id)assetsOf.add(id);const who=text(draft.employeeId);if(who)persons.add(who);}
-    const many=sql.replace(OVERLAP_HEAD,OVERLAP_HEAD.replace(' FROM ',",data->>'employeeId' AS __person FROM ")).replace(OVERLAP_ONE,OVERLAP_MANY);
+    const many=sql.replace(OVERLAP_HEAD,OVERLAP_HEAD.replace(' FROM ',",data->>'employeeId' AS __person FROM ")).replace(OVERLAP_ONE,OVERLAP_MANY).replace(OVERLAP_KEYS_ONE,OVERLAP_KEYS_MANY);
     const {rows}=await client.query(many,[date,[...assetsOf],[...persons],null]);
     return {rows,assets:assetsOf,persons};
    })();
@@ -156,8 +158,8 @@ export function scanValidationClient(client,{assetIds=[],preview=null}={}){
    if(sql===PERSON_HOLD_SQL){stats.locks++;return Promise.resolve(answer([{held:true}]));}
    if(sql===MASTERS_BY_ID_SQL&&args.length===1)return mastersById(sql,args);
    if(ENTRY_READS.has(sql)&&!args.length)return read(sql,sql,args).then(result=>({...result,rows:structuredClone(result.rows)}));
-   if(args.length===5&&sql.startsWith(OTHER_HEAD)&&sql.endsWith(OTHER_TAIL))return otherCards(sql,args);
-   if(args.length===4&&sql.startsWith(OVERLAP_HEAD)&&sql.endsWith(OVERLAP_TAIL))return overlapCards(sql,args);
+   if(args.length===5&&sql.startsWith(OTHER_HEAD)&&OTHER_TAILS.some(tail=>sql.endsWith(tail)))return otherCards(sql,args);
+   if(args.length===4&&sql.startsWith(OVERLAP_HEAD)&&OVERLAP_TAILS.some(tail=>sql.endsWith(tail)))return overlapCards(sql,args);
   }
   const masterRead=/\bFROM\s+master_records\b/i.test(sql);
   const aliasRead=/^SELECT a\.\*,.* FROM mis_equipment_aliases a /i.test(sql)

@@ -17,6 +17,7 @@ import {registerScanCardGroupDeletion,SCAN_CARD_GROUP_DELETION_SCHEMA} from './s
 import {recordMeterCorrection} from '../../shared/scan-meter-history.mjs';
 import {requireOperationalDate,operationalScanSql} from '../../shared/operational-start.mjs';
 import {EXACT_DUPLICATE_NOTE,REMOVED_FROM_BATCH_NOTE,fingerprintForUpload,findExactDuplicate,findVisualDuplicate,insertDuplicateCard,listDuplicateCards,restoreDuplicateCard,findContentDuplicate,findEarlierImageDuplicate,preloadDuplicateChecks,ensureSavedCardNumberIndex,savedCardNumberIndexState,contentIdentityCertain,contentDuplicateMessage,continuationNote,applyContentDuplicate,backfillScanFingerprints,contentRejectEnabled} from '../services/scan-duplicates.mjs';
+import {ensureLogBookPeople,logBookPeopleState} from '../services/log-book-people.mjs';
 import {scanFingerprintSettings} from '../services/scan-fingerprint.mjs';
 import {createKeyedSerializer,uploadDuplicateLockKey} from '../services/scan-upload-gate.mjs';
 import {isDeletableScanCard} from '../../src/scan-card-deletion-selection.mjs';
@@ -1057,6 +1058,8 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   timer=setInterval(()=>void pump(),2000);timer.unref?.();leaseTimer=setInterval(()=>void keepLeases(),30000);leaseTimer.unref?.();void pump();
   if(role==='app'&&fingerprintBackfill)void backfillScanFingerprints(pool,{imageStorage}).catch(error=>console.error('Scan fingerprint backfill stopped:',error?.message||String(error)));
   // Another server building the index answers 'busy'; this one looks again every 10 minutes for 2 hours.
+  // The keys the card save checks look people and vehicles up by (server/services/log-book-people.mjs), the same way.
+  if(role==='app'){const ensurePeople=(tries=0)=>void ensureLogBookPeople(pool).then(result=>{if(result==='busy'&&tries<12&&!stopped){const retry=setTimeout(()=>ensurePeople(tries+1),600000);retry.unref?.();}}).catch(error=>console.error('Log book people keys not built:',error?.message||String(error)));ensurePeople();}
   if(role==='app'){const ensureIndex=(tries=0)=>void ensureSavedCardNumberIndex(pool).then(result=>{if(result==='busy'&&tries<12&&!stopped){const retry=setTimeout(()=>ensureIndex(tries+1),600000);retry.unref?.();}}).catch(error=>console.error('Saved card number index not built:',error?.message||String(error)));ensureIndex();}
  },pump,
  // drainMs: let cards already being read finish (no new ones start), then
@@ -1073,7 +1076,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   // Whole and partial entry reads running now, waiting for a slot, and served since start.
   entryReadLane:readLane.stats(),
   // Where recent entry reads spent their time, step by step (names and milliseconds only).
-  entryReadSteps:entryReadSteps.stats(),savedCardNumberIndex:savedCardNumberIndexState(),
+  entryReadSteps:entryReadSteps.stats(),savedCardNumberIndex:savedCardNumberIndexState(),logBookPeople:logBookPeopleState(),
   // The scan screen's progress polls: running, waiting, served, and how many shared another tab's read.
   progressReadLane:progressLane.stats(),
   // Reading held because the account failed: Pulse-II reports every reader's hold (from the database), an engine its own.

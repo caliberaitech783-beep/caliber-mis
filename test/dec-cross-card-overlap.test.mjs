@@ -46,7 +46,7 @@ test('a dummy ID, a missing driver, a later sheet and cards without times prove 
 test('the save check locks vehicle then person, reads neighbours a day either side, and skips November cards',async()=>{
  const calls=[];const client={query:async(sql,args)=>{calls.push({sql,args});return {rows:/pg_advisory/.test(sql)?[]:[saved(10,'vehicle',vlb({assetId:'999',trips:[trip('06:05','06:15')]}))]};}};
  await assert.rejects(assertNoCrossCardOverlap(client,'vehicle',vlb()),/same driver/);
- assert.deepEqual(calls.filter(c=>!c.sql.includes('AS present')).map(c=>c.args),[[709224300,'vlb-vehicle:118'],[709224300,'vlb-vehicle:person:501'],['2026-12-02','118','501',null]]);
+ assert.deepEqual(calls.filter(c=>!c.sql.includes('AS present')&&!c.sql.includes('AS ready')).map(c=>c.args),[[709224300,'vlb-vehicle:118'],[709224300,'vlb-vehicle:person:501'],['2026-12-02','118','501',null]]);
  assert.ok(calls.at(-1).sql.endsWith(OVERLAP_CANDIDATES_SQL.slice(OVERLAP_CANDIDATES_SQL.indexOf('\n'))));assert.match(calls.at(-1).sql,/permanentlyDeleted/);
  calls.length=0;
  await assert.doesNotReject(assertNoCrossCardOverlap(client,'vehicle',vlb({bookDate:'2026-11-30'})));
