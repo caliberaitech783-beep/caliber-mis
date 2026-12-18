@@ -51,6 +51,10 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
 
  const data=record?.data||{},bookKind=record?.book_type,trips=correctionHasTrips(bookKind),without=data.timeMode==='without';
  const changes=record&&form?correctionChanges(record,form):[];
+ // A card a warning names can be another machine's card (the same driver on two cards): say so in plain words.
+ const doorKey=value=>String(value??'').replace(/[^a-z0-9]/gi,'').toUpperCase();
+ const ownDoor=String(draft?.door||draft?.doorText||'').trim(),machineWord=kind==='equipment'||kind==='dlb'?'machine':'vehicle';
+ const otherMachine=Boolean(record?.named)&&(data.assetId&&draft?.assetId?String(data.assetId)!==String(draft.assetId):Boolean(doorKey(data.door)&&doorKey(ownDoor)&&doorKey(data.door)!==doorKey(ownDoor)));
  const setMeter=key=>event=>setForm(current=>({...current,meters:{...current.meters,[key]:event.target.value}}));
  const setRow=(list,position,key)=>event=>{const value=event.target.value;setForm(current=>({...current,[list]:current[list].map((row,i)=>i===position?{...row,[key]:value}:row)}));};
  const toggleRow=(list,position)=>()=>setForm(current=>({...current,[list]:current[list].flatMap((row,i)=>i!==position?[row]:row.index===null?[]:[{...row,removed:!row.removed}])}));
@@ -85,7 +89,8 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
   {record&&form&&<>
    <p className="scan-correction-editing" role="status"><strong>Editing saved card {record.book_no}</strong> ({CORRECTION_BOOK_LABELS[bookKind]||''}) · {correctionCardDate(data.bookDate)}{correctionCardShift(data)?' · Shift '+correctionCardShift(data):''} · {record.site}{data.door?' · '+data.door:''}. {record.batch?.closed?'Its batch '+(record.batch.name||'')+' is closed and stays closed. ':''}{currentLabel?currentLabel+' on the right is not changed here.':'The card on the right is not changed here.'}</p>
    <section className="scan-correction-source" aria-label={'Original scan of saved card '+record.book_no}>
-    <h3>Previous saved card · {record.book_no}</h3>
+    <h3>{record.named?'Saved card named in the warning':'Previous saved card'} · {record.book_no}</h3>
+    {otherMachine&&<p className="scan-warning" role="note">This is {data.door?'door '+data.door:'another '+machineWord}, not {ownDoor?'door '+ownDoor:'the '+machineWord+' of your card'}: the warning names this saved card. If the Caliber ID or the door number on your card is wrong, go back to the card review and correct it there; do not change this card's times to make them fit.</p>}
     {scan.loading&&<p role="status">Loading its original scan…</p>}
     {scan.error&&<p className="scan-warning">{scan.error}</p>}
     {!scan.loading&&!scan.error&&!scan.pages.length&&<p className="scan-correction-noscan">This saved card has no scan (it was entered by hand). Correct it from its paper card.</p>}
