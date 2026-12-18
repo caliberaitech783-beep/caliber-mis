@@ -27,6 +27,9 @@ export function misPageAllowed(session,page,view){
  if(page==='Machine Category Re-check')return misPageAllowed(session,'Caliber ID Re-check',view);
  // Machine Roster (owner, 25 Nov 2026): the site-wise machine list, for the same people, read only.
  if(page==='Machine Roster')return misPageAllowed(session,'Caliber ID Re-check',view);
+ // Temporary transfers (owner, 18 Dec 2026): a machine lent to another site by dates. The same people open the page;
+ // who may raise, approve or change one is decided by role and site in server/routes/temporary-transfers.mjs.
+ if(page==='Temporary transfers')return misPageAllowed(session,'Caliber ID Re-check',view);
  // Trip Exception Time (spec 2026-12-03, 5.7): the people who make or scan the cards, and whoever reads reports; the rights of its routes.
  if(page==='Trip Exception Time')return TRIP_EXCEPTION_RIGHTS.some(name=>misPageAllowed(session,name,view));
  // VTC Master and OD Master (owner, 28 Nov 2026): HR (whoever keeps Employee Master) and the card makers, as Caliber ID
@@ -297,6 +300,7 @@ export function misRequestAllowed(session,req){
   return allowed('Vehicle Log Book');
  }
  if(/^\/api\/vehicle-transfers\/express(?:\/|$)/.test(route))return allowed('Vehicle Log Book')||allowed('Equipment Log Book');
+ if(/^\/api\/temporary-transfers(?:\/|$)/.test(route))return allowed('Temporary transfers');
  if(route.startsWith('/api/log-books/equipment')||route.startsWith('/api/drill-log-books'))return allowed('Equipment Log Book');
  if(route.startsWith('/api/scan')||route.startsWith('/api/bulk-card')){const kind=req.misResourceKind||req.params?.kind||req.query?.kind||req.body?.kind;return kind==='vehicle'?allowed('Trip Card Bulk Scan'):kind==='equipment'?allowed('Job Card Bulk Scan'):allowed('Trip Card Bulk Scan')||allowed('Job Card Bulk Scan');}
  if(route==='/api/tickets/resolve')return req.method==='PATCH'&&isMisAdministrator(session);

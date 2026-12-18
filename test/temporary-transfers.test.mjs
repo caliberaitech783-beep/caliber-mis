@@ -105,10 +105,23 @@ test('only an approved temporary transfer reaches the entry checks and the batch
  }finally{await db.close()}
 });
 
-test('the sidebar has a way to the page: Masters › Vehicle & Temporary Transfers',async()=>{
+test('Pulse-II logins can reach it: Masters › Temporary Transfers, and its server routes',async()=>{
  const {readFileSync}=await import('node:fs');
+ const {misPageAllowed,misRequestAllowed}=await import('../shared/mis-application-access.mjs');
  const main=readFileSync(new URL('../src/main.jsx',import.meta.url),'utf8');
- assert.match(main,/'Capacity master','Vehicle transfers','Region master'/);
- assert.match(main,/page==='Vehicle transfers'\?\{label:'Vehicle & Temporary Transfers',page\}/);
- assert.match(main,/renderedActive === "Vehicle transfers" \? \(\s*<VehicleTransferWorkflow /);
+ assert.match(main,/'Capacity master','Temporary transfers','Region master'/);
+ assert.match(main,/page==='Temporary transfers'\?\{label:'Temporary Transfers',page\}/);
+ assert.match(main,/renderedActive === "Temporary transfers" \? \(\s*<section className="vehicle-transfer-workflow"><TemporaryTransfers /);
+ assert.match(main,/if\(name==='Temporary transfers'\)return canOpenAdminPage\('Caliber ID Re-check'\)\|\|vehicleTransferRoleAccess;/);
+ // A login with its own MIS credentials: the people who enter cards open the page and reach every route of it.
+ const login=pages=>({permissions:{separateMisCredentials:true,misDesktopAccess:pages,misMobileAccess:[]}});
+ assert.equal(misPageAllowed(login(['Vehicle Log Book']),'Temporary transfers','desktop'),true);
+ assert.equal(misPageAllowed(login(['Job Card Bulk Scan']),'Temporary transfers','desktop'),true);
+ assert.equal(misPageAllowed(login(['Reports']),'Temporary transfers','desktop'),false);
+ for(const [path,method] of [['/api/temporary-transfers','GET'],['/api/temporary-transfers','POST'],['/api/temporary-transfers/00000000-0000-4000-8000-000000000001/verify','POST'],['/api/temporary-transfers/00000000-0000-4000-8000-000000000001/to-date','POST'],['/api/temporary-transfers/00000000-0000-4000-8000-000000000001/cancel','POST']]){
+  assert.equal(misRequestAllowed(login(['Vehicle Log Book']),{path,method}),true,method+' '+path);
+  assert.equal(misRequestAllowed(login(['Reports']),{path,method}),false,'Reports only: '+method+' '+path);
+ }
+ assert.equal(misRequestAllowed(login(['Vehicle Log Book']),{path:'/api/temporary-transfersx',method:'GET'}),false);
+ assert.equal(misRequestAllowed(login(['Vehicle Log Book']),{path:'/api/vehicle-transfers',method:'GET'}),false,'the Vehicle transfers page stays closed to these logins');
 });
