@@ -1972,3 +1972,11 @@ Owner, 14 December 2026: "make all the things mandate present in 0 trips in VLB 
 - A zero-trip attendance entry cannot be saved as Unassigned and remarks cannot be blank, for any reason. The server enforces the same rule, so a direct request cannot bypass the screen.
 - VTC Training is unchanged: it still has no machine and uses its own required training-place remarks.
 - `src/shift-attendance.jsx` holds the form rule, `server/routes/shift-attendance.mjs` holds the save rule, and `test/shift-attendance.test.mjs` plus `test/shift-attendance-driver-search.test.mjs` check both books and both layers.
+
+# Caliber ID Re-check opens on the current month (18 December 2026)
+
+Asked on 18 December 2026, on the page reading 01-11-2026 to 18-12-2026 (48 days): "i want to see only lastest or current month not the completed month", then "Merge and go live".
+
+- The page, and the same box in dashboard Sr 1, open with From = the 1st of the current month in India (`monthStartInIndia` in `src/caliber-recheck-model.mjs`), never before the first operating day. To stays today.
+- The build's choice: a completed month is still read when From is set back to it and Re-check is pressed, because its cards can still need correcting. Block it only on the owner's word.
+- `test/caliber-recheck.test.mjs` checks it.

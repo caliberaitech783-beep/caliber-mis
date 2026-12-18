@@ -16,7 +16,7 @@ import {registerCaliberRecheck,pickRefusal,RECHECK_MAX_DAYS,CALIBER_RECHECK_SCHE
 import {enforceContentDeletionPolicy} from '../server/rules/content-deletion-policy.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
 import {requestedMisPage,misPageUrl} from '../src/mis-navigation.mjs';
-import {recheckDates,emptyRecheck,addRecheckAnswer,recheckSiteRows,cardsOfSite,recheckSlotRows,cardsOfSlot,lookAlikeText,reasonCounts,recheckListSheets,recheckRecordSheets,recheckConfirmedSheets,EVERY} from '../src/caliber-recheck-model.mjs';
+import {recheckDates,monthStartInIndia,emptyRecheck,addRecheckAnswer,recheckSiteRows,cardsOfSite,recheckSlotRows,cardsOfSlot,lookAlikeText,reasonCounts,recheckListSheets,recheckRecordSheets,recheckConfirmedSheets,EVERY} from '../src/caliber-recheck-model.mjs';
 import {keepRecheckAnswer,keptRecheckAnswer,forgetRecheckAnswers,RECHECK_KEEP_MS} from '../src/caliber-recheck-model.mjs';
 
 const MAJRI='Majri OC',SASTI='Sasti OC';
@@ -558,6 +558,11 @@ test('MIS logins: the page and each action are on the allowed list, the run for 
 
 test('the screen adds the days up, and a day asked again replaces its earlier answer',()=>{
  assert.deepEqual(recheckDates('2026-10-30','2026-11-03'),['2026-11-01','2026-11-02','2026-11-03'],'never before the first operating day');
+ // The page opens on the current month only, by the India day.
+ assert.equal(monthStartInIndia(Date.parse('2026-12-18T10:00:00Z')),'2026-12-01');
+ assert.equal(monthStartInIndia(Date.parse('2026-12-31T19:00:00Z')),'2027-01-01','after midnight in India it is the new month');
+ assert.equal(monthStartInIndia(Date.parse('2026-10-20T10:00:00Z')),'2026-11-01','never before the first operating day');
+ assert.match(readFileSync(new URL('../src/caliber-recheck.jsx',import.meta.url),'utf8'),/\[from,setFrom\]=useState\(monthStartInIndia\)/);
  const line=(id,date,shift,siteKey,site,pick=null)=>({id,date,shift,siteKey,site,bookNo:'B'+id,book:'VLB',door:'V1',cardNo:'A'+id,scanned:true,savedId:'CMPL1',savedName:'X',reason:'other-site',reasonLabel:'Another site',line:'why',lookAlikes:[{id:'1618',name:'LOOK ALIKE'}],more:2,pick});
  const sites=[{key:'majri ob',site:MAJRI,cards:100,listed:0},{key:'sasti ob',site:SASTI,cards:50,listed:0}];
  let held=addRecheckAnswer(emptyRecheck(),{from:'2026-11-20',to:'2026-11-20',cards:150,sites,listed:[line('1','2026-11-20','S1','majri ob',MAJRI),line('2','2026-11-20','S2','majri ob',MAJRI)],canApply:true});
