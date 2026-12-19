@@ -31,6 +31,11 @@ export function contentDeletionBlocked(method,path){
  // lock. It takes off only answers typed by hand (a card and Pulse-1 answer by themselves) and the batch audit names
  // the machines. The address of one machine (DELETE .../machines/:assetId/answer) has no screen and stays stopped.
  if(verb==='POST'&&/^\/api\/vlb-batches\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/machines\/answers\/clear$/.test(url))return false;
+ // One Present — 0 trips entry (asked on 19 Dec 2026: "Haan, bana do"). The handler takes the people who may save
+ // such an entry, a site of their login and a written reason; only a zero-trip entry (never VTC Training, OD or a
+ // Present from HR Pulse); the entry is kept in mis_shift_attendance_removed with who and why, and a day frozen by
+ // attendance approval is refused by the database. Only this exact POST address.
+ if(verb==='POST'&&url==='/api/shift-attendance/delete')return false;
  // The log-book handler rechecks the open stage and record revision under lock.
  if(verb==='DELETE'&&/^\/api\/log-books\/(?:vehicle|equipment|lmv)\/\d+$/.test(url))return false;
  // DLB has a separate handler with session/site, open-stage and revision checks.

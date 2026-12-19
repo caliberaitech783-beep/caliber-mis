@@ -12,7 +12,22 @@ export const SHIFT_ATTENDANCE_SCHEMA = `
    employee_id BIGINT NOT NULL, asset_id BIGINT, kind TEXT NOT NULL,
    reason TEXT NOT NULL, remarks TEXT NOT NULL, recorded_by TEXT NOT NULL,
    PRIMARY KEY (book_date, site, shift, employee_id)
+ );
+ CREATE TABLE IF NOT EXISTS mis_shift_attendance_removed (
+   id BIGSERIAL PRIMARY KEY, book_date DATE NOT NULL, site TEXT NOT NULL, shift TEXT NOT NULL,
+   employee_id BIGINT NOT NULL, asset_id BIGINT, kind TEXT NOT NULL,
+   reason TEXT NOT NULL, remarks TEXT NOT NULL, recorded_by TEXT NOT NULL,
+   removed_by TEXT NOT NULL, removed_reason TEXT NOT NULL, removed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
  );`;
+
+// A Present — 0 trips entry is deleted with a written reason of at least this many letters.
+export const ZERO_TRIP_DELETE_REASON_MIN = 5;
+// One statement: the entry leaves mis_shift_attendance and is kept, whole, with who removed it and why.
+const DELETE_ZERO_TRIP_SQL = `WITH gone AS (
+  DELETE FROM mis_shift_attendance WHERE book_date=$1::date AND site=ANY($2::text[]) AND shift=$3 AND employee_id=$4::bigint AND kind=$5 AND reason=ANY($6::text[])
+  RETURNING book_date,site,shift,employee_id,asset_id,kind,reason,remarks,recorded_by)
+ INSERT INTO mis_shift_attendance_removed (book_date,site,shift,employee_id,asset_id,kind,reason,remarks,recorded_by,removed_by,removed_reason)
+ SELECT book_date,site,shift,employee_id,asset_id,kind,reason,remarks,recorded_by,$7,$8 FROM gone RETURNING id`;
 
 const employeeMasters = ['Users & employees','C-Dir Employee master','ERP Employee master','Employee master'];
 const masterId = value => /^[1-9]\d{0,17}$/.test(String(value ?? ''));
@@ -92,4 +107,29 @@ export function registerShiftAttendance(app,{pool,protect,ensureBooks,today}){
  };
  app.post('/api/shift-attendance',...protect,save(false));
  app.post('/api/training-attendance',...protect,saveTraining);
+ // Delete one Present — 0 trips entry (asked on 19 Dec 2026: "how to delete 0 trip entry", "Haan, bana do"). The
+ // people who may save one, for a site of their login, with a written reason. Only a zero-trip entry: VTC Training,
+ // OD and a Present marked by HR Pulse are never deleted here. The entry is kept in mis_shift_attendance_removed.
+ // A day frozen by attendance approval refuses it in the database (SQLSTATE CA423, answered 423).
+ app.post('/api/shift-attendance/delete',...protect,async(req,res,next)=>{
+  try{
+   const {kind,bookDate,location,shift,employeeId}=req.body||{};
+   const why=typeof req.body?.reason==='string'?req.body.reason.trim():'';
+   if(!['vehicle','equipment'].includes(kind)||!/^\d{4}-\d{2}-\d{2}$/.test(String(bookDate??''))||typeof location!=='string'||!canonicalSiteName(location)||
+      typeof shift!=='string'||!shift.trim()||shift.length>40||!masterId(employeeId)){
+    return res.status(400).json({error:'Choose the Present — 0 trips entry to delete.'});
+   }
+   if(why.replace(/[^\p{L}]/gu,'').length<ZERO_TRIP_DELETE_REASON_MIN||why.length>500){
+    return res.status(400).json({error:`Write why the entry is deleted (at least ${ZERO_TRIP_DELETE_REASON_MIN} letters).`});
+   }
+   requireLogBookSite(req.logBookScope,location);
+   const site=canonicalSiteName(location);
+   await ensureBooks();
+   const {rows}=await pool.query(DELETE_ZERO_TRIP_SQL,[bookDate,[...new Set([site,location.trim()])],shift.trim(),employeeId,kind,ZERO_TRIP_REASONS,req.session.login||req.session.name||'',why]);
+   if(!rows.length)return res.status(404).json({error:'This Present — 0 trips entry was not found. It may have been deleted or changed already.'});
+   req.audit={eventType:'Master data',module:'Present — 0 trips',action:'Delete a Present — 0 trips entry',targetType:'Present — 0 trips entry',
+    targetReference:`${site} ${bookDate} ${shift.trim()} employee #${employeeId}`,reason:why};
+   res.json({deleted:true});
+  }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
+ });
 }

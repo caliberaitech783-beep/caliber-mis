@@ -25,7 +25,7 @@ test('VTC Training saves every day From to To, with no shift and no machine, and
    (2,'Shift Master','{"shiftCode":"A","site":"Sasti OC"}');`+SHIFT_ATTENDANCE_SCHEMA);
  const handlers={};
  registerShiftAttendance({post(path,...steps){handlers[path]=steps.at(-1);}},{pool,protect:[],ensureBooks:async()=>{},today:()=>'2026-11-25'});
- assert.deepEqual(Object.keys(handlers).sort(),['/api/shift-attendance','/api/training-attendance']);
+ assert.deepEqual(Object.keys(handlers).sort(),['/api/shift-attendance','/api/shift-attendance/delete','/api/training-attendance']);
  const save=async(path,overrides={})=>{
   let status=200,payload;
   await handlers[path]({session:{login:'supervisor'},logBookScope:{sites:['sasti ob']},

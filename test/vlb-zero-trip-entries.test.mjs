@@ -32,3 +32,13 @@ test('the VLB batch page returns the entries and VLB Reports shows them',()=>{
  const ui=readFileSync(new URL('../src/vlb-batch-reports.jsx',import.meta.url),'utf8');
  assert.match(ui,/batch\?\.zeroTripEntries/);assert.match(ui,/'Present — 0 trips · '\+batch\.name/);
 });
+
+test('each entry carries what Delete sends back, and VLB Reports has the Delete column with a reason box',()=>{
+ const [entry]=vlbZeroTripEntries([row({site:'jayant ob'})],batch);
+ assert.deepEqual({date:entry.date,site:entry.site,shift:entry.shiftCode,employee:entry.employeeId},{date:'2026-11-21',site:'jayant ob',shift:'S2',employee:'11'});
+ const ui=readFileSync(new URL('../src/vlb-batch-reports.jsx',import.meta.url),'utf8');
+ assert.match(ui,/fetch\('\/api\/shift-attendance\/delete',\{method:'POST'/);
+ assert.match(ui,/bookDate:removing\.date,location:removing\.site,shift:removing\.shiftCode,employeeId:removing\.employeeId,reason:removeReason\.trim\(\)/);
+ assert.match(ui,/columns=\{zeroColumns\}.*controls=\{zeroControls\}/,'the reason box is in controls, never the children of the section');
+ assert.doesNotMatch(ui,/window\.(?:prompt|confirm)|\bprompt\(/,'the reason is asked in the page itself');
+});
