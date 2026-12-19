@@ -1,5 +1,5 @@
 // Batch change approval (owner, 12 Dec 2026): a change to MIS batch work (shared/batch-change-files.mjs) goes live
-// only after Mohit Chadda or Dhruv taps Approve on Telegram (server/routes/batch-change-approval.mjs).
+// only after Mohit Chadda, Dhruv, Stupal or Anoop taps Approve on Telegram (server/routes/batch-change-approval.mjs).
 //   node scripts/batch-change-approval.mjs pr       the pull request check (.github/workflows/batch-change-approval.yml):
 //        every pull request names who asked for it ("Asked by: <name>" in its description); one that changes a batch
 //        file waits up to 20 minutes for the tap on its head commit.
@@ -126,7 +126,7 @@ async function approve(token,request,what){
  const asked=await api(token,'/api/batch-approval/request',request);
  if(asked.error)stop(`${what}: approval could not be asked. ${asked.error}`);
  if(asked.status==='approved'){say(`${what}: already approved by ${asked.by} on Telegram.`);return asked.by;}
- say(`${what}: Approve / Reject sent on Telegram to Mohit Chadda and Dhruv. Waiting up to 20 minutes.`);
+ say(`${what}: Approve / Reject sent on Telegram to Mohit Chadda, Dhruv, Stupal and Anoop. Waiting up to 20 minutes.`);
  const until=Date.now()+WAIT_MS;
  while(Date.now()<until){
   await new Promise(r=>setTimeout(r,POLL_MS));

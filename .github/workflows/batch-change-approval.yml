@@ -1,7 +1,7 @@
 name: Batch change approval
 
 # Owner, 12 Dec 2026: a pull request must say who asked for it ("Asked by: <name>" in its description), and one
-# that changes MIS batch work (shared/batch-change-files.mjs) needs Approve on Telegram from Mohit Chadda or Dhruv
+# that changes MIS batch work (shared/batch-change-files.mjs) needs Approve on Telegram from Mohit Chadda, Dhruv, Stupal or Anoop
 # before it is merged. This check asks and waits up to 20 minutes (scripts/batch-change-approval.mjs).
 # A new push needs a new Approve: the approval is for the head commit. Re-run the check to ask again.
 on:

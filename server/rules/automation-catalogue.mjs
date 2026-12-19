@@ -207,15 +207,15 @@ export const AUTOMATIONS=[
   why:context=>[misBotWhy(context)]},
  // Owner, 12 Dec 2026: "create a channel named OTP OPEN BATCHES" for the batch change Approve / Reject, which was lost
  // among the speed alerts in the muted bot chat (server/routes/batch-change-approval.mjs). Not an approval code: the
- // request names the change, and only a tap by Mr Mohit Chadda or Mr Dhruv counts, in their chat or in the channel.
+ // request names the change, and only a tap by Mr Mohit Chadda, Mr Dhruv, Mr Stupal or Mr Anoop counts, in their chat or in the channel.
  {code:'A36',key:'batch-change-approval',channel:true,name:'Batch change Approve / Reject',category:'Approvals',
-  rule:'A pull request, an AI speed fix or a production release changes MIS batch work (the batch files): it goes live only after Mr Mohit Chadda or Mr Dhruv taps Approve',
+  rule:'A pull request, an AI speed fix or a production release changes MIS batch work (the batch files): it goes live only after Mr Mohit Chadda, Mr Dhruv, Mr Stupal or Mr Anoop taps Approve',
   trigger:'At once, when GitHub asks; the request stays open 20 minutes',
-  people:'Mr Mohit Chadda and Mr Dhruv in their own Telegram; a linked channel gets each request too, with the same buttons (a tap there counts only for them)',
+  people:'Mr Mohit Chadda, Mr Dhruv, Mr Stupal and Mr Anoop in their own Telegram; a linked channel gets each request too, with the same buttons (a tap there counts only for them)',
   format:'What was asked and by whom, the fix, the commits and batch files changed, with Approve and Reject buttons',controlledIn:'This page (the channel copy only)',
   telegram:context=>state(misBot(context)),whatsapp:()=>null,popup:()=>null,count:{shared:'Not counted: sent at once with its buttons, not through the message queue'},
   why:context=>[misBotWhy(context)],
-  offWarning:'OFF stops only the channel copy. Mr Mohit Chadda and Mr Dhruv still get every request in their own Telegram, or no batch change could go live.'},
+  offWarning:'OFF stops only the channel copy. Mr Mohit Chadda, Mr Dhruv, Mr Stupal and Mr Anoop still get every request in their own Telegram, or no batch change could go live.'},
 ];
 export const AUTOMATION_KEYS=new Set(AUTOMATIONS.map(item=>item.key));
 

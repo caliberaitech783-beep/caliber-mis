@@ -75,13 +75,13 @@ test('a user asks once per slow action; only a red or orange action; one fix ope
  assert.equal(sixth.code,429);assert.match(sixth.error,/5 fixes were already asked for today/);
 });
 
-test('without autopilot an AI fix still asks Mohit Chadda or Dhruv on Telegram, marked as an AI speed fix',async t=>{
+test('without autopilot an AI fix still asks Mohit Chadda, Dhruv, Stupal or Anoop on Telegram, marked as an AI speed fix',async t=>{
  const s=await setup();t.after(s.close);
  const ask={headSha:'c'.repeat(40),title:'AI speed fix: Card auto-save',askedBy:'ANOOP',files:['server.mjs'],runUrl:'https://github.com/x/y/actions/runs/1'};
  assert.equal((await s.call('/api/batch-approval/request',{token:'agent',body:ask})).code,400);
  const asked=await s.call('/api/batch-approval/request',{token:'agent',body:{...ask,prNumber:812}});
  assert.equal(asked.status,'awaiting');
- assert.deepEqual(s.sent.map(m=>m.chat).sort(),['111','222']);
+ assert.deepEqual(s.sent.map(m=>m.chat).sort(),['111','222','444']);
  assert.match(s.sent[0].text,/🤖 <b>AI speed fix<\/b> · 📋 <b>PR #812<\/b>/);
  assert.match(s.sent[0].text,/Files changed \(1\)/);assert.match(s.sent[0].text,/merged and goes live at once/);
 });

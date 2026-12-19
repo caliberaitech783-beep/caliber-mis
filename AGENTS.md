@@ -1,3 +1,12 @@
+# Batch change approval: Stupal and Anoop approve too (19 December 2026)
+
+Asked by Stupal on 19 December 2026 ("add stupal, Anoop ... for the approval process"); asked whether the owner had agreed to both, and to Stupal approving their own changes, the answer was "Yes, go ahead".
+
+- `BATCH_APPROVER_LOGINS` (`server/routes/batch-change-approval.mjs`) is now `mohitchadda`, `dhruv`, `stupal`, `anoop`. Each gets every batch change Approve / Reject in their own Telegram (the login must have connected the Pulse-II bot); the first tap of any of the four decides, in their chat or in the A36 channel.
+- Nothing else changed: 20 minutes, the channel copy, autopilot for AI speed fixes.
+- The messages, refusals, the release log line and the Automation Centre line A36 name all four. Where older sections of this file say "Mohit Chadda or Dhruv" for the batch change approval, read the four.
+- `test/batch-change-approval.test.mjs` checks it.
+
 # A Present — 0 trips entry can be deleted, with a reason (19 December 2026)
 
 Asked on 19 December 2026: "how to delete 0 trip entry and its path"; told that no delete existed and what one would be (a Delete button on each line of the list, a reason, who and why kept), "Haan, bana do".

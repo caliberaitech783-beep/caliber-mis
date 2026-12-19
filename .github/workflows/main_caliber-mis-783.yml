@@ -102,7 +102,7 @@ jobs:
           node scripts/release-test-plan.mjs changed-release-files.txt >> "$GITHUB_OUTPUT"
           echo "Release test lane: $(tail -n 2 "$GITHUB_OUTPUT" | head -n 1 | cut -d= -f2)"
 
-      # Owner, 12 Dec 2026: a change to MIS batch work goes live only after Mohit Chadda or Dhruv taps Approve on
+      # Owner, 12 Dec 2026: a change to MIS batch work goes live only after Mohit Chadda, Dhruv, Stupal or Anoop taps Approve on
       # Telegram. Changes approved on their pull request pass at once; any other batch commit since the live
       # version (pushed straight to main, or merged before its approval) is asked for here, and the release waits
       # up to 20 minutes for the tap (scripts/batch-change-approval.mjs).

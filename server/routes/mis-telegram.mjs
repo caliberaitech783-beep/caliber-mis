@@ -111,7 +111,7 @@ export function registerMisTelegram(app,{pool,store,requireSession,fetchImpl=tel
   // A tapped button (urgent release Approve / Reject). Only a private chat linked to an MIS login counts.
   // Also (owner, 12 Dec 2026, "OTP OPEN BATCHES"): a batch change Approve / Reject in the channel linked to its
   // Automation Centre line. There the person is the one who tapped: their Telegram id is their own private chat's id,
-  // so only the logins linked to that private chat count, and the approval route still accepts only Mohit Chadda or Dhruv.
+  // so only the logins linked to that private chat count, and the approval route still accepts only Mohit Chadda, Dhruv, Stupal or Anoop.
   const query=req.body?.callback_query;
   if(query){
    let answer='This button is no longer active.';
