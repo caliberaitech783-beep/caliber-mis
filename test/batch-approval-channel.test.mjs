@@ -1,6 +1,6 @@
 // Owner, 12 Dec 2026: "create a channel named OTP OPEN BATCHES" for the batch change Approve / Reject (Automation Centre A36).
 // Each request also goes to the channel linked to A36, with the same buttons; a tap there counts only for the person who
-// tapped, by the logins linked to their own private chat, and the approval route still accepts only Mohit Chadda or Dhruv.
+// tapped, by the logins linked to their own private chat, and the approval route still accepts only Mohit Chadda, Dhruv, Stupal or Anoop.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -43,7 +43,7 @@ test('each request goes to the approvers and to the linked channel with the same
 
  // Nobody linked: the channel alone cannot approve, so nothing is asked.
  const refused=await ask(901);
- assert.match(refused.error,/Neither Mohit Chadda nor Dhruv/);
+ assert.match(refused.error,/None of Mohit Chadda, Dhruv, Stupal and Anoop/);
  await db.query("INSERT INTO mis_telegram_links VALUES('mohitchadda','111'),('dhruv','222')");
  sent.length=0;
 
@@ -74,9 +74,9 @@ test('a tap in the linked channel counts for the person who tapped; other channe
  const app=express();app.use(express.json());
  const service=registerMisTelegram(app,{pool,store:{read:async()=>config,write:async()=>{}},requireSession:(req,res,next)=>next(),
   fetchImpl:async(url,options)=>{calls.push({method:url.split('/').at(-1),body:JSON.parse(options.body)});return {ok:true,status:200,json:async()=>({ok:true,result:{message_id:5}})}},
-  onCallback:async input=>{taps.push(input);return input.logins.includes('dhruv')?{answer:'✅ Approved by dhruv at 22:40 IST.',done:true}:{answer:'Only Mohit Chadda or Dhruv can approve a batch change.'};}});
+  onCallback:async input=>{taps.push(input);return input.logins.includes('dhruv')?{answer:'✅ Approved by dhruv at 22:40 IST.',done:true}:{answer:'Only Mohit Chadda, Dhruv, Stupal or Anoop can approve a batch change.'};}});
  await service.initialize();
- await db.query("INSERT INTO mis_telegram_links(login_name,chat_id) VALUES('dhruv','222'),('anoop','333')");
+ await db.query("INSERT INTO mis_telegram_links(login_name,chat_id) VALUES('dhruv','222'),('sitemis','333')");
  const server=await listen(app,t);t.after(()=>service.stop());
  const hook=async body=>(await fetch(`http://127.0.0.1:${server.address().port}/api/mis-telegram/webhook`,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Bot-Api-Secret-Token':'s3cret'},body:JSON.stringify(body)})).status;
  const tap=(chat,from,data='bca:0123456789abcdef:a')=>({callback_query:{id:'cb'+from,data,from:{id:from},
@@ -88,7 +88,7 @@ test('a tap in the linked channel counts for the person who tapped; other channe
  assert.equal(taps.length,0);
  // Someone who is not an approver: their own logins are passed, the route refuses, the message stays.
  assert.equal(await hook(tap(CHANNEL,333)),200);
- assert.deepEqual(taps.at(-1),{data:'bca:0123456789abcdef:a',logins:['anoop'],chatId:'333',keyboard:[[{text:'✅ Approve PR #902',callback_data:'bca:0123456789abcdef:a'}]]});
+ assert.deepEqual(taps.at(-1),{data:'bca:0123456789abcdef:a',logins:['sitemis'],chatId:'333',keyboard:[[{text:'✅ Approve PR #902',callback_data:'bca:0123456789abcdef:a'}]]});
  assert.equal(calls.some(c=>c.method==='editMessageText'),false);
  // A stranger with no linked login: no login at all.
  assert.equal(await hook(tap(CHANNEL,777)),200);

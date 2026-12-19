@@ -8241,7 +8241,7 @@ const attendanceApproval=createAttendanceApproval({pool,sendButtons:(chatId,text
  deliverOtp:request=>approvalOtpDelivery.send(request),
  // A day of a month locked for salary is not unlocked by RHR; finalRoster is set below and read when a request comes.
  salaryLocked:day=>finalRoster.salaryLocked(day)});
-// Owner, 12 Dec 2026: a change to MIS batch work goes live only after Mohit Chadda or Dhruv taps Approve.
+// Owner, 12 Dec 2026: a change to MIS batch work goes live only after Mohit Chadda, Dhruv, Stupal or Anoop taps Approve.
 // Asked by the pull request check (batch-change-approval.yml, on the pull request's own ref) and by the release.
 // The Fix it agent (owner, 12 Dec 2026): speed-fix-agent.yml on main, known by its GitHub identity.
 const speedFixAgentIdentity=createGithubOidcVerifier({audience:'pulse-ii-release',repository:'caliberaitech783-beep/caliber-mis',workflowFile:'speed-fix-agent.yml'});

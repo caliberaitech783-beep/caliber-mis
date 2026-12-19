@@ -1,4 +1,4 @@
-// Owner, 12 Dec 2026: any change to MIS batch work needs a Telegram Approve from Mohit Chadda or Dhruv before it
+// Owner, 12 Dec 2026: any change to MIS batch work needs a Telegram Approve from Mohit Chadda, Dhruv, Stupal or Anoop before it
 // goes live. Batch work means VLB / ELB / LMV / DLB batches, card scanning and reading, card auto-save, lock and
 // close, the batch list and the card checks. It is decided by the files a change touches, not by its title.
 //

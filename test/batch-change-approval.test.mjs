@@ -1,4 +1,4 @@
-// Owner, 12 Dec 2026: a change to MIS batch work goes live only after Mohit Chadda or Dhruv taps Approve on Telegram.
+// Owner, 12 Dec 2026: a change to MIS batch work goes live only after Mohit Chadda, Dhruv, Stupal or Anoop taps Approve on Telegram.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -48,7 +48,7 @@ test('the pull request identity is accepted only from the approval workflow on a
   await assert.rejects(verify(jwt(claims)),/accepted only/,JSON.stringify(claims));
 });
 
-async function setup({links=[['mohitchadda','111'],['dhruv','222'],['anoop','333']],send=null}={}){
+async function setup({links=[['mohitchadda','111'],['dhruv','222'],['sitemis','333']],send=null}={}){
  const db=new PGlite();
  await db.exec(`CREATE TABLE app_settings(setting_key TEXT PRIMARY KEY,setting_value JSONB,updated_at TIMESTAMPTZ);
   CREATE TABLE mis_telegram_links(login_name TEXT,chat_id TEXT);`);
@@ -72,7 +72,7 @@ async function setup({links=[['mohitchadda','111'],['dhruv','222'],['anoop','333
 }
 const ask=(extra={})=>({headSha:HEAD,title:'Open a VLB batch within 3 s',askedBy:'Mohit Chadda',files:['server/routes/vlb-batches.mjs'],runUrl:'https://github.com/x/y/actions/runs/1',...extra});
 
-test('a pull request asks once; only Mohit Chadda or Dhruv can approve; the approval is for that commit and every release sees it',async t=>{
+test('a pull request asks once; only Mohit Chadda, Dhruv, Stupal or Anoop can approve; the approval is for that commit and every release sees it',async t=>{
  const s=await setup();t.after(s.close);
  const first=await s.call('pr805','/api/batch-approval/request',ask());
  assert.equal(first.status,'awaiting');
@@ -86,7 +86,7 @@ test('a pull request asks once; only Mohit Chadda or Dhruv can approve; the appr
  assert.equal(s.sent.length,2);
  assert.equal((await s.call('pr805','/api/batch-approval/status',{id:first.id})).status,'awaiting');
  // A tap from anyone else changes nothing.
- assert.match((await s.approval.handleTelegramCallback({data:`bca:${first.id}:a`,logins:['anoop']})).answer,/Only Mohit Chadda or Dhruv/);
+ assert.match((await s.approval.handleTelegramCallback({data:`bca:${first.id}:a`,logins:['sitemis']})).answer,/Only Mohit Chadda, Dhruv, Stupal or Anoop/);
  assert.equal((await s.call('pr805','/api/batch-approval/status',{id:first.id})).status,'awaiting');
  assert.match((await s.approval.handleTelegramCallback({data:`bca:${first.id}:a`,logins:['Dhruv']})).answer,/Approved by dhruv/);
  assert.deepEqual(await s.call('pr805','/api/batch-approval/status',{id:first.id}),{status:'approved',by:'dhruv',at:new Date(s.clock.now).toISOString()});
@@ -117,10 +117,17 @@ test('Reject stops it; no tap within 20 minutes expires it; a new commit asks ag
  assert.equal((await s.call('pr806','/api/batch-approval/request',ask({headSha:'nope'}))).status,400);
  assert.equal((await s.call('pr806','/api/batch-approval/request',ask({files:[]}))).status,400);
  assert.equal((await s.call('stranger','/api/batch-approval/request',ask())).status,401);
- const none=await setup({links:[['anoop','333']]});t.after(none.close);
+ const none=await setup({links:[['sitemis','333']]});t.after(none.close);
  const refused=await none.call('pr807','/api/batch-approval/request',ask());
- assert.equal(refused.status,503);assert.match(refused.error,/Neither Mohit Chadda nor Dhruv has Telegram linked/);
- assert.deepEqual(BATCH_APPROVER_LOGINS,['mohitchadda','dhruv']);
+ assert.equal(refused.status,503);assert.match(refused.error,/None of Mohit Chadda, Dhruv, Stupal and Anoop has Telegram linked/);
+ assert.deepEqual(BATCH_APPROVER_LOGINS,['mohitchadda','dhruv','stupal','anoop']);
+ // 19 Dec 2026: Stupal and Anoop approve too; each gets the request in their own Telegram and their tap decides.
+ for(const [login,chat] of [['stupal','444'],['anoop','555']]){
+  const added=await setup({links:[[login,chat]]});t.after(added.close);
+  const asked=await added.call('pr805','/api/batch-approval/request',ask());
+  assert.equal(asked.status,'awaiting');assert.equal(asked.sentTo,1);
+  assert.match((await added.approval.handleTelegramCallback({data:`bca:${asked.id}:a`,logins:[login]})).answer,new RegExp(`Approved by ${login}`));
+ }
  assert.equal(isBatchChangeFile('server/routes/batch-change-approval.mjs'),false);
 });
 
@@ -274,7 +281,7 @@ test('an approval message fits the bot\'s 4,000-character send with its tags who
  assert.match(text,/the first tap decides/);
 });
 
-// 13 Dec 2026: every send that failed read "Neither Mohit Chadda nor Dhruv has Telegram linked", so nobody could tell
+// 13 Dec 2026: every send that failed read "None of Mohit Chadda, Dhruv, Stupal and Anoop has Telegram linked", so nobody could tell
 // a switched-off bot or a Telegram refusal from a missing link. The check's log now says which.
 test('when no approval could be sent, the check is told why',async t=>{
  const cases=[

@@ -1,7 +1,8 @@
 import {randomUUID} from 'node:crypto';
 
-// Owner, 12 Dec 2026: a change to MIS batch work (shared/batch-change-files.mjs) goes live only after Mohit Chadda
-// or Dhruv taps Approve on Telegram. One tap is enough. Two GitHub workflows ask, each with its own GitHub identity:
+// Owner, 12 Dec 2026: a change to MIS batch work (shared/batch-change-files.mjs) goes live only after Mohit Chadda,
+// Dhruv, Stupal or Anoop taps Approve on Telegram (Stupal and Anoop added 19 Dec 2026). One tap is enough. Two GitHub
+// workflows ask, each with its own GitHub identity:
 //   - "Batch change approval" (.github/workflows/batch-change-approval.yml), a check on every pull request:
 //     before the merge, for the pull request's head commit;
 //   - the production release (main_caliber-mis-783.yml), when main holds a batch change that no Approve covers
@@ -12,8 +13,9 @@ import {randomUUID} from 'node:crypto';
 //   POST /api/batch-approval/approved-heads  approved commits of the last 90 days (release only).
 export const BATCH_APPROVAL_KEY='batch_change_approvals';
 export const BATCH_APPROVAL_TTL_MINUTES=20;
-// MIS logins of the approvers (owner, 12 Dec 2026: "me, dhruv"). Logins, not numbers: no phone number in this code.
-export const BATCH_APPROVER_LOGINS=Object.freeze(['mohitchadda','dhruv']);
+// MIS logins of the approvers (owner, 12 Dec 2026: "me, dhruv"; stupal and anoop added 19 Dec 2026, with the owner's
+// agreement as told by Stupal). Logins, not numbers: no phone number in this code.
+export const BATCH_APPROVER_LOGINS=Object.freeze(['mohitchadda','dhruv','stupal','anoop']);
 // Who "approves" an AI speed fix on autopilot (owner, 12 Dec 2026: speed fixes need no tap).
 export const AUTOPILOT='Autopilot (AI speed fix)';
 const KEEP=300,HEADS_DAYS=90;
@@ -106,7 +108,7 @@ function buildMessage({kind,pr,title,head,askedBy,madeBy,question,fix,files=[],f
   ...(fileCount>shown.length?[`… and ${fileCount-shown.length} more`]:[]),
   '━━━━━━━━━━━━━━━━',
   kind==='release'?'Approve = release main with these changes now.':kind==='fix'?`Approve = PR #${pr} is merged and goes live at once.`:`Approve = PR #${pr} may be merged and go live.`,
-  '<b>Mr Mohit Chadda</b> or <b>Mr Dhruv</b> — the first tap decides.',
+  '<b>Mr Mohit Chadda</b>, <b>Mr Dhruv</b>, <b>Mr Stupal</b> or <b>Mr Anoop</b> — the first tap decides.',
  ].join('\n').replace(/\n{3,}/g,'\n\n');
 }
 
@@ -121,7 +123,7 @@ export function batchApprovalMessage(request){
 
 // channelFor (owner, 12 Dec 2026, "OTP OPEN BATCHES"): the chat id of the Telegram channel linked to Automation Centre
 // line A36, or null. Each request is posted there too, with the same buttons, so it is not lost among the speed alerts in a
-// muted bot chat. A tap there counts only for Mohit Chadda or Dhruv (mis-telegram.mjs knows the person who tapped).
+// muted bot chat. A tap there counts only for Mohit Chadda, Dhruv, Stupal or Anoop (mis-telegram.mjs knows the person who tapped).
 export function registerBatchChangeApproval(app,{pool,verifyPrIdentity,verifyReleaseIdentity,verifyAgentIdentity=null,sendButtons,channelFor=async()=>null,approverLogins=BATCH_APPROVER_LOGINS,now=()=>Date.now(),audit=()=>{}}){
  const approvers=approverLogins.map(l=>String(l).trim().toLowerCase()).filter(Boolean);
  const token=req=>String(req.headers.authorization||'').replace(/^Bearer\s+/i,'').trim();
@@ -183,7 +185,7 @@ export function registerBatchChangeApproval(app,{pool,verifyPrIdentity,verifyRel
     const text=batchApprovalMessage(request);
     // Why nothing was sent, in the check's log (13 Dec 2026: every failure read "nobody linked", whatever the cause).
     let sent=0,off=false,refused='';for(const row of rows){try{if(await sendButtons(row.chat_id,text,buttons,{parse_mode:'HTML'}))sent++;else off=true;}catch(error){refused||=clean(error?.publicMessage||error?.message||'',200);}}
-    if(!sent)fail(!rows.length?'Neither Mohit Chadda nor Dhruv has Telegram linked to MIS, so no approval could be asked.'
+    if(!sent)fail(!rows.length?'None of Mohit Chadda, Dhruv, Stupal and Anoop has Telegram linked to MIS, so no approval could be asked.'
      :refused?`Telegram did not take the approval message: ${refused}`
      :off?'The Pulse-II Telegram bot is switched off or its webhook is not ready (Telegram Integration page), so no approval could be asked.'
      :'No approval could be asked on Telegram.',503);
@@ -228,7 +230,7 @@ export function registerBatchChangeApproval(app,{pool,verifyPrIdentity,verifyRel
    const match=/^bca:([0-9a-f]{16}):([ar])$/.exec(String(data||''));
    if(!match)return null;
    const by=(logins||[]).map(l=>String(l).trim().toLowerCase()).find(l=>approvers.includes(l));
-   if(!by)return {answer:'Only Mohit Chadda or Dhruv can approve a batch change.'};
+   if(!by)return {answer:'Only Mohit Chadda, Dhruv, Stupal or Anoop can approve a batch change.'};
    const approve=match[2]==='a';
    return withList(async(list,save)=>{
     const row=list.find(r=>r.id===match[1]);
