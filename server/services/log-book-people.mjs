@@ -28,7 +28,7 @@ export const PEOPLE_INDEX='mis_log_book_people_key_date';
 const PEOPLE_TRIGGER='mis_log_book_people_fill';
 const PEOPLE_TRUNCATE_TRIGGER='mis_log_book_people_truncate';
 // The employee number of a code as SQL, as server/rules/driver-one-site-per-shift.mjs writes it.
-const numberSql=field=>`regexp_replace(regexp_replace(upper(coalesce(${field},'')),'[[:space:]/-]','','g'),'^(CMPL|CMLL)?0*','')`;
+export const numberSql=field=>`regexp_replace(regexp_replace(upper(coalesce(${field},'')),'[[:space:]/-]','','g'),'^(CMPL|CMLL)?0*','')`;
 export const PEOPLE_KEYS_FUNCTION=`CREATE OR REPLACE FUNCTION mis_log_book_people_keys(card jsonb, asset bigint)
  RETURNS text[] LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $people$
  SELECT COALESCE(array_agg(DISTINCT key ORDER BY key) FILTER (WHERE key IS NOT NULL),'{}'::text[]) FROM unnest(ARRAY[

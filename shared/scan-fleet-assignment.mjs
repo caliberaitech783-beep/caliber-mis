@@ -61,7 +61,17 @@ const fleetReviewLabel=value=>String(value||'').trim().toUpperCase();
 export function scanFleetSignature(draft={}){return JSON.stringify([8,draft.bookDate||'',fleetReviewLabel(draft.doorText),canonicalSiteName(tripCardLocation(draft.location||'')),(draft.trips||[]).map(row=>tripEquipmentRequired(row,draft.timeMode)?fleetReviewLabel(row.equipmentName):null),(draft.scanMachineSummary||[]).map(row=>fleetReviewLabel(row.equipmentName))]);}
 export function scanFleetIssues(rows,draft={},raw={},localDoor=''){
  const entries=[{door:draft.doorText||localDoor||raw.door,field:'doorText',kind:'vehicle',label:'Door NO'},...(draft.trips||[]).flatMap((row,i)=>tripEquipmentRequired(row,draft.timeMode)?[{door:row.equipmentName,field:'trips.'+i+'.equipmentName',kind:'equipment',label:'Trip Details, row '+(i+1)+' (Equipment name)'}]:[]),...(draft.scanMachineSummary||[]).map((row,i)=>({door:row.equipmentName,field:'scanMachineSummary.'+i+'.equipmentName',kind:'equipment',label:'Machine-wise summary, row '+(i+1)+' (Equipment name)'}))];
- const issues=new Map();for(const entry of entries){if(!String(entry.door||'').trim())continue;const issue=scanFleetAssignment(rows,{doorText:entry.door,location:draft.location},{},'',entry.kind,entry.label);if(!issue)continue;const key=fleetDoorKey(entry.door,entry.kind);if(!issues.has(key))issues.set(key,{...issue,key,fields:[]});issues.get(key).fields.push(entry.field);}
+ // A loader can appear on every trip and again in the machine summary.
+ // Share only identical written labels on this card; keep every issue field.
+ const issues=new Map(),checked=new Map();
+ for(const entry of entries){
+  const written=String(entry.door||'').trim();
+  if(!written)continue;
+  const identity=entry.kind+':'+written;
+  if(!checked.has(identity))checked.set(identity,scanFleetAssignment(rows,{doorText:entry.door,location:draft.location},{},'',entry.kind,entry.label));
+  const issue=checked.get(identity);
+  if(!issue)continue;
+  const key=fleetDoorKey(entry.door,entry.kind);if(!issues.has(key))issues.set(key,{...issue,key,fields:[]});issues.get(key).fields.push(entry.field);}
  return [...issues.values()];
 }
 // A failed connection is not a permanent fact about the card. Retain successful

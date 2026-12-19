@@ -50,7 +50,7 @@ test('the dated list is built once per list, site and date',()=>{
 
 test('the server hands the transfer history to the door check of the automatic save',()=>{
  const source=readFileSync(new URL('../server/routes/bulk-card-scanning.mjs',import.meta.url),'utf8');
- assert.match(source,/scanIssueOptions\(c,batch,issueMasters,masters\.attach,masters\.assets\)/);
+ assert.match(source,/scanIssueOptions\(c,batch,masters\.equipmentRows\.concat\(issueMasters\),masters\.attach,masters\.assets\)/);
  assert.match(source,/histories\.has\(String\(r\.id\)\)\?\{transferHistory:histories\.get\(String\(r\.id\)\)\}/);
 });
 

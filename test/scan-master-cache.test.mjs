@@ -51,15 +51,32 @@ test('card reading and the scan-entry read use the shared master copy',()=>{
   assert.match(source,/matchingMasters\?\?=scanMastersForBook\(\(await readScanMasters\(db,MASTER_NAMES\)\)\.rows,batch\);/);
 });
 
-test('automatic saving takes the master lists from the shared copy, read before its transaction starts',async()=>{
+test('automatic saving reads only the selected employee and shift IDs and reuses the equipment snapshot before its transaction',async()=>{
  const {readFile}=await import('node:fs/promises');
  const route=await readFile(new URL('../server/routes/bulk-card-scanning.mjs',import.meta.url),'utf8');
  const reader=route.slice(route.indexOf('const readScanIssueMasters='),route.indexOf('const scanIssueOptions='));
- assert.match(reader,/readScanMasters\(pool,MASTER_NAMES\)/);
+ assert.match(reader,/SELECT id,master_name FROM master_records WHERE id=\$1::bigint/);
+ assert.doesNotMatch(reader,/readScanMasters\(pool,MASTER_NAMES\)/);
+ assert.match(route,/masters\.equipmentRows\.concat\(issueMasters\)/);
  const options=route.slice(route.indexOf('const scanIssueOptions='),route.indexOf('const liveCards='));
  assert.doesNotMatch(options,/MASTER_SQL|readScanMasters/,'no master read while the save transaction is open');
  const save=route.slice(route.indexOf("app.post('/api/scan-cards/:id/auto-save'"));
  assert.match(save,/\[prefetched,issueMasters,masters\]=initial\.status==='posted'\?\[\]:await Promise\.all\(/);
- assert.ok(save.indexOf('readScanIssueMasters()')>0&&save.indexOf('readScanIssueMasters()')<save.indexOf('pool.connect()'),'masters are read before the connection is taken');
+ assert.ok(save.indexOf('readScanIssueMasters(initial.draft?.employeeId)')>0&&save.indexOf('readScanIssueMasters(initial.draft?.employeeId)')<save.indexOf('pool.connect()'),'masters are read before the connection is taken');
  assert.ok(save.indexOf('readSaveEquipment()')>0&&save.indexOf('readSaveEquipment()')<save.indexOf('pool.connect()'),'the equipment lists are read before the connection is taken');
+});
+
+test('save membership keeps every shift and the same legacy employee fallback',async t=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const db=new PGlite();t.after(()=>db.close());
+ const route=readFileSync(new URL('../server/routes/bulk-card-scanning.mjs',import.meta.url),'utf8');
+ const body=route.split('const readScanIssueMasters=async employeeId=>{')[1].split(/\r?\n };/)[0];
+ const read=new Function('pool','return async employeeId=>{'+body+'}')(db);
+ await db.exec("CREATE TABLE master_records(id bigint PRIMARY KEY, master_name text); INSERT INTO master_records VALUES(1,'Shift Master'),(2,'Shift Master'),(3,'Users & employees'),(4,'Employee master'),(5,'ERP Employee master')");
+ const ids=async id=>(await read(id)).map(r=>Number(r.id)).sort();
+ assert.deepEqual(await ids('3'),[1,2,3]);
+ await db.exec("INSERT INTO master_records VALUES(6,'C-Dir Employee master')");
+ assert.deepEqual(await ids(3),[1,2]);
+ for(const id of [4,5,6])assert.deepEqual(await ids(id),[1,2,id]);
+ for(const id of [null,'','x','9999999999999999999'])assert.deepEqual(await ids(id),[1,2]);
 });

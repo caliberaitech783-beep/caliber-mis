@@ -432,13 +432,13 @@ export default function BulkCardScanning({kind,session,ReportSection,vlbBatch,lo
   editRevision.current=card.revision;editBaseline.current=baseline;selectedRevision.current=selection.key;
   setAutosaveStatus(restored?'Restored local corrections. Saving to MIS…':'');
  },[card?.id,card?.revision]);
- const persistCorrections=async(source,submitted,timeout=15000)=>{
+ const persistCorrections=async(source,submitted,timeout=15000,posting=false)=>{
   const id=source.id,signal=AbortSignal.timeout(timeout);
   let result;
   try{
    result=await saveScanCorrections({
     revision:editRevision.current,baseline:editBaseline.current,draft:submitted,
-    write:(revision,draft)=>api('/api/scan-cards/'+id,{method:'PUT',signal,body:JSON.stringify({draft,revision,action:'save'})}),
+    write:(revision,draft)=>api('/api/scan-cards/'+id,{method:'PUT',signal,body:JSON.stringify({draft,revision,action:'save',...(posting?{posting:true}:{})})}),
     // A refused save carries the card as MIS holds it now. Reading it from the entry instead
     // would wait behind whole entry reads, which can take longer than this save may run.
     refresh:async conflict=>{
@@ -462,7 +462,7 @@ export default function BulkCardScanning({kind,session,ReportSection,vlbBatch,lo
   draftRef.current=next;dirtyRef.current=more;
   setDraft(next);setDirty(more);
   setCards(rows=>rows.map(row=>row.id===id&&row.revision<=saved.revision
-   ?{...row,revision:saved.revision,draft:persisted,status:saved.status||'review',checks:saved.checks,...(saved.correctionPending?{raw_fields:{...row.raw_fields,correctionPending:saved.correctionPending}}:{})}:row));
+   ?{...row,revision:saved.revision,draft:persisted,status:saved.status||'review',checks:saved.checks??row.checks,...(saved.correctionPending?{raw_fields:{...row.raw_fields,correctionPending:saved.correctionPending}}:{})}:row));
   try{
    if(more)recoverySaved.current=saveDraftRecovery(localStorage,draftKey(id),saved.revision,next,persisted);
    else localStorage.removeItem(draftKey(id));
@@ -596,7 +596,7 @@ const allocate=()=>allocation=allocation.then(async()=>{if(entryCount>=MAX_SCAN_
          ack.draft === JSON.stringify(draftRef.current);
        const result = pendingResult && !dirtyRef.current ? pendingResult
          : unchanged ? { saved: { revision: ack.revision } }
-         : await persistCorrections(card, draftRef.current, 60000);
+         : await persistCorrections(card, draftRef.current, 60000, true);
        if (result.more || result.switched) return;
        saved = result.saved;
        setAutosaveStatus("Corrections saved to MIS.");

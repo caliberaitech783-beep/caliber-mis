@@ -26,6 +26,7 @@ function harness({ack=null,switchBatch=false,mismatch=false,busy=0,refreshFail=f
 }
 test('successful explicit save advances after persistence and updates the card link',async()=>{
  const h=harness();await h.run('save');
+ assert.equal(h.events.find(e=>e[0]==='put')[2].posting,true);
  assert.ok(h.events.findIndex(e=>e[0]==='put')<h.events.findIndex(e=>e[0]==='selected'));
  assert.ok(h.events.findIndex(e=>e[0]==='put')<h.events.findIndex(e=>e[0]==='post'));
  assert.ok(h.events.findIndex(e=>e[0]==='post')<h.events.findIndex(e=>e[0]==='selected'));

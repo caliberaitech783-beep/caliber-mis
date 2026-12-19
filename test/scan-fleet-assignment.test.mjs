@@ -114,3 +114,15 @@ test('duplicate equipment review identifies the card row and matching Pulse reco
  assert.notEqual(scanFleetSignature(draft),scanFleetSignature(corrected));
  assert.deepEqual(scanFleetIssues(rows,corrected),[]);
 });
+
+test('a repeated loader is matched once but every affected trip and summary field is retained',()=>{
+ let reads=0;
+ const loader={get door(){reads++;return 'TPC12'},category:'Equipment',currentLocation:'Jayant OC'};
+ const draft={doorText:'V1',location:'Sasti OC',timeMode:'with',trips:[{loadingTime:'06:00',equipmentName:'TPC12'}]};
+ const one=scanFleetIssues([...fleet,loader],draft);
+ const cost=reads;reads=0;
+ const many=scanFleetIssues([...fleet,loader],{...draft,trips:Array(15).fill(draft.trips[0]),scanMachineSummary:[{equipmentName:'TPC12'}]});
+ assert.equal(one.length,1);
+ assert.equal(many[0].fields.length,16);
+ assert.equal(reads,cost);
+});

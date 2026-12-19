@@ -28,8 +28,12 @@ test('automatic saving reads Pulse once before its locks and holds the scan lock
  const card=randomUUID();
  await db.query("INSERT INTO mis_scan_cards(id,batch_id,ordinal,filename,image,image_hash,draft,raw_fields,status) VALUES($1,$2,1,'test.png',$3,$4,$5,$6::jsonb,'review')",[card,batch,Buffer.from('retained image'),randomUUID(),JSON.stringify(valid),JSON.stringify({extractionDraft:valid,fleetReview:{signature:scanFleetSignature(valid),issues:[],error:'',checkedAt:new Date().toISOString()}})]);
  for(const [route,body] of [['/context',{expectedContext:context}],['/validate-context',{action:'proceed'}]]){const r=await post('/api/scan-batches/'+batch+route,body);assert.equal(r.status,200,JSON.stringify(r));}
+ // A routine meter/draft save cannot discard the passed assignment when
+ // Pulse is unavailable. The changed revision still goes through posting.
+ const put=await fetch(root+'/api/scan-cards/'+card,{method:'PUT',headers:{Authorization:'admin','Content-Type':'application/json'},body:JSON.stringify({action:'save',posting:true,revision:1,draft:valid})});
+ const preview=await put.json();assert.equal(put.status,200,JSON.stringify(preview));assert.equal(preview.previewDeferred,true);assert.ok(preview.correctionPending);
  events.length=0;
- const saved=await post('/api/scan-cards/'+card+'/auto-save',{revision:1});
+ const saved=await post('/api/scan-cards/'+card+'/auto-save',{revision:2});
  assert.equal(saved.status,200,JSON.stringify(saved));assert.equal(saved.data.status,'posted');
  assert.deepEqual(events.filter(e=>e.startsWith('prefetch:')),['prefetch:test-admin'],'the feed is read exactly once');
  assert.ok(events.indexOf('prefetch:test-admin')<events.indexOf('BEGIN'),'Pulse is read before the transaction opens');

@@ -147,3 +147,21 @@ test('a database restore brings the keys back before the cards, so the trigger a
  assert.ok(order.indexOf('mis_log_book_people')<order.indexOf('mis_log_books'),order.join(','));
  assert.ok(orderTablesByDependency(['mis_log_books','mis_log_book_people']).indexOf('mis_log_book_people')===0);
 });
+
+test('combined driver hours use exact comparisons with and without people keys',async t=>{
+ const {assertCombinedShiftMeters}=await import('../server/rules/log-book-shift-hmr.mjs');
+ const {pg,client,save}=await db();t.after(async()=>{resetPeopleKeysReady();await pg.close()});
+ const date='2026-12-19',data={location:'Sasti OC',bookDate:date,bookShiftCode:'S1',shiftHours:8,openingHmr:0,closingHmr:6};
+ await save('vehicle',date,10,{...data,employeeId:301,caliberId:' cmpl-00492 '});
+ await save('vehicle',date,11,{...data,employeeId:302,caliberId:'000'});
+ async function check(ready){
+  resetPeopleKeysReady(ready);
+  for(const [id,code,conflict] of [['301','',true],['99','CMPL-00492',true],['99','CMLL492',false],['98','000',true],['99','CMPL231',false]]){
+   const queries=[];
+   const result=await assertCombinedShiftMeters({query:(sql,args)=>{queries.push(sql);return client.query(sql,args)}},'vehicle',{...data,employeeId:id,caliberId:code,assetId:12}).then(()=>null,e=>{if(!e.details)throw e;return e.details.code});
+   assert.equal(result,conflict?'driver_shift_hmr_limit':null);
+   assert.equal(queries.some(q=>q.includes('FROM mis_log_book_people p')),ready&&code!=='000');
+  }
+ }
+ await check(false);await ensureLogBookPeople(client,{log:quiet});await check(true);
+});

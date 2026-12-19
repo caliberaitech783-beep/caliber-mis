@@ -1,3 +1,4 @@
+import {peopleKeysReady,numberSql} from '../services/log-book-people.mjs';
 import {activeBookReader,fewCardsReader} from '../../shared/active-log-books.mjs';
 import {cardShiftHourLimit} from '../../shared/site-shift-hours.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
@@ -27,11 +28,20 @@ async function assertVlbDriverShiftHmr(client,data,recordId){
  const caliberId=String(data.caliberId??'').trim().toUpperCase();
  // A dummy ID is many temporary drivers, so their hours are not one person's.
  if(!limit||(!employeeId&&!caliberId)||cardHasDummyEmployee(data))return;
+ // The rule trims the code, but c: keys preserve spaces. Use the trigger's
+ // normalized number as a superset and keep the exact checks below. A code
+ // with no number key must use the original read, even if an employee ID exists.
+ const canIndex=!caliberId||/^[A-Z0-9 /-]+$/.test(caliberId)&&Boolean(caliberId.replace(/[ /-]/g,'').replace(/^(CMPL|CMLL)?0*/,''));
+ const driverIds=canIndex&&await peopleKeysReady(client)
+  ?`AND id=ANY(ARRAY(SELECT p.logbook_id FROM mis_log_book_people p
+      WHERE p.book_date=$1::date AND p.key=ANY(ARRAY['e:'||$3::text,'n:'||${numberSql('$4::text')}])))`
+  :'';
  const {rows}=await fewCardsReader(client).query(`SELECT id,book_no,site,asset_id,data FROM mis_log_books
   WHERE book_type='vehicle' AND book_date=$1 AND deleted_at IS NULL
     AND ($2::bigint IS NULL OR id<>$2::bigint)
     AND (($3<>'' AND data->>'employeeId'=$3)
       OR ($4<>'' AND UPPER(TRIM(data->>'caliberId'))=$4))
+    ${driverIds}
   ORDER BY id`,[data.bookDate,recordId,employeeId,caliberId]);
  const site=canonicalSiteName(data.location);
  const peers=rows.filter(row=>canonicalSiteName(row.site)===site&&vlbRecordShift(row.data)===shift);

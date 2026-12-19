@@ -489,12 +489,17 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  // The browser judges completeness with the master lists (/api/log-books/options). Automatic saving must
  // judge with the same lists, or it refuses a card whose dropdown-selected loading equipment the browser
  // already matched to the printed summary, and the operator finds nothing to correct.
- // Auto-save judges every card against the master lists. The employee lists are about 44 MB, so they
- // come from the copy kept in memory per master-data revision (the one card reading uses), read before
- // the save transaction starts: the copy's revision check must not run inside a transaction.
- const readScanIssueMasters=async()=>{
-  const rows=(await readScanMasters(pool,MASTER_NAMES)).rows;
-  if(!rows.some(r=>r.master_name==='C-Dir Employee master'))rows.push(...(await readScanMasters(pool,['Users & employees'])).rows);
+ // The form only tests membership of the selected employee and shift IDs.
+ // The batch can replace the shift, so keep every shift ID. Reuse the equipment
+ // rows from this save instead of loading the 44 MB OCR master list here.
+ const readScanIssueMasters=async employeeId=>{
+  const id=String(employeeId??'');
+  const selected=/^[0-9]{1,19}$/.test(id)&&BigInt(id)<=9223372036854775807n?id:null;
+  const {rows}=await pool.query(`SELECT id,master_name FROM master_records WHERE master_name='Shift Master'
+   UNION ALL SELECT id,master_name FROM master_records WHERE id=$1::bigint
+    AND (master_name IN ('Employee master','ERP Employee master','C-Dir Employee master')
+     OR (master_name='Users & employees' AND NOT EXISTS
+      (SELECT 1 FROM master_records WHERE master_name='C-Dir Employee master')))`,[selected]);
   return rows;
  };
  // The equipment lists a card save checks against: the loading equipment (machine notation) and every
@@ -509,7 +514,8 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   const local=rows.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data);
   const transfers=readTransferHistory?await readTransferHistory(local):local;
   const attach=await equipmentAliasAttacher(client);
-  return {transfers,attach,masterRevision,equipment:attach(attachTransferHistory(scanEquipmentMasters(rows),transfers)),assets:attach(attachTransferHistory(rows.filter(r=>r.master_name==='Equipment master').map(r=>({...r.record_data,id:String(r.id)})),transfers))};
+  const equipmentRows=rows.filter(r=>r.master_name==='Equipment master');
+  return {transfers,attach,masterRevision,equipment:attach(attachTransferHistory(scanEquipmentMasters(rows),transfers)),assets:attach(attachTransferHistory(equipmentRows.map(r=>({...r.record_data,id:String(r.id)})),transfers)),equipmentRows};
  };
  // saveAssets: the save's Equipment master with its transfer history (readSaveEquipment), so the door check of
  // manualScanIssues places each machine at its site on the card's date (16 Dec 2026, V-746).
@@ -870,7 +876,11 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
    return res.json({status:'rejected',revision:card.revision+1,checks:{errors:[],warnings:[]}});
   }
   if(!req.body.draft||typeof req.body.draft!=='object'||Array.isArray(req.body.draft))fail('Invalid card form.');
-  const masters=await readSaveEquipment();
+  // Save & Next first persists a recoverable draft. Only that draft may
+  // omit the advisory preview: posting always rechecks the locked revision.
+  // Never accept this hint on approval, or for a card without a dated batch.
+  const posting=action==='save'&&req.body.posting===true&&Boolean(batch.expected_context?.bookDate);
+  const masters=posting?null:await readSaveEquipment();
   if(req.body.action==='approve')await requireFleet(card,ignoreScanLoadingWithoutEquipment(req.body.draft),actor,undefined,masters.transfers);
   const validationClient=scanValidationClient(pool);
   let draft={...(batch.kind==='vehicle'?ignoreScanLoadingWithoutEquipment(req.body.draft):req.body.draft),...(action==='approve'&&req.body.checked===true?{meterReviewFields:[],extractionReviewFields:[]}: {})};
@@ -883,15 +893,20 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
    }
    draft=await fillVlbScanOpeningMeters(pool,draft,{sites:await filterLogBookSites(pool,req.logBookScope),extraction});
   }
-  const check=await checkScanCard(validationClient,batch.kind,card,draft,{context:batch.expected_context??null,masters});
+  if(posting)requireOperationalDate(draft.bookDate);
+  const check=posting?null:await checkScanCard(validationClient,batch.kind,card,draft,{context:batch.expected_context??null,masters});
   if(action==='approve'){if(batch.kind==='vehicle'&&!batch.expected_context)fail('Choose the card date, site and shift in Scan setup before approving.',409);if(check.errors.length)fail(check.errors.join(' '));if(req.body.checked!==true)fail('Confirm that every field and trip row has been checked against the scan.');if(batch.kind==='vehicle'&&!scanTripsOptional(check.data?.door)&&!(draft.trips||[]).length&&req.body.noTripsConfirmed!==true)fail('Add trip rows or confirm that this card contains no trips.');}
   const meterCorrectionHistory=recordMeterCorrection(card.raw_fields?.meterCorrectionHistory,card.draft,draft,batch.kind,actor);const next=action==='approve'?'approved':'review';
   // A card a person corrected is never saved to the log book by the automatic save: it waits for that
   // person to press Save (asked 7 Dec 2026, after corrected KMR / HMR cards closed by themselves).
   const correctionPending=action==='save'?{by:actor,at:new Date().toISOString()}:null;
   await write('UPDATE mis_scan_cards SET draft=$1::jsonb,status=$2,revision=revision+1,checked_by=$3,checked_at=$4,error=\'\',raw_fields=((raw_fields||jsonb_build_object(\'meterCorrectionHistory\',$6::jsonb))||$8::jsonb)-CASE WHEN $7::boolean THEN ARRAY[\'fleetBlock\'] ELSE ARRAY[]::text[] END-CASE WHEN $9::boolean THEN ARRAY[\'correctionPending\'] ELSE ARRAY[]::text[] END WHERE id=$5',[JSON.stringify(encodeScanJson(draft)),next,action==='approve'?actor:null,action==='approve'?new Date():null,card.id,JSON.stringify(encodeScanJson(meterCorrectionHistory)),Boolean(action==='save'&&card.raw_fields?.fleetRestoration&&card.raw_fields?.fleetBlock),JSON.stringify(encodeScanJson(correctionPending?{correctionPending}:{})),!correctionPending]);
-  res.json({status:next,revision:card.revision+1,...(batch.kind==='vehicle'&&!isLmvScan(batch)?{draft}:{}),...(correctionPending?{correctionPending}:{}),checks:{errors:check.errors,warnings:check.warnings}});
-  if(readPulseFleet&&action==='save')queueFleetCheck({...card,status:next,revision:card.revision+1,draft},actor);
+  res.json({status:next,revision:card.revision+1,...(batch.kind==='vehicle'&&!isLmvScan(batch)?{draft}:{}),...(correctionPending?{correctionPending}:{}),...(check?{checks:{errors:check.errors,warnings:check.warnings}}:{previewDeferred:true})});
+  // A background draft write must not replace a matching passed check with
+  // an outage. Changed identities, errors and holds still get a fresh check.
+  const prior=card.raw_fields?.fleetReview;
+  if(readPulseFleet&&action==='save'&&(!prior||prior.error||prior.issues?.length||prior.signature!==scanFleetSignature(draft)||card.raw_fields?.fleetBlock))
+   queueFleetCheck({...card,status:next,revision:card.revision+1,draft},actor);
  }));
  const archiveBatch=async batch=>{if(!archiveSavedBatch)return {status:'disabled',azureUploadEnabled:false};const legacy=(await activeBookReader(pool).query(`SELECT c.*,l.book_no FROM mis_scan_cards c LEFT JOIN mis_log_books l ON l.id=c.logbook_id AND l.book_date>=$$2026-11-01$$ WHERE ${operationalScanSql('c')} AND c.batch_id=$1 AND NULLIF(c.image_blob_key,'') IS NULL ORDER BY c.ordinal`,[batch.id])).rows.map(decodeScanRow);if(!legacy.length)return {status:'saved',target:'hot-blob',azureUploadEnabled:true,folders:[]};return archiveSavedBatch(batch,legacy);};
  // A refused automatic save answers 409 to the browser; it is also written to the
@@ -912,7 +927,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   const actor=req.session.login||req.session.name;
   // A replay still takes the locks, checks the batch and reads the active book.
   // Do not contact external services or revalidate masters for a committed card.
-  const [prefetched,issueMasters,masters]=initial.status==='posted'?[]:await Promise.all([timer.part('breakdowns',prefetchAutoSaveBreakdownRows(actor)),timer.part('issueMasters',readScanIssueMasters()),timer.part('equipment',readSaveEquipment())]);if(initial.status!=='posted')await timer.part('fleet',requireFleet(initial,initial.draft,actor,undefined,masters.transfers));timer.lap('prefetch');const c=await pool.connect();timer.lap('connection');let batch,record,postedRevision,folderGeneration;
+  const [prefetched,issueMasters,masters]=initial.status==='posted'?[]:await Promise.all([timer.part('breakdowns',prefetchAutoSaveBreakdownRows(actor)),timer.part('issueMasters',readScanIssueMasters(initial.draft?.employeeId)),timer.part('equipment',readSaveEquipment())]);if(initial.status!=='posted')await timer.part('fleet',requireFleet(initial,initial.draft,actor,undefined,masters.transfers));timer.lap('prefetch');const c=await pool.connect();timer.lap('connection');let batch,record,postedRevision,folderGeneration;
   try{
    await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock_shared(709224102)');await c.query('SELECT pg_advisory_xact_lock_shared(hashtext($1))',[initial.batch_id]);timer.lap('locks');
    batch=await getBatch(c,initial.batch_id);const card=await getCard(c,initial.id,true,{image:false,batch});timer.lap('lockedCard');
@@ -925,7 +940,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
     card.draft=await applyBatchContext(c,batch.expected_context,card.draft);timer.lap('context');
     requireLogBookSite(req.logBookScope,card.draft.location);
     const check=await checkScanCard(c,batch.kind,card,undefined,{enforceEmployeeSite:req.logBookScope.sites!==null,context:batch.expected_context,masters,transactional:true,lap:timer.lap});timer.lap('check');
-    const issueOptions=await scanIssueOptions(c,batch,issueMasters,masters.attach,masters.assets);timer.lap('issues');
+    const issueOptions=await scanIssueOptions(c,batch,masters.equipmentRows.concat(issueMasters),masters.attach,masters.assets);timer.lap('issues');
     if(!canAutoSaveScanCard({...card,checks:check},batch.kind,issueOptions,isLmvScan(batch)))fail('Correct the card before saving: '+[...new Set([...check.errors,...check.warnings,...Object.values(manualScanIssues(card.draft,batch.kind,card.raw_fields,issueOptions,isLmvScan(batch)))])].join(' '),409);
     const data={...check.data,...scanSheetField(batch,card.draft),meterCorrectionHistory:card.raw_fields?.meterCorrectionHistory||[],scanCardNumber:check.number||null,scanCardId:card.id,scanBatchId:batch.id,scanEntrySource:card.raw_fields?.entrySource||undefined,scanSaveMode:'automatic-validation',autoSavedBy:actor,autoSavedAt:new Date().toISOString()};
     const hours={readHours:lockedReadHours(input=>readHours({...input,client:c,entryTransfers:masters.transfers},masters),prefetched),actor};
