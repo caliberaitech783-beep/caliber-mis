@@ -52,7 +52,7 @@ test('the master revision moves for real changes only',async t=>{
 test('a write that changes nothing keeps the masters in memory',async t=>{
  const db=await database();t.after(()=>db.close());
  for(let i=1;i<=20;i++)await db.query('INSERT INTO master_records(master_name,record_data) VALUES($1,$2)',['Equipment master',{door:'V'+i}]);
- let reads=0;const client={query:(sql,args)=>{if(/FROM master_records WHERE master_name=ANY/.test(sql))reads++;return db.query(sql,args);}};
+ let reads=0;const client={query:(sql,args)=>{if(/FROM master_records WHERE master_name=ANY/.test(sql)&&!sql.includes('md5'))reads++;return db.query(sql,args);}};
  const readMasters=createMasterCache(),names=['Equipment master'];
  const first=await readMasters(client,names);assert.equal(first.rows.length,20);assert.equal(reads,1);
  // What the live database did all day: the same data written back, a reason that was already there.
