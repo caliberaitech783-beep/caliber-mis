@@ -20,6 +20,8 @@ export const zeroTripColumns=[
  {key:'remarks',label:'Remarks',value:r=>r.remarks||'—'},
  {key:'recordedBy',label:'Entered by',value:r=>r.recordedBy||'—'},
 ];
+// Letters the reason of a deleted entry needs (the server's ZERO_TRIP_DELETE_REASON_MIN).
+const ZERO_TRIP_DELETE_LETTERS=5;
 const picked=on=>on?'report-row-picked':'';
 
 // VLB Reports, step by step (owner, 3 Dec 2026): Step 1 the sites, Step 2 the site opened date by shift with a box for
@@ -31,6 +33,8 @@ export default function VlbBatchReports({session,ReportSection}){
  const [view,setView]=useState('shift'),[notice,setNotice]=useState('');
  const [batches,setBatches]=useState([]),[dates,setDates]=useState(()=>batchReportDates()),[siteKey,setSiteKey]=useState(''),[selected,setSelected]=useState(''),[batch,setBatch]=useState(null),[vehicle,setVehicle]=useState(''),[listed,setListed]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(''),[refresh,setRefresh]=useState(0);
  const [selectedCard,setSelectedCard]=useState(null);
+ // Delete of one Present — 0 trips entry (19 Dec 2026): the line pressed, its written reason, and what the server said.
+ const [removing,setRemoving]=useState(null),[removeReason,setRemoveReason]=useState(''),[removeBusy,setRemoveBusy]=useState(false),[removeNote,setRemoveNote]=useState(null);
  const read=async(url,signal)=>{const response=await fetch(url,{signal,cache:'no-store',headers:{Authorization:'Bearer '+session.token,'X-MIS-Audit':'board'}}),data=await response.json();if(!response.ok)throw Error(data.error||'Could not load VLB batch report.');return data};
  useEffect(()=>{
   const controller=new AbortController();setError('');
@@ -77,6 +81,28 @@ export default function VlbBatchReports({session,ReportSection}){
  const dayColumns=[{key:'batches',label:'Shift batches',value:sums=>sums.batchCount},{key:'cards',label:'VLB cards',value:sums=>sums.cards}];
  const record=batch?.records?.find(row=>row.id===selectedCard?.id);
  const zeroTrips=batch?.zeroTripEntries||[];
+ const reasonLetters=removeReason.replace(/[^\p{L}]/gu,'').length;
+ const askRemove=row=>{setRemoving(row);setRemoveReason('');setRemoveNote(null)};
+ const removeEntry=async()=>{
+  if(!removing||removeBusy||reasonLetters<ZERO_TRIP_DELETE_LETTERS)return;
+  setRemoveBusy(true);setRemoveNote(null);
+  try{
+   const response=await fetch('/api/shift-attendance/delete',{method:'POST',headers:{Authorization:'Bearer '+session.token,'Content-Type':'application/json'},
+    body:JSON.stringify({kind:'vehicle',bookDate:removing.date,location:removing.site,shift:removing.shiftCode,employeeId:removing.employeeId,reason:removeReason.trim()})});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok)throw Error(data.error||'Could not delete the entry.');
+   // The result is said where the box was; the batch is read again behind it.
+   setRemoveNote({ok:true,text:'Deleted: Present — 0 trips of '+(removing.employeeName||removing.caliberId||'the driver')+'. The list is being read again.'});
+   setRemoving(null);setRemoveReason('');setRefresh(value=>value+1);
+  }catch(e){setRemoveNote({ok:false,text:e.message})}
+  finally{setRemoveBusy(false)}
+ };
+ const zeroColumns=[...zeroTripColumns,{key:'remove',label:'Delete',value:()=>'',render:r=>r.employeeId?<button type="button" className="zero-trip-delete" disabled={removeBusy} title="Asks the reason, then deletes this entry" onClick={event=>{event.stopPropagation();askRemove(r)}}>Delete</button>:''}];
+ const zeroControls=<>{removing&&<div className="zero-trip-delete-box" role="group" aria-label="Delete a Present — 0 trips entry">
+   <p><strong>Delete the Present — 0 trips entry of {removing.employeeName||'—'} ({removing.caliberId||'—'}) · {removing.door||'Unassigned'} · {removing.reason}?</strong> The driver will no longer be present from this entry. It is kept in the record of deleted entries with your name and reason. A day already approved by Site HR cannot be changed.</p>
+   <label>Why is it deleted? (at least {ZERO_TRIP_DELETE_LETTERS} letters)<input type="text" maxLength={500} value={removeReason} disabled={removeBusy} onChange={event=>setRemoveReason(event.target.value)}/></label>
+   <button type="button" disabled={removeBusy||reasonLetters<ZERO_TRIP_DELETE_LETTERS} onClick={removeEntry}>{removeBusy?'Deleting…':'Delete entry'}</button> <button type="button" disabled={removeBusy} onClick={()=>{setRemoving(null);setRemoveNote(null)}}>Cancel</button>
+  </div>}{removeNote&&<p className={removeNote.ok?'zero-trip-delete-done':'scan-error'} role={removeNote.ok?'status':'alert'}>{removeNote.text}</p>}</>;
  const vehicleLine=vehicle&&vehicle!==EVERY?vehicles.rows.find(row=>row.doorKey===vehicle):null,vehicleLabel=vehicle===EVERY?'All vehicles':vehicleLine?.door||'';
  const cards=batch&&vehicle?recordsOfVehicle(batch.records,vehicle):[];
  const batchLine=batch?batchWhere(batch)+' · '+vlbBatchStatus(batch):'';
@@ -106,7 +132,7 @@ export default function VlbBatchReports({session,ReportSection}){
   {batch&&vehicle&&<VlbBatchReport key={batch.id+'|'+vehicle} batch={{...batch,records:cards}} ReportSection={ReportSection} onView={openCard} onRowClick={openCard}
    title={'Step 4 · '+batch.name+' · '+vehicleLabel+' · VLB cards'} description={`${cards.length} VLB card${cards.length===1?'':'s'} · ${batchLine}. Press a card to open it.`}/>}
   {record&&<VlbBatchCardDetails key={selectedCard.viewKey} step={5} kind="vehicle" session={session} batch={batch} record={selectedCard} ReportSection={ReportSection} canEdit={false} onClose={()=>setSelectedCard(null)}/>}
-  {batch&&<ReportSection title={'Present — 0 trips · '+batch.name} category="vlb-zero-trip" recordDateFilter={false} description={`${zeroTrips.length} driver${zeroTrips.length===1?'':'s'} marked present with 0 trips in this site, date and shift`} columns={zeroTripColumns} rows={zeroTrips} rowKey={r=>r.id} showSearch={false} smartPrintAction emptyMessage="No driver was marked Present — 0 trips in this batch."/>}
+  {batch&&<ReportSection title={'Present — 0 trips · '+batch.name} category="vlb-zero-trip" recordDateFilter={false} description={`${zeroTrips.length} driver${zeroTrips.length===1?'':'s'} marked present with 0 trips in this site, date and shift`} columns={zeroColumns} rows={zeroTrips} rowKey={r=>r.id} showSearch={false} smartPrintAction controls={zeroControls} emptyMessage="No driver was marked Present — 0 trips in this batch."/>}
   {batch?.machineReport&&<MachineReport report={batch.machineReport} statuses={batch.statuses}/>}
  </section>;
 }

@@ -288,7 +288,8 @@ export function misRequestAllowed(session,req){
  if(route.startsWith('/api/log-books/vehicle'))return allowed('Vehicle Log Book');
  if(/^\/api\/log-books\/lmv(?:\/|$)/.test(route))return allowed('Vehicle Log Book');
  // VTC Training (shared/vtc-training.mjs) is saved beside Present — 0 trips, by the same people.
- if(route==='/api/shift-attendance'||route==='/api/training-attendance'){
+ // /api/shift-attendance/delete: one Present — 0 trips entry, deleted by the people who may save it (19 Dec 2026).
+ if(route==='/api/shift-attendance'||route==='/api/training-attendance'||route==='/api/shift-attendance/delete'){
   const kind=read?req.query?.kind:req.body?.kind;
   return (route==='/api/shift-attendance'&&read||req.method==='POST')&&(kind==='vehicle'?allowed('Vehicle Log Book'):kind==='equipment'&&allowed('Equipment Log Book'));
  }

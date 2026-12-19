@@ -25,7 +25,9 @@ export function vlbZeroTripEntries(rows=[],batch={}){
   const e=r.employee||{},a=r.asset||{};
   return {id:`zero-trip:${r.date}:${shift}:${r.employee_id}`,employeeName:text(e.employee||e.name||e.login),caliberId:employeeCodeOf(e),
    door:r.asset_id?text(a.door||a.doorNo||equipmentDoorNumber(a)):'',vehicle:r.asset_id?text(a.equipmentName||a.equipment||a.name||a.group):'',
-   reason:text(r.reason),remarks:text(r.remarks),recordedBy:text(r.recorded_by),trips:0};
+   reason:text(r.reason),remarks:text(r.remarks),recordedBy:text(r.recorded_by),trips:0,
+   // What Delete sends back (POST /api/shift-attendance/delete): the entry's own date, site, shift and person.
+   date:r.date,site:text(r.site),shiftCode:text(r.shift),employeeId:text(r.employee_id)};
  });
 }
 

@@ -47,6 +47,9 @@ test('MIS API permissions fail closed and follow assigned masters and working me
  assert.equal(misRequestAllowed(session,{path:'/api/shift-attendance',method:'POST',body:{kind:'vehicle'}}),true);
  assert.equal(misRequestAllowed(session,{path:'/api/shift-attendance',method:'POST',body:{kind:'equipment'}}),false);
  assert.equal(misRequestAllowed(session,{path:'/api/shift-attendance',method:'DELETE',body:{kind:'vehicle'}}),false);
+ assert.equal(misRequestAllowed(session,{path:'/api/shift-attendance/delete',method:'POST',body:{kind:'vehicle'}}),true,'the people who save a Present — 0 trips entry delete it');
+ assert.equal(misRequestAllowed(session,{path:'/api/shift-attendance/delete',method:'POST',body:{kind:'equipment'}}),false);
+ assert.equal(misRequestAllowed(session,{path:'/api/shift-attendance/delete',method:'GET',query:{kind:'vehicle'}}),false);
  assert.equal(misRequestAllowed(session,{path:'/api/unknown-new-feature',method:'GET'}),false);
  assert.equal(misPageAllowed(session,'Employee master','mobile'),false);assert.equal(misPageAllowed(session,'Employee master','desktop'),true);
 });

@@ -1,3 +1,15 @@
+# A Present — 0 trips entry can be deleted, with a reason (19 December 2026)
+
+Asked on 19 December 2026: "how to delete 0 trip entry and its path"; told that no delete existed and what one would be (a Delete button on each line of the list, a reason, who and why kept), "Haan, bana do".
+
+- **Where.** Vehicle Log Book › VLB Reports, the list "Present — 0 trips · <batch>" under the steps: a **Delete** button on each line. It asks why (at least 5 letters) in a box above the list (the section's `controls`, never its children), then deletes; the result is said where the box was and the batch is read again.
+- **Route.** `POST /api/shift-attendance/delete` {kind, bookDate, location, shift, employeeId, reason} (`server/routes/shift-attendance.mjs`). The people who may save such an entry, for a site of their login. No OTP. Only a zero-trip entry (its reason is one of `ZERO_TRIP_REASONS`): VTC Training, OD and a Present marked from HR Pulse answer 404.
+- **Kept.** The entry leaves `mis_shift_attendance` and is kept whole in `mis_shift_attendance_removed` with who removed it, when and why, in one statement. The Audit Trail has "Delete a Present — 0 trips entry" with the reason.
+- **Frozen day.** A day Site HR has approved refuses it in the database (CA423, answered 423); a Director reopens the day with an OTP first.
+- **The two gates.** The deletion guard names this exact address, and the MIS login list allows it for the log book page of the entry's kind.
+- The build's choices: 5 letters, no OTP, allowed after the batch is closed (as saving an entry is). ELB entries have no list by batch yet, so there is no button for them; the route takes `kind:'equipment'`.
+- `test/shift-attendance.test.mjs` (the route behind the guard), `test/vlb-zero-trip-entries.test.mjs` and `test/mis-credential-access.test.mjs` check it. Not pressed in a browser before release.
+
 # Batch Status Step 1: the long explanation is a closed drop-down (18 December 2026)
 
 Owner, 18 December 2026, with a photo of the Step 1 · All sites heading and its eight lines of explanation: make it a drop-down, "hide default. Whenever required, we can show it", then "merge and make it live".
