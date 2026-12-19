@@ -80,3 +80,23 @@ test('save membership keeps every shift and the same legacy employee fallback',a
  for(const id of [4,5,6])assert.deepEqual(await ids(id),[1,2,id]);
  for(const id of [null,'','x','9999999999999999999'])assert.deepEqual(await ids(id),[1,2]);
 });
+
+test('save equipment reuses only identical inputs, keeping people and LMV selection separate',async()=>{
+ const route=readFileSync(new URL('../server/routes/bulk-card-scanning.mjs',import.meta.url),'utf8');
+ const code=route.slice(route.indexOf('let lastSaveEquipment;'),route.indexOf('// A trip card can be saved only while'));
+ const {equipmentAliasAttacher}=await import('../shared/equipment-aliases.mjs');
+ let masterRevision='9',moves=[],aliases=[],reads=0;
+ const pool={query:async sql=>({rows:sql.includes('to_regclass')?[{present:true}]:sql.includes('SELECT a.*')?aliases:[]})};
+ const rows=[{id:2,master_name:'Equipment master',record_data:{door:'V2',site:'East'}}];
+ const {read,issues}=new Function('pool','readScanMasters','readTransferHistory','equipmentAliasAttacher','attachTransferHistory','scanEquipmentMasters','isLmvScan','scanMastersForBook','assetBookKind',code+';return {read:readSaveEquipment,issues:scanIssueOptions}')(
+  pool,async()=>({masterRevision,rows}),async()=>{reads++;return moves},equipmentAliasAttacher,a=>a,()=>[],b=>b.lmv,(list,b)=>b.lmv?list.filter(r=>r.master_name!=='Equipment master'):list,()=>'vehicle');
+ const a=await read();assert.equal(await read(),a);assert.equal(reads,2);
+ const options=(id,lmv=false)=>issues(pool,{lmv},rows.concat({master_name:'Employee master',id}),a.attach,a.assets);
+ const first=await options(51),second=await options(52);
+ assert.equal(first.assets.length,1);assert.equal(second.assets,first.assets);
+ assert.deepEqual(second.employees,[{id:'52'}]);assert.deepEqual((await options(53,true)).assets,[]);
+ moves=[{temporary:true,from:'West'}];const b=await read();assert.notEqual(b,a);
+ aliases=[{status:'suspended',equipment_id:2,written_key:'V3'}];const c=await read();assert.notEqual(c,b);
+ masterRevision='10';assert.notEqual(await read(),c);
+ masterRevision=null;assert.notEqual(await read(),await read());
+});

@@ -509,22 +509,39 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
  // transfers goes to the BD hours read inside the save, so that read never calls Pulse, nor takes a second
  // connection, while the save holds its own and the batch lock (12 Dec 2026: auto-saves 25.6 s average).
  // An entry read passes its own connection (no transaction there) so it does not take a second one.
+ let lastSaveEquipment;
  const readSaveEquipment=async(client=pool)=>{
   const {rows,masterRevision}=await readScanMasters(client,['Equipment master','Vehicle transfers']);
   const local=rows.filter(r=>r.master_name==='Vehicle transfers').map(r=>r.record_data);
+  // Re-read all independently editable inputs. Keep only the last exact
+  // combination for this registration, never the validation of a card.
   const transfers=readTransferHistory?await readTransferHistory(local):local;
-  const attach=await equipmentAliasAttacher(client);
+  const attach=await equipmentAliasAttacher(client,{identify:masterRevision!=null});
+  const key=masterRevision!=null&&attach.snapshot!=null?JSON.stringify([masterRevision,attach.snapshot,transfers]):null;
+  if(key!==null&&lastSaveEquipment?.key===key)return lastSaveEquipment.value;
   const equipmentRows=rows.filter(r=>r.master_name==='Equipment master');
-  return {transfers,attach,masterRevision,equipment:attach(attachTransferHistory(scanEquipmentMasters(rows),transfers)),assets:attach(attachTransferHistory(equipmentRows.map(r=>({...r.record_data,id:String(r.id)})),transfers)),equipmentRows};
+  const value={transfers,attach,masterRevision,equipment:attach(attachTransferHistory(scanEquipmentMasters(rows),transfers)),assets:attach(attachTransferHistory(equipmentRows.map(r=>({...r.record_data,id:String(r.id)})),transfers)),equipmentRows};
+  if(key!==null)lastSaveEquipment={key,value};
+  return value;
  };
  // saveAssets: the save's Equipment master with its transfer history (readSaveEquipment), so the door check of
  // manualScanIssues places each machine at its site on the card's date (16 Dec 2026, V-746).
+ const issueAssetsBySnapshot=new WeakMap();
  const scanIssueOptions=async(client,batch,masters,attach=null,saveAssets=null)=>{
-  const rows=scanMastersForBook(masters,batch);
+  // Only LMV changes the equipment selection. The person and shifts
+  // belong to the individual save and must never enter this cache.
+  const lmv=isLmvScan(batch);
+  const lists=attach&&issueAssetsBySnapshot.get(attach);
+  let assets=lists?.get(lmv);
+  const rows=assets?masters:scanMastersForBook(masters,batch);
   const hasEmployees=rows.some(r=>r.master_name==='C-Dir Employee master');
-  const histories=new Map((saveAssets||[]).filter(asset=>asset.transferHistory?.length).map(asset=>[String(asset.id),asset.transferHistory]));
-  const equipment=rows.filter(r=>r.master_name==='Equipment master').map(r=>({...r.record_data,id:String(r.id),kind:assetBookKind(r.record_data),site:r.record_data.currentLocation||r.record_data.site||r.record_data.location||'',...(histories.has(String(r.id))?{transferHistory:histories.get(String(r.id))}:{})}));
-  return {assets:attach?attach(equipment):await withEquipmentAliases(client,equipment),
+  if(!assets){
+   const histories=new Map((saveAssets||[]).filter(asset=>asset.transferHistory?.length).map(asset=>[String(asset.id),asset.transferHistory]));
+   const equipment=rows.filter(r=>r.master_name==='Equipment master').map(r=>({...r.record_data,id:String(r.id),kind:assetBookKind(r.record_data),site:r.record_data.currentLocation||r.record_data.site||r.record_data.location||'',...(histories.has(String(r.id))?{transferHistory:histories.get(String(r.id))}:{})}));
+   assets=attach?attach(equipment):await withEquipmentAliases(client,equipment);
+   if(attach)issueAssetsBySnapshot.set(attach,(lists||new Map()).set(lmv,assets));
+  }
+  return {assets,
    employees:rows.filter(r=>['Employee master','ERP Employee master','C-Dir Employee master'].includes(r.master_name)||(!hasEmployees&&r.master_name==='Users & employees')).map(r=>({id:String(r.id)})),
    shifts:rows.filter(r=>r.master_name==='Shift Master').map(r=>({id:String(r.id)}))};
  };

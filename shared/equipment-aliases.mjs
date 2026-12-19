@@ -92,10 +92,12 @@ export async function loadLetterRules(pool){
 }
 // Reads the aliases and letter rules once and returns a function that attaches them to any number of
 // asset lists: a card save needs two lists (loading equipment, every asset) from the same read.
-export async function equipmentAliasAttacher(pool){
+export async function equipmentAliasAttacher(pool,{identify=false}={}){
  const aliases=await loadEquipmentAliases(pool);
  const rules=aliases.some(alias=>alias.status==='active')?await loadLetterRules(pool):null;
- return (assets,options)=>{const attached=attachEquipmentAliases(assets,aliases,options);return rules?attachLetterRules(attached,rules):attached;};
+ const attach=(assets,options)=>{const attached=attachEquipmentAliases(assets,aliases,options);return rules?attachLetterRules(attached,rules):attached;};
+ if(identify)attach.snapshot=JSON.stringify([aliases,rules]);
+ return attach;
 }
 export async function withEquipmentAliases(pool,assets,options){
  return (await equipmentAliasAttacher(pool))(assets,options);
