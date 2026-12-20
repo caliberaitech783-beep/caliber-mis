@@ -64,7 +64,7 @@ export default function ShiftAttendance({kind,session,batch,onClose,training=fal
     </select></label>
     </>}
     {training?<VtcTrainingPeople label={vehicle?'Drivers':'Operators'} people={options.employees.filter(row=>employeeAtLocation(row,site))} chosen={trainees} onChange={list=>{setTrainees(list);setSaved(false);}}/>:
-    <label className="logbook-field">{vehicle?'Driver *':'Operator *'}<SmartSelect searchable required aria-label={vehicle?'Driver':'Operator'} value={employeeId} onChange={e=>setEmployee(e.target.value)}>
+    <label className="logbook-field">{vehicle?'Driver *':'Operator *'}<SmartSelect searchable required aria-label={vehicle?'Driver':'Operator'} searchValue={false} value={employeeId} onChange={e=>setEmployee(e.target.value)}>
      <option value="">Select employee</option>{options.employees.filter(row=>employeeAtLocation(row,site)).map(row=><option key={row.id} value={row.id}>{row.name} · {row.caliberId||row.employeeCode}</option>)}
     </SmartSelect></label>}
     {training?<label className="logbook-field">Training place / remarks (required)<input required maxLength={2000} placeholder="VTC, place and topic" value={remarks} onChange={e=>setRemarks(e.target.value)}/></label>:<>

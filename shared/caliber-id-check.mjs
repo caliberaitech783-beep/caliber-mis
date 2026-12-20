@@ -15,7 +15,7 @@ import {employeeReferenceKeys,employeeReferenceVariants} from './employee-identi
 import {employeeAtLocation,employeeOnHrList} from './log-book-access.mjs';
 import {isDummyEmployeeId,retiredEmployeeId,retiredEmployeeMessage} from './dummy-employee-ids.mjs';
 import {displaySiteSelection} from './region-scope.mjs';
-import {employeeSiteOn} from './employee-site-moves.mjs';
+import {employeeSiteOn,siteMoves,isBookDate} from './employee-site-moves.mjs';
 import {canonicalSiteName} from './site-location.mjs';
 import {aFormLinks,aFormNumbersAt,aFormKeysOf,cardAFormKeys} from './a-form-master.mjs';
 
@@ -286,6 +286,11 @@ export function fetchRefusal(record,location,date){
  const who=[nameOf(record),employeeDesignation(record)].filter(Boolean).join(', ')||'an employee',site=siteOf(record,date);
  const retired=retiredEmployeeId(record);if(retired)return retiredEmployeeMessage(retired);
  if(!employeeOnHrList(record))return record?.hrLeft===true?'This is '+who+". HR's list says this person has left."+CONTACT_HR:ID_NOT_FOUND;
+ if(!site&&location){
+  const first=siteMoves(record)[0];
+  if(first&&isBookDate(date)&&date<first.fromDate)return 'This is '+who+'. No site is recorded for '+date+'. The first assignment starts on '+first.fromDate+'.'+CONTACT_HR;
+  return 'This is '+who+'. No site is assigned in MIS. Check the site in HR Pulse, then press Refresh.';
+ }
  return 'This is '+who+(site?', '+site:'')+(text(location)?'. This number is not at '+text(location)+'.':'.')+' Check the number on the card.';
 }
 export const driverConfirmQuestion=(record,kind='vehicle')=>'This is '+([nameOf(record),employeeDesignation(record)].filter(Boolean).join(', ')||'an employee')+'. Confirm '+(nameOf(record)||'this person')+' '+(kind==='vehicle'?'drove this vehicle':'operated this machine')+', or correct the number.';

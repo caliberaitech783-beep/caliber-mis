@@ -15,6 +15,7 @@ export default function SearchableSelect({
   ariaInvalid,
   name,
   options=[],
+  searchValue=true,
   value,
   defaultValue='',
   onChange,
@@ -44,8 +45,8 @@ export default function SearchableSelect({
   const selectedText=selected?.displayLabel||selected?.label||'';
   const matching=useMemo(()=>{
     const needle=normalize(query??'');
-    return needle?allOptions.filter((option)=>matchesSmartSearch(needle,option.label,option.value,option.description,option.keywords)):allOptions;
-  },[allOptions,query]);
+    return needle?allOptions.filter((option)=>matchesSmartSearch(needle,option.label,searchValue?option.value:null,option.description,option.keywords)):allOptions;
+  },[allOptions,query,searchValue]);
   const visibleOptions=matching.slice(0,100);
   const expanded=open&&!disabled;
   const activeOption=expanded?visibleOptions[active]:null;
