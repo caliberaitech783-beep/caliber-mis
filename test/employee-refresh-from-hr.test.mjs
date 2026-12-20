@@ -108,7 +108,7 @@ test('Refresh adds a new joiner, and never puts another name on a number',async(
 });
 
 test('the Refresh of the Fetch box: ID not found until HR Pulse has it, then the card goes on as after a Fetch',async()=>{
- const f=await fixture([person(7001,'WORKING MAN',MAJRI,{hrListed:false}),person(7003,'OTHER SITE MAN',SASTI),person(7004,'GONE MAN',MAJRI,{hrLeft:true,status:'Left'})]);
+ const f=await fixture([person(7001,'WORKING MAN',MAJRI,{hrListed:false}),person(7003,'OTHER SITE MAN',SASTI),person(7004,'GONE MAN',MAJRI,{hrLeft:true,status:'Left'}),person(7005,'NEW DRIVER','',{hrSite:''})]);
  const app=express();app.use(express.json());
  const audits=[];let scope={sites:null,label:'All sites'},copy=f.copy;
  app.use((req,res,next)=>{res.on('finish',()=>{if(req.audit)audits.push(req.audit)});next()});
@@ -150,6 +150,13 @@ test('the Refresh of the Fetch box: ID not found until HR Pulse has it, then the
   f.hrNow([hrLine(7003,'QUITE ANOTHER','Sasti OB')]);
   assert.deepEqual(await refresh('7003',SASTI),{status:409,body:{error:'HR Pulse has this ID under another name (QUITE ANOTHER). Please contact your HR team.',refresh:true}});
   assert.equal((await f.all())[1].name,'OTHER SITE MAN');
+
+  const missingSite=await lookup('7005');
+  assert.deepEqual([missingSite.status,missingSite.body.refresh,missingSite.body.siteMove],[403,true,undefined]);
+  f.hrNow([hrLine(7005,'NEW DRIVER')]);
+  const assigned=await refresh('7005');
+  assert.deepEqual([assigned.status,assigned.body.site],[200,MAJRI]);
+  assert.equal((await lookup('7005')).status,200);
 
   // HR Pulse does not answer, or is not connected: said plainly, the button stays.
   f.state.fail='HR did not answer. Existing data retained.';f.state.now+=HR_REFRESH_KEEP_MS;
@@ -247,4 +254,11 @@ test('the screens: the Re-check line and the scan review offer Refresh where HR 
  assert.ok(scan.includes("refreshFirst={['unknown','not-listed','left'].includes(card?.raw_fields?.caliberCheck?.reason)&&!draft.employeeId}"));
  assert.ok(server.includes('hrCopy:()=>hrEmployeeCopy'),'the Fetch box reaches the copy from HR Pulse');
  for(const name of ['src/caliber-recheck.css','src/bulk-card-scanning.css'])assert.ok(readFileSync(new URL('../'+name,import.meta.url),'utf8').includes('.employee-id-refresh-button{'),name);
+});
+
+test('Fetch distinguishes an unassigned employee from a later dated transfer',()=>{
+ const driver={name:'Driver',hrListed:true,status:'Active',site:''};
+ assert.match(fetchRefusal(driver,MAJRI,'2026-12-12'),/No site is assigned.*HR Pulse/);
+ const moved={...driver,site:MAJRI,siteMoves:[{from:'',to:MAJRI,fromDate:'2026-12-20',by:'hr-transfer'}]};
+ assert.match(fetchRefusal(moved,MAJRI,'2026-12-12'),/2026-12-12.*2026-12-20/);
 });

@@ -1,3 +1,4 @@
+import {matchesSmartSearch} from '../shared/smart-search.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,7 +22,7 @@ for(const [file,name,initialProps,selectionValue] of [
     const state=[],refs=[],frames=[];let cursor=0,refCursor=0,tree,value='';
     const input=()=>find(tree,n=>n.props.role==='combobox')[0];
     // Model a mouse/touch option taking focus, so restoring input focus fires onFocus.
-    const scope={SmartSelect: "select",React,ChevronDown:()=>null,Search:()=>null,searchSiteDoors,doorLabel,exactTypedOption,...equipment,
+    const scope={matchesSmartSearch,SmartSelect: "select",React,ChevronDown:()=>null,Search:()=>null,searchSiteDoors,doorLabel,exactTypedOption,...equipment,
       requestAnimationFrame:fn=>frames.push(fn),useId:()=>name,
       useMemo:fn=>fn(),useEffect:()=>{},
       useRef:()=>{const i=refCursor++;return refs[i]??= {current:{focus(){input().props.onFocus({currentTarget:{select(){}}})},setCustomValidity(){},querySelector(){return null}}}},
@@ -30,6 +31,17 @@ for(const [file,name,initialProps,selectionValue] of [
     const Component=new Function(...Object.keys(scope),code+`;return ${name};`)(...Object.values(scope));
     const render=()=>{cursor=0;refCursor=0;tree=Component({...initialProps,value,onChange:v=>{value=selectionValue(v)},onSelect:v=>{value=selectionValue(v)}});};
     render();input().props.onClick();render();assert.equal(input().props['aria-expanded'],true);
+    if(name==='SearchableSelect'){
+      const options=initialProps.options;
+      initialProps.searchValue=false;
+      initialProps.options=[{value:'22687',label:'CMPL20905 / CMLL20905 · Another driver'}];
+      input().props.onChange({target:{value:'22687'}});render();
+      assert.equal(find(tree,n=>n.props.role==='option').length,0);
+      initialProps.options.push({value:'456',label:'CMPL22687 / CMLL22687 · Tipper driver'});render();
+      assert.equal(find(tree,n=>n.props.role==='option').length,1);
+      input().props.onKeyDown({key:'Enter',preventDefault(){}});assert.equal(value,'456');
+      initialProps.options=options;delete initialProps.searchValue;value='';render();input().props.onClick();render();
+    }
     if(method==='mouse'){
       let prevented=false,stopped=false;
       find(tree,n=>n.props.role==='option')[0].props.onClick({preventDefault(){prevented=true},stopPropagation(){stopped=true}});

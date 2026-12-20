@@ -78,8 +78,10 @@ export function registerErpEmployees(app,{pool,requireSession,requireAdministrat
   // (server/routes/employee-site-move.mjs). siteMove tells the Fetch box what that move would be.
   if(listed.length){
    const owner=listed[0].record_data,from=employeeSiteOn(owner,bookDate),identity=employeeIdentity(owner);
-   const siteMove=location&&bookDate&&from&&!employeeLeft(owner)?{employeeId:identity.employeeId,name:owner.name||owner.employee||'',designation:employeeDesignation(owner),from:displaySiteName(from)||from,to:displaySiteName(location)||location,fromDate:bookDate}:null;
-   return res.status(403).json({error:fetchRefusal(owner,location,bookDate),...(siteMove?{siteMove}:{})});
+   const hasSite=displaySiteSelection(from).length>0;
+   const refresh=!hasSite&&!displaySiteSelection(employeeSiteOn(owner)).length;
+   const siteMove=location&&bookDate&&hasSite&&!employeeLeft(owner)?{employeeId:identity.employeeId,name:owner.name||owner.employee||'',designation:employeeDesignation(owner),from:displaySiteName(from)||from,to:displaySiteName(location)||location,fromDate:bookDate}:null;
+   return res.status(403).json({error:fetchRefusal(owner,location,bookDate),...(siteMove?{siteMove}:refresh?{refresh:true}:{})});
   }
   return res.status(404).json({error:ID_NOT_FOUND,refresh:true});
  };
