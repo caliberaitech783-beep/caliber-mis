@@ -19,6 +19,17 @@ Asked on 19 December 2026: "how to delete 0 trip entry and its path"; told that 
 - The build's choices: 5 letters, no OTP, allowed after the batch is closed (as saving an entry is). ELB entries have no list by batch yet, so there is no button for them; the route takes `kind:'equipment'`.
 - `test/shift-attendance.test.mjs` (the route behind the guard), `test/vlb-zero-trip-entries.test.mjs` and `test/mis-credential-access.test.mjs` check it. Not pressed in a browser before release.
 
+# ELB trips in the Operations reports come from the batch, not from the card (21 December 2026)
+
+User (MIS), 21 December 2026, with Step 4 of Equipment Logbook Register (Sasti OC, 02-12-26, Shift C, excavators with 7 running hours and Trips 0): "trip count of maximum excavator is showing zero", "It was Showing first but not showing now", "There should be show There deta in trip row".
+
+- **Cause.** An ELB card has no trips of its own: its machine's trips are counted from the tipper cards that name it as loading machine and kept on the batch (`mis_vlb_batch_fleet.trips`, refreshed by `refreshLateVlbTrips`). The card held only a copy (`fleetTrips`), made when it was saved from the batch's Process Equipment ELB list. Since the four modules are worked together (7 Dec 2026) most ELBs are entered from ELB Manual or ELB Scan, which make no copy, and a copy made early goes stale when tipper cards change.
+- **Now** the step reading (`operationsDayTexts` → `elbBatchTrips`, `withElbBatchTrips` in `server/services/operations-day-store.mjs`) sets every batch ELB card's trips to the batch's figure, after the stored and live days are joined. So Equipment Logbook Register and every step report on the same reading (Daily Operations Summary, Shift Comparison, Site / Work Order Summary, Trends) show it, old cards too. No card and no stored day is rewritten.
+- **Two ELB cards of one machine in a batch** (a relief card): the first card (lowest id) carries the trips, the others 0, so a total counts them once. The build's choice: the user was asked twice and did not rule.
+- An ELB card in no batch keeps its own figure. A batch whose VLB is not locked yet has no machine trips, so its ELBs read 0 until Lock VLB or Close batch.
+- Not changed: the copy on the card (`fleetTrips`) is still written from the fleet list and still read by the attendance, fleet reconciliation and BD repair rules.
+- `test/elb-register-fields.test.mjs` checks it. Not checked on the live cards.
+
 # Batch Status Step 1: the long explanation is a closed drop-down (18 December 2026)
 
 Owner, 18 December 2026, with a photo of the Step 1 · All sites heading and its eight lines of explanation: make it a drop-down, "hide default. Whenever required, we can show it", then "merge and make it live".

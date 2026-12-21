@@ -104,12 +104,41 @@ export async function operationsDayTexts(client,{from,to},{useStore=true}={}){
   for(const r of rows){const k=dayKey(r.site,r.date);if(signatures.get(k)?.signature===r.signature)fresh.set(k,r.records);}
  }
  const missing=[...signatures.entries()].filter(([k])=>!fresh.has(k)).map(([,d])=>d);
- return {storedTexts:[...fresh.values()],liveRows:await readDayRows(client,missing,{asText:true}),stored:fresh.size,live:missing.length};
+ return {storedTexts:[...fresh.values()],liveRows:await readDayRows(client,missing,{asText:true}),elbTrips:await elbBatchTrips(client,{from,to}),stored:fresh.size,live:missing.length};
+}
+// An ELB card's trips are its machine's trips in its batch, counted from the tipper cards that name the machine as
+// their loading machine (mis_vlb_batch_fleet, kept current as tipper cards change). The card itself holds only a copy
+// made when it was saved from the batch's fleet list, and none when it was entered from ELB Manual or ELB Scan
+// (21 Dec 2026: since the four modules are worked together most ELBs are, and the register showed 0). So every reading
+// takes the batch's figure, for stored and live days alike; no card is rewritten. Two ELB cards of one machine in one
+// batch (a relief card): the first card carries the trips and the others 0, so a total counts them once.
+export const ELB_BATCH_TRIPS_SQL=`SELECT l.id::text AS id,
+ CASE WHEN row_number() OVER (PARTITION BY e.batch_id,l.asset_id ORDER BY l.id)=1 THEN f.trips ELSE 0 END AS trips
+ FROM mis_log_books l JOIN mis_elb_batch_entries e ON e.logbook_id=l.id
+ JOIN mis_vlb_batch_fleet f ON f.batch_id=e.batch_id AND f.asset_id=l.asset_id
+ WHERE l.book_type='equipment' AND l.deleted_at IS NULL AND l.book_date BETWEEN $1 AND $2`;
+// [card id, trips] of every ELB card of the dates that is in a batch. Without the batch tables nothing is overlaid.
+export async function elbBatchTrips(client,{from,to}){
+ const ready=(await client.query("SELECT to_regclass('mis_elb_batch_entries') IS NOT NULL AND to_regclass('mis_vlb_batch_fleet') IS NOT NULL AS ok")).rows[0]?.ok;
+ if(!ready)return [];
+ return (await activeBookReader(client).query(ELB_BATCH_TRIPS_SQL,[from,to])).rows.map(r=>[String(r.id),Number(r.trips)||0]);
+}
+// Step records with each batch ELB card's trips set to its batch's figure. A card in no batch keeps its own.
+export function withElbBatchTrips(records,elbTrips=[]){
+ if(!elbTrips.length)return records;
+ const trips=new Map(elbTrips);
+ for(const record of records){
+  if(record.book_type!=='equipment')continue;
+  const count=trips.get(String(record.id));
+  if(count===undefined)continue;
+  record.data.fleetTrips=count;record.data.completedTrips=count;
+ }
+ return records;
 }
 // The texts above made into sorted step records (in a worker thread, or here when there is none).
-export function operationsRecordsFromTexts({storedTexts=[],liveRows=[]}){
+export function operationsRecordsFromTexts({storedTexts=[],liveRows=[],elbTrips=[]}){
  const live=operationsStepRecords(liveRows.map(r=>({...r,data:typeof r.data==='string'?JSON.parse(r.data):r.data})));
- return sortStepRecords([...storedTexts.flatMap(text=>typeof text==='string'?JSON.parse(text):text),...live]);
+ return withElbBatchTrips(sortStepRecords([...storedTexts.flatMap(text=>typeof text==='string'?JSON.parse(text):text),...live]),elbTrips);
 }
 // The step records of every saved VLB/ELB card in the dates: stored days that still match, the rest read live.
 export async function operationsDayRecords(client,range,options={}){
