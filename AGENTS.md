@@ -1,3 +1,11 @@
+# Final Attendance Roster: HR Pulse's page reads a kept view (21 December 2026)
+
+Asked by Stupal on 21 December 2026 (HR Pulse's roster page took too long to open and often did not open): "Build both fixes".
+
+- `viewRoster` (`server/routes/final-roster.mjs`), read only by HR Pulse's page (`final-roster-hr.mjs`): the built roster of an unlocked site and month is kept 5 minutes (`VIEW_KEEP_MS`) and one build is shared by everyone asking for it. `fresh` (the page's Refresh) builds again unless the kept one was finished in the last minute. Every change made through the roster's own functions drops the kept views. A locked month is never kept. `siteRoster` is unchanged: a final mark, the lock, salary and this app's own roster page build afresh.
+- `liveRoster` asks HR Pulse for the punches and the locked Final Report at its start, beside the leave and the trip cards. The punches are read for everyone listed and cut to those not on a card afterwards: the same days as before. Never cut HR Pulse's punch feed by site: a punch at another site's machine counts.
+- `test/final-roster.test.mjs` and `test/final-roster-hr.test.mjs` check it.
+
 # Batch change approval: Stupal and Anoop approve too (19 December 2026)
 
 Asked by Stupal on 19 December 2026 ("add stupal, Anoop ... for the approval process"); asked whether the owner had agreed to both, and to Stupal approving their own changes, the answer was "Yes, go ahead".
