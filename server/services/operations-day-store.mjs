@@ -112,16 +112,27 @@ export async function operationsDayTexts(client,{from,to},{useStore=true}={}){
 // (21 Dec 2026: since the four modules are worked together most ELBs are, and the register showed 0). So every reading
 // takes the batch's figure, for stored and live days alike; no card is rewritten. Two ELB cards of one machine in one
 // batch (a relief card): the first card carries the trips and the others 0, so a total counts them once.
+// Led by the batches of the dates (a small table), then each batch's ELB entries by their index and each card by its id, so
+// mis_log_books is never searched by date here and the reading's own filters are not run a second time: a figure for a card
+// the reading does not hold (a deleted batch) is simply not used.
 export const ELB_BATCH_TRIPS_SQL=`SELECT l.id::text AS id,
  CASE WHEN row_number() OVER (PARTITION BY e.batch_id,l.asset_id ORDER BY l.id)=1 THEN f.trips ELSE 0 END AS trips
- FROM mis_log_books l JOIN mis_elb_batch_entries e ON e.logbook_id=l.id
- JOIN mis_vlb_batch_fleet f ON f.batch_id=e.batch_id AND f.asset_id=l.asset_id
- WHERE l.book_type='equipment' AND l.deleted_at IS NULL AND l.book_date BETWEEN $1 AND $2`;
-// [card id, trips] of every ELB card of the dates that is in a batch. Without the batch tables nothing is overlaid.
-export async function elbBatchTrips(client,{from,to}){
- const ready=(await client.query("SELECT to_regclass('mis_elb_batch_entries') IS NOT NULL AND to_regclass('mis_vlb_batch_fleet') IS NOT NULL AS ok")).rows[0]?.ok;
- if(!ready)return [];
- return (await activeBookReader(client).query(ELB_BATCH_TRIPS_SQL,[from,to])).rows.map(r=>[String(r.id),Number(r.trips)||0]);
+ FROM mis_vlb_batches b JOIN mis_elb_batch_entries e ON e.batch_id=b.id
+ JOIN mis_log_books l ON l.id=e.logbook_id
+ JOIN mis_vlb_batch_fleet f ON f.batch_id=b.id AND f.asset_id=l.asset_id
+ WHERE b.book_date BETWEEN $1 AND $2 AND b.deleted_at IS NULL AND b.archived_at IS NULL AND l.book_type='equipment' AND l.deleted_at IS NULL`;
+// [card id, trips] of every ELB card of the dates that is in a batch. Without the batch tables nothing is overlaid; that
+// they exist is asked once per database. A read that fails never fails the report: the cards keep their own figures.
+const batchTablesSeen=new WeakSet();
+export async function elbBatchTrips(client,{from,to},log=console){
+ try{
+  if(!batchTablesSeen.has(client)){
+   const ready=(await client.query("SELECT to_regclass('mis_elb_batch_entries') IS NOT NULL AND to_regclass('mis_vlb_batch_fleet') IS NOT NULL AS ok")).rows[0]?.ok;
+   if(!ready)return [];
+   batchTablesSeen.add(client);
+  }
+  return (await client.query(ELB_BATCH_TRIPS_SQL,[from,to])).rows.map(r=>[String(r.id),Number(r.trips)||0]);
+ }catch(error){log.error?.('ELB batch trips:',error.code||error.message);return [];}
 }
 // Step records with each batch ELB card's trips set to its batch's figure. A card in no batch keeps its own.
 export function withElbBatchTrips(records,elbTrips=[]){
