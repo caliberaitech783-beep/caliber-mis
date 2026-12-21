@@ -30,7 +30,7 @@ function equipmentDaySummary(table){
 }
 
 export default function DayLogbookView({date,site,token,ReportSection,onClose,reportId='vehicle'}){
- const id=reportId,name=dayRegisterName(id);
+ const id=reportId,name=dayRegisterName(id),showTotals=id==='vehicle'||id==='lmv';
  const [state,setState]=useState({table:null,error:'',busy:true});
  useEffect(()=>{
   const controller=new AbortController();
@@ -38,7 +38,7 @@ export default function DayLogbookView({date,site,token,ReportSection,onClose,re
   const params=dayLogbookParams({date,site,id});params.set('slot',date+'|*');
   fetch('/api/reports/operations/steps?'+params,{headers:{Authorization:'Bearer '+token},signal:controller.signal})
    .then(async response=>{const body=await response.json().catch(()=>({}));if(!response.ok)throw Error(body.error||'Day logbooks could not be loaded.');const table=body.levels?.table;if(!Array.isArray(table?.rows)||!Array.isArray(table?.columns))throw Error('The day report was incomplete. Please try again.');return table;})
-   .then(table=>{if(!controller.signal.aborted)setState({table:id==='equipment'?equipmentDaySummary(table):id==='vehicle'?withLogbookTotals(table,'Total (full day)',{byShift:true}):table,error:'',busy:false});})
+   .then(table=>{if(!controller.signal.aborted)setState({table:id==='equipment'?equipmentDaySummary(table):showTotals?withLogbookTotals(table,'Total (full day)',{byShift:true}):table,error:'',busy:false});})
    .catch(error=>{if(!controller.signal.aborted)setState({table:null,error:error.message,busy:false});});
   return()=>controller.abort();
  },[date,site,token,id]);
@@ -50,7 +50,7 @@ export default function DayLogbookView({date,site,token,ReportSection,onClose,re
    reportKey={name+' day logbooks all categories'} category={'operations-'+id+'-day'} dataReady exportLabel="Export PDF / Excel" stepSearch stepColumnFilters
    onBack={onClose} backLabel="Back to Step 2" recordDateFilter={false}
    description={'All equipment categories · '+table.rows.filter(row=>!row.isTotal).length+' logbooks.'
-    +(id==='vehicle'?' Shift totals and the full-day total are at the bottom.':'')
+    +(showTotals?' Shift totals and the full-day total are at the bottom.':'')
     +(table.invalidMeterCount?' Negative meter differences excluded from totals ('+table.invalidMeterCount+' logbooks).':'')}
    columns={table.columns.map((label,index)=>({key:'day-'+index,label,value:row=>row[index]}))} rows={table.rows} emptyMessage={'No '+name+' logbooks found for this date and site.'}/>}
  </div>;

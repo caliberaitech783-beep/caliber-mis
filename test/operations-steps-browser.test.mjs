@@ -219,7 +219,7 @@ async function screen(initial,answers){
 // The fixture as the reading route sends it.
 const stepRecord=(id,type,date,asset,site,shift,extra={})=>({id,book_no:'B'+id,book_type:type,data:{bookDate:date,location:site,shiftId:shift.id,shiftName:shift.name,assetId:asset.id,door:asset.door,employeeName:'SAMPLE '+asset.id,employeeId:'E'+asset.id,
  workOrderContract:'WO-1',openingKmr:100,closingKmr:140,openingHmr:10,closingHmr:16,shiftHours:8,breakdownHours:0,completedTrips:3,...extra}});
-const RECORDS=[stepRecord(1,'vehicle',D10,assets[0],SITE,shifts[0]),stepRecord(2,'vehicle',D10,assets[1],SITE,shifts[0]),stepRecord(4,'vehicle',D11,assets[0],SITE,shifts[0]),stepRecord(5,'vehicle',D10,assets[3],OTHER,shifts[3]),stepRecord(3,'equipment',D10,assets[2],SITE,shifts[1]),stepRecord(6,'dlb',D10,assets[5],SITE,shifts[0])];
+const RECORDS=[stepRecord(1,'vehicle',D10,assets[0],SITE,shifts[0]),stepRecord(2,'vehicle',D10,assets[1],SITE,shifts[0]),stepRecord(4,'vehicle',D11,assets[0],SITE,shifts[0]),stepRecord(5,'vehicle',D10,assets[3],OTHER,shifts[3]),stepRecord(3,'equipment',D10,assets[2],SITE,shifts[1]),stepRecord(6,'dlb',D10,assets[5],SITE,shifts[0]),stepRecord(7,'lmv',D10,assets[4],SITE,shifts[0])];
 const READING={range:D10+'|'+D11,withCards:false,assets,shifts,scanConnected:null,stats:{records:RECORDS.length},records:RECORDS,cards:[]};
 const READING_CARDS={...READING,withCards:true,scanConnected:true,cards:scanCards};
 const SERVER_STEP={id:'daily',totals:{logbooks:0,assets:0,trips:0,reportRows:0},note:'',scanConnected:null,options:{site:[],shift:[],asset:[],employee:[],workOrder:[]},levels:{sites:{rows:[],total:null},slots:null,categories:null,table:null,siteLabel:''}};
@@ -227,7 +227,7 @@ const answers=url=>url.startsWith('/api/reports/operations/steps-reading?')?(url
 const drawn=tree=>nodes(tree,SavedReportSteps)[0];
 const expected=(id,open,filters=FILTERS,reading=READING)=>stepAnswer(held(reading),stepReport(held(reading),id,filters,false),{id,filters,open:stepOpening(open)});
 
-for(const reportId of ['vehicle','equipment','dlb'])test(reportId+' View all categories opens the selected day below Step 2 and closes when a shift is selected',async()=>{
+for(const reportId of ['vehicle','equipment','lmv','dlb'])test(reportId+' View all categories opens the selected day below Step 2 and closes when a shift is selected',async()=>{
  const view=await screen([{...FILTERS}],answers);
  view({reportId});await wait(150);
  let tree=view({reportId}),steps=drawn(tree);

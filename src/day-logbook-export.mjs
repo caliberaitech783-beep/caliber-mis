@@ -41,10 +41,11 @@ export function withLogbookTotals(table,label,{byShift=false}={}){
 }
 
 export function dayRegisterName(id='vehicle'){
+ if(id==='lmv')return 'LMV';
  if(id==='dlb')return 'DLB';
  if(id==='equipment')return 'Equipment';
  if(id==='vehicle')return 'Vehicle';
- throw Error('Choose a vehicle, equipment or DLB logbook register.');
+ throw Error('Choose a vehicle, equipment, LMV or DLB logbook register.');
 }
 
 // Read the entire day through the same authorized report endpoint as Step 4.
@@ -67,7 +68,7 @@ export function dayLogbookSheets({id,date,site,columns,rows}){
 }
 
 export async function downloadDayLogbookExcel(report,{win=globalThis.window,choose=chooseSaveTarget,save=saveToTarget,download=downloadBlob}={}){
- const fileName=`${report.id==='dlb'?'DLB ':''}Day Logbooks ${report.date} ${report.site}`.replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_')+'.xlsx';
+ const fileName=`${['lmv','dlb'].includes(report.id)?dayRegisterName(report.id)+' ':''}Day Logbooks ${report.date} ${report.site}`.replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_')+'.xlsx';
  const target=await choose(fileName,win);
  const title=`${dayRegisterName(report.id)} Logbook Register · ${report.date} · ${report.site} · All shifts`;
  const workbook=buildXlsxSheetsWorkbook(title,dayLogbookSheets(report));
