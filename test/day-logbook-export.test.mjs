@@ -43,6 +43,22 @@ function browser(){
 const drillTable={columns:[...columns.slice(0,7),'Machine running','Drill work','Equipment category'],
  rows:['Shift C','Shift A'].map((shift,i)=>[date,site,'DLB-'+i,'D'+i,'Operator','ID',shift,6,'12 holes','Drill'])};
 
+test('LMV export prints the whole day and separates Day and Night in Excel',async()=>{
+ const b=browser(),books=[rows[1],rows[4]];
+ let report;
+ await exportDayLogbooks({id:'lmv',date,site,token:'t'},{win:b.win,fetcher:async url=>{
+  const params=new URL(url,'https://example.com').searchParams;
+  assert.deepEqual(Object.fromEntries(params),{id:'lmv',from:date,to:date,openSite:'jayant ob',slot:'*',category:'*'});
+  return {ok:true,json:async()=>({levels:{table:{columns,rows:books}}})};
+ },excel:async data=>{report=data;return {saved:true};}});
+ assert.match(b.state.html,/LMV Logbook Register/);
+ assert.match(b.state.html,/Day · 1 logbooks[\s\S]*B4[\s\S]*Night · 1 logbooks[\s\S]*B1/);
+ await b.buttons['excel-day'].onclick();
+ const sheets=dayLogbookSheets(report);
+ assert.deepEqual(sheets.map(s=>s.name),['Day','Night']);
+ assert.deepEqual(sheets.map(s=>s.rows),[[rows[4]],[rows[1]]]);
+});
+
 test('DLB day export requests drills and keeps drill work in print and each Excel shift sheet',async()=>{
  const b=browser();let params,report;
  await exportDayLogbooks({id:'dlb',date,site,token:'t'},{win:b.win,fetcher:async url=>{
@@ -125,11 +141,13 @@ test('Step 2 offers the day export on a date row, including All sites, and disab
  find(Component({...props,busy:true}));
  assert.equal(findButton(gridProps.dayColumns[0].render({count:769},{list:[chosen]})).props.disabled,true);
  assert.equal(gridProps.lineAction({list:[chosen]}).props.disabled,true);
- find(Component({...props,id:'dlb',title:'DLB Logbook Register'}));
+ for(const id of ['lmv','dlb']){
+ find(Component({...props,id,title:dayRegisterName(id)+' Logbook Register'}));
  exported=viewed=null;
  gridProps.lineAction({list:[chosen]}).props.onClick();
  findButton(gridProps.dayColumns[0].render({count:5},{list:[chosen]})).props.onClick();
  assert.equal(viewed,chosen);assert.equal(exported,chosen);
+ }
  find(Component({...props,id:'equipment',title:'Equipment Logbook Register'}));
  const equipmentButton=gridProps.lineAction({list:[chosen]});
  assert.equal(equipmentButton.props.children[0],'View all categories');
@@ -155,7 +173,7 @@ test('Step 2 offers the day export on a date row, including All sites, and disab
  assert.deepEqual(values(step4.rows[3]),['Total (selection)',null,null,136.1,12,48]);
 });
 
-for(const id of ['vehicle','equipment','dlb'])test(id+' complete day view selects all 769 books across every shift and category, and no other date or site',()=>{
+for(const id of ['vehicle','equipment','lmv','dlb'])test(id+' complete day view selects all 769 books across every shift and category, and no other date or site',()=>{
  const counts=[14,3,256,240,251,5],shifts=['Day','Night','Shift A','Shift B','Shift C',''];
  const books=counts.flatMap((count,shift)=>Array.from({length:count},(_,i)=>[date,site,'BOOK-'+shift+'-'+i,'V'+i,'ID','Driver',shifts[shift]]));
  const report={columns:columns.slice(0,7),rows:[...books,[date,'Majri OC','OTHER-SITE'],['2026-11-02',site,'OTHER-DATE']]};
@@ -167,7 +185,7 @@ for(const id of ['vehicle','equipment','dlb'])test(id+' complete day view select
  assert.ok(new Set(selected.rows.map(r=>r.at(-1))).size>1);
 });
 
-for(const reportId of ['vehicle','equipment','dlb'])test(reportId+' all-category view loads the complete day and provides the same rows to PDF and Excel controls',async()=>{
+for(const reportId of ['vehicle','equipment','lmv','dlb'])test(reportId+' all-category view loads the complete day and provides the same rows to PDF and Excel controls',async()=>{
  const React={createElement:(type,props,...children)=>({type,props:{...props,children}})};
  const table=reportId==='dlb'?drillTable:reportId==='equipment'?
   {columns:['Date','Opening HMR','Closing HMR','Running HRS','Trips','Equipment category'],rows:[
@@ -190,7 +208,7 @@ for(const reportId of ['vehicle','equipment','dlb'])test(reportId+' all-category
  assert.equal(params.get('slot'),date+'|*');assert.equal(params.get('category'),'*');assert.equal(params.has('shift'),false);
  const tree=Component(props),section=tree.props.children.flat(Infinity).find(n=>n?.type===Section);
  assert.equal(section.props.exportLabel,'Export PDF / Excel');assert.equal(section.props.dataReady,true);
- assert.ok(section.props.title.includes(({dlb:'DLB',equipment:'Equipment',vehicle:'Vehicle'}[reportId])+' Logbook Register'));
+ assert.ok(section.props.title.includes(({lmv:'LMV',dlb:'DLB',equipment:'Equipment',vehicle:'Vehicle'}[reportId])+' Logbook Register'));
  assert.equal(section.props.category,'operations-'+reportId+'-day');
  if(reportId==='dlb'){
   assert.deepEqual(section.props.rows,drillTable.rows);
