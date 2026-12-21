@@ -7,7 +7,7 @@ import {registerFinalRosterHr,misSessionOfLogin,mayViewRoster,SIGN_IN_ONCE} from
 const admin=(extra={})=>({login:'office.hr',role:'super',permissions:{separateMisCredentials:true,adminLevel:'Admin',misDesktopAccess:['Employee master'],...extra}});
 const call=async({session=admin(),scope={sites:[canonicalSiteName('Majri OC')]},key='k',login='office.hr',path='sites',query={month:'2026-12'}}={})=>{
  const routes={},seen=[];
- const roster={overview:async input=>{seen.push(input);return {sites:[]};},siteRoster:async input=>{seen.push(input);return {site:input.site,people:[]};}};
+ const roster={overview:async input=>{seen.push(input);return {sites:[]};},viewRoster:async input=>{seen.push(input);return {site:input.site,people:[]};}};
  registerFinalRosterHr({get:(p,...handlers)=>{routes[p]=handlers;},post(){}},{roster,sessionOf:async()=>session,getSiteScope:async()=>scope,key:()=>'k'});
  const headers={'x-hr-pulse-key':key,'x-hr-pulse-login':login};
  const req={query,get:name=>headers[name]},out={status:200,body:null,seen};
@@ -76,4 +76,11 @@ test('the lock panel refuses a wrong key, another site, a login without the page
   const out=await post(options);
   assert.equal(out.status,status);assert.deepEqual(out.seen,[]);
  }
+});
+
+test('a site is read through the kept view, and only the page\'s Refresh asks for a fresh one',async()=>{
+ const opened=await call({path:'site',query:{site:'Majri OC',month:'2026-12'}});
+ assert.deepEqual(opened.seen,[{site:'Majri OC',month:'2026-12',fresh:false}]);
+ const refreshed=await call({path:'site',query:{site:'Majri OC',month:'2026-12',fresh:'1'}});
+ assert.equal(refreshed.seen[0].fresh,true);
 });

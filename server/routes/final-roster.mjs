@@ -99,6 +99,13 @@ export const FINAL_ROSTER_SCHEMA=`
 
 const SITES=REGION_DATA.flatMap(region=>region.sites);
 const PUNCH_KEEP_MS=60_000;
+// The roster page's view of a month not locked yet (owner, 21 Dec 2026: the roster took too long to open and often did
+// not open at all). The built roster is kept this long and people asking for the same site and month share one build,
+// so a build that outlasts the page's wait is there on the next press. Refresh builds again unless the kept one was
+// finished within VIEW_FRESH_MS. Only the page reads it: a final mark, the lock and salary always build afresh.
+export const VIEW_KEEP_MS=5*60_000;
+export const VIEW_FRESH_MS=60_000;
+const VIEW_MAX=16;
 // A fix of the site and month was made while the re-run worked the site out (relockForRerun); the re-run's own sentence.
 export const RERUN_FIX_CHANGED='Changed since the preview. Preview again.';
 const fail=(status,message)=>Object.assign(new Error(message),{status});
@@ -295,8 +302,14 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const listed=await sitePeople(siteKey),settled=await settledElsewhere(siteKey,month,listed.map(p=>p.number));
   const kept=new Map(keep.map(p=>[String(p.number),{number:String(p.number),name:p.name,designation:p.designation}]));
   const people=[...listed.filter(p=>!settled.has(p.number)||kept.has(p.number)),...[...kept.values()].filter(p=>!listed.some(l=>l.number===p.number))],numbers=people.map(p=>p.number);
-  const leave=leaveFor?await leaveFor({siteKey,site,range,numbers}):{workType:'',rule:null,records:[]};
-  const hr=await hrLeaveOdOf(range,new Set(numbers));
+  // HR Pulse's machine punches and locked Final Report are asked for now, while the leave and the trip cards are read
+  // (21 Dec 2026): they were asked for only after the trip cards, one wait after the other. The punches are read for
+  // everyone listed and cut to those not on a card below, which gives the same days as asking for those people.
+  const noPunches={days:[],machine:{asked:false,connected:false,error:''},imported:{asked:false,lines:0}};
+  const punchRun=started?punchDays({site,from:range.from,to,numbers,tag:'|all'}):Promise.resolve(noPunches);
+  const finalRun=started?Promise.resolve().then(()=>hrFinal({from:range.from,to})):Promise.resolve({attendance:[]});
+  punchRun.catch(()=>{});finalRun.catch(()=>{});
+  const [leave,hr]=await Promise.all([leaveFor?leaveFor({siteKey,site,range,numbers}):{workType:'',rule:null,records:[]},hrLeaveOdOf(range,new Set(numbers))]);
   const leaveRecords=[...leave.records,...hr.leaves];
   const opening=leave.rule||leaveRecords.length||hr.plBalances.size?await leaveOpening({site,siteKey,month,numbers}):new Map();
   const [answer,locked,holidayList,sanctions,staffOt,odStaff]=await Promise.all([
@@ -307,11 +320,10 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   const duties=(answer.otDuties||[]).filter(here),presence=(answer.attendanceEquipment||[]).filter(here);
   // Punches are read for everyone but drivers and operators; a standalone "Present — 0 trips" makes nobody a driver.
   const onCard=new Set([...duties,...presence.filter(presenceMakesDriver)].map(lineNumber).filter(Boolean));
-  const punchNumbers=people.map(p=>p.number).filter(number=>!onCard.has(number));
-  const [read,finalRead]=started?await Promise.all([
-   punchDays({site,from:range.from,to,numbers:punchNumbers}),
-   hrFinal({from:range.from,to})
-  ]):[{days:[],machine:{asked:false,connected:false,error:''},imported:{asked:false,lines:0}},{attendance:[]}];
+  const punchNumbers=new Set(people.map(p=>p.number).filter(number=>!onCard.has(number)).map(employeeNumber).filter(Boolean));
+  const [readAll,finalRead]=await Promise.all([punchRun,finalRun]);
+  const punchKept=d=>!d.site||canonicalSiteName(d.site)===siteKey||punchNumbers.has(d.caliberCode);
+  const read={...readAll,days:(readAll.days||[]).filter(punchKept),lockedWorked:(readAll.lockedWorked||[]).filter(punchKept)};
   // A punch at another site's machine still shows the person was at work; its site is written beside the day.
   const punches=read.days.map(d=>({...d,site:d.site&&canonicalSiteName(d.site)!==siteKey?displaySiteName(hrSiteName(d.site)||d.site)||d.site:''}));
   const finalAttendance=(finalRead.attendance||[]).filter(line=>canonicalSiteName(line.site)===siteKey).map(line=>({...line,caliberCode:line.employeeCode}));
@@ -370,6 +382,26 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   return {...roster,locked:false,state,otEditMonth:otEditMonth(),correctionRequests:await waitingCorrections(at.siteKey,at.range),
    refusals:{roster1:finalRefusal(1,state,roster.summary),roster2:noPunch||finalRefusal(2,state,roster.summary),lock:noPunch||lockRefusal(state,roster.summary)}};
  }
+ // The roster page's read (VIEW_KEEP_MS above). fresh: the page's Refresh.
+ const views=new Map();
+ const dropViews=()=>views.clear();
+ async function viewRoster({site,month,fresh=false}){
+  const at=place(site,month),id=at.siteKey+'|'+month,held=views.get(id);
+  if(held&&(!held.doneAt||now()-held.doneAt<(fresh?VIEW_FRESH_MS:VIEW_KEEP_MS)))return held.run;
+  const entry={doneAt:0};
+  entry.run=siteRoster({site,month,waiting:true}).then(roster=>{
+   // A locked month is its saved copy: quick to read, and never kept here.
+   if(roster.locked){if(views.get(id)===entry)views.delete(id);return roster;}
+   entry.doneAt=now();
+   return {...roster,builtAt:iso()};
+  });
+  views.set(id,entry);
+  entry.run.catch(()=>{if(views.get(id)===entry)views.delete(id);});
+  for(const [key,value] of views)if(key!==id&&(views.size>VIEW_MAX||(value.doneAt&&now()-value.doneAt>=VIEW_KEEP_MS)))views.delete(key);
+  return entry.run;
+ }
+ // Whatever is changed here, the kept views go: the next read of the page builds the roster again.
+ const changing=fn=>async(...args)=>{try{return await fn(...args);}finally{dropViews();}};
  const refuseLocked=async(db,siteKey,month)=>{if((await readState(db,siteKey,month))?.locked_at)throw fail(423,`The roster of ${monthLabel(month)} is locked for salary. A Director unlocks it with an OTP.`);};
  // A fix on a locked month is made and waits for the re-run; only a month whose bank file went to the bank is closed to it.
  // db: the client of the transaction that asks, so a transaction holding rows never waits on the pool for this check.
@@ -1160,7 +1192,8 @@ export function createFinalRoster({pool,attendanceRead,leaveFor=null,hrPunches=c
   return {site:at.site,month,monthLabel:monthLabel(month),locked,lockedAt:locked?row.locked_at:null,lockedBy:locked?row.locked_name||row.locked_by||'':'',
    readAt:iso(),...otRosterDifference({roster,duties,locked})};
  }
- return {ensure,overview,siteRoster,dayRoster,otDifference,sanction,sanctions,editOt,correct,correctMany,verifyCorrection,resendCorrection,cancelCorrection,correctionPay,corrections,staffOt,holidays,markedHolidays,requestHolidays,requestHolidayRemoval,verifyHoliday,resendHoliday,holidayRequests,markFinal,lock,rerunRoster,relockForRerun,requestUnlock,verifyUnlock,salary,salaryLocked,monthLocked,monthPaid:(place,db)=>monthPaid(place,db),waitingForRerun,waitingCount};
+ const changes=Object.fromEntries(Object.entries({sanction,editOt,correct,correctMany,verifyCorrection,resendCorrection,cancelCorrection,staffOt,requestHolidays,requestHolidayRemoval,verifyHoliday,resendHoliday,markFinal,lock,rerunRoster,relockForRerun,requestUnlock,verifyUnlock}).map(([name,fn])=>[name,changing(fn)]));
+ return {ensure,overview,siteRoster,viewRoster,dayRoster,otDifference,sanctions,correctionPay,corrections,holidays,markedHolidays,holidayRequests,...changes,salary,salaryLocked,monthLocked,monthPaid:(place,db)=>monthPaid(place,db),waitingForRerun,waitingCount};
 }
 
 // For the people of Caliber ID Re-check (HR, who keeps Employee Master, and the card makers), each for the sites of the login.

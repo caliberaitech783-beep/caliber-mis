@@ -67,7 +67,8 @@ export function registerFinalRosterHr(app,{roster,sessionOf,getSiteScope,signInL
   const site=String(req.query?.site||'').trim();
   if(!site)return res.status(400).json({error:'Choose a site.'});
   requireLogBookSite(req.logBookScope,site);
-  res.json({...await roster.siteRoster({site,month:month(req),waiting:true}),marks:MARKS,categoryLabel:CATEGORY_LABEL});
+  // The kept view (final-roster.mjs viewRoster): fresh=1 is the page's Refresh.
+  res.json({...await roster.viewRoster({site,month:month(req),fresh:req.query?.fresh==='1'}),marks:MARKS,categoryLabel:CATEGORY_LABEL});
  }));
 
  // ---- The lock panel ----
