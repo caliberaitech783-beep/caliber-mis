@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {VLB_TRIP_HANDOVER_SCHEMA} from '../server/rules/vlb-trip-handover-schema.mjs';
+import {canonicalSiteName} from '../shared/site-location.mjs';
 import {withVlbTripHandovers,createPartnerCache,partnerData,PARTNER_CARD_FIELDS,PARTNER_TRIP_FIELDS,linkVlbTripHandovers} from '../shared/vlb-trip-handover.mjs';
 
 // 15 Dec 2026: the batch page's handover read keeps the partner cards between reads (createPartnerCache). Every answer must
@@ -88,6 +89,27 @@ test('the cached partner read gives the uncached answer as cards are added, chan
  // Another batch date and a batch of one card.
  await both(db,await fresh(db,batchOf(rows,'2026-12-06').map(r=>r.id)),null,cache);
  await both(db,await fresh(db,[rows[30].id]),null,cache);
+});
+
+// 22 Dec 2026: an unchanged read opens no card to find its site and door, and asks the active and site filters only about
+// the cards of the batch's own doors. A changed card's site and door are read again, alone.
+test('finding the partner cards opens only new or changed cards',async t=>{
+ const {db,put}=await database(t);
+ const rows=history();for(const row of rows)await put(row);
+ const cache=createPartnerCache(),asked=[];
+ const client={query:async(sql,args)=>{if(sql.includes('FROM ONLY mis_log_books'))asked.push({sql,args});return db.query(sql,args);}};
+ const records=await fresh(db,[rows.find(r=>r.data.bookDate==='2026-12-12'&&r.data.door==='D7').id]);
+ await withVlbTripHandovers(client,records,null,{cache});
+ const all=cache.stats.doorsRead;assert.equal(all,rows.length);
+ asked.length=0;await withVlbTripHandovers(client,records,null,{cache});
+ assert.equal(cache.stats.doorsRead,all,'no site or door is read again');
+ assert.equal(asked.length,2);
+ assert.ok(!asked[0].sql.includes('data->>'),'the first search reads no card field');
+ const site=canonicalSiteName(records[0].data.location);
+ assert.equal(asked[1].args[2].length,rows.filter(r=>r.data.door==='D7'&&canonicalSiteName(r.data.location)===site).length,'only the cards of the batch site and door are asked about');
+ await db.query(`UPDATE mis_log_books SET data=jsonb_set(data,'{door}','"V189"') WHERE id=$1`,[rows[3].id]);
+ await both(db,records,null,cache);
+ assert.equal(cache.stats.doorsRead,all+1);
 });
 
 test('a cache too small to hold the cards still gives the uncached answer, reading what it dropped',async t=>{
