@@ -18,6 +18,7 @@ import {recordMeterCorrection} from '../../shared/scan-meter-history.mjs';
 import {requireOperationalDate,operationalScanSql} from '../../shared/operational-start.mjs';
 import {EXACT_DUPLICATE_NOTE,REMOVED_FROM_BATCH_NOTE,fingerprintForUpload,findExactDuplicate,findVisualDuplicate,insertDuplicateCard,listDuplicateCards,restoreDuplicateCard,findContentDuplicate,findEarlierImageDuplicate,preloadDuplicateChecks,ensureSavedCardNumberIndex,savedCardNumberIndexState,contentIdentityCertain,contentDuplicateMessage,continuationNote,applyContentDuplicate,backfillScanFingerprints,contentRejectEnabled} from '../services/scan-duplicates.mjs';
 import {ensureLogBookPeople,logBookPeopleState} from '../services/log-book-people.mjs';
+import {ensureLogBookAssetIndex} from '../services/log-book-asset-index.mjs';
 import {scanFingerprintSettings} from '../services/scan-fingerprint.mjs';
 import {createKeyedSerializer,uploadDuplicateLockKey} from '../services/scan-upload-gate.mjs';
 import {isDeletableScanCard} from '../../src/scan-card-deletion-selection.mjs';
@@ -1092,6 +1093,8 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   // Another server building the index answers 'busy'; this one looks again every 10 minutes for 2 hours.
   // The keys the card save checks look people and vehicles up by (server/services/log-book-people.mjs), the same way.
   if(role==='app'){const ensurePeople=(tries=0)=>void ensureLogBookPeople(pool).then(result=>{if(result==='busy'&&tries<12&&!stopped){const retry=setTimeout(()=>ensurePeople(tries+1),600000);retry.unref?.();}}).catch(error=>console.error('Log book people keys not built:',error?.message||String(error)));ensurePeople();}
+  // The index the save checks find one vehicle's cards by (server/services/log-book-asset-index.mjs).
+  if(role==='app'){const ensureVehicleIndex=(tries=0)=>void ensureLogBookAssetIndex(pool).then(result=>{if(result==='busy'&&tries<12&&!stopped){const retry=setTimeout(()=>ensureVehicleIndex(tries+1),600000);retry.unref?.();}}).catch(error=>console.error('Log book vehicle index not built:',error?.message||String(error)));ensureVehicleIndex();}
   if(role==='app'){const ensureIndex=(tries=0)=>void ensureSavedCardNumberIndex(pool).then(result=>{if(result==='busy'&&tries<12&&!stopped){const retry=setTimeout(()=>ensureIndex(tries+1),600000);retry.unref?.();}}).catch(error=>console.error('Saved card number index not built:',error?.message||String(error)));ensureIndex();}
  },pump,
  // drainMs: let cards already being read finish (no new ones start), then
