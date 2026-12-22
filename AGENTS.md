@@ -1,3 +1,11 @@
+# Batch Status Step 1: completed in the last 24 hours, in place of the last batch locked (22 December 2026)
+
+Owner, 22 December 2026, with a photo of the dashboard's Sr 1 Step 1 table and the Last batch / shift locked column crossed out: "delete that and add last 24 hours how many batches has been completed by this site. Just in detail. Merge it and make it live."
+
+- **Last batch / shift locked** is gone from Step 1. In its place: **Batches / shifts completed in last 24 hours**, the number of batches the site locked in the last 24 hours by the time of the lock, whatever the date on the batch (`locked24`). 0 is red.
+- "In detail" is read as which batches they were: under the number one line per batch date with its shifts ("20-12-26 · Shift A, Shift B"; `locked24Lines`, `lockedLines` in `shared/batch-status-live.mjs`, from `locked` in the live read's lock query). ALL SITES shows the number alone. This layout is the build's choice.
+- `test/batch-status-live.test.mjs` checks it.
+
 # Final Attendance Roster: HR Pulse's page reads a kept view (21 December 2026)
 
 Asked by Stupal on 21 December 2026 (HR Pulse's roster page took too long to open and often did not open): "Build both fixes".

@@ -11,7 +11,7 @@ import {transformWithOxc} from 'vite';
 import {PGlite} from '@electric-sql/pglite';
 import {buildBatchDetail,batchDetailsReading,batchDetailHere,detailWithItems,DETAIL_EVENT_LIMIT,DETAIL_DLB_LIMIT,
  STAGE_LABELS,PENDING_STAGES,TARGET_HOURS,GOOD_PERCENT,POOR_PERCENT,MAX_DAYS,displayDate,sitesInsights,shiftsInsight} from '../shared/batch-status-report.mjs';
-import {LIVE_REFRESH_MS,siteLiveCells,siteLockCells,lastLockLabel,batchLiveCell,liveSummary,agoLabel} from '../shared/batch-status-live.mjs';
+import {LIVE_REFRESH_MS,siteLiveCells,siteLockCells,batchLiveCell,liveSummary,agoLabel} from '../shared/batch-status-live.mjs';
 import {RECENT_WINDOWS} from '../shared/recent-activity.mjs';
 import {registerBatchStatusReport} from '../server/routes/batch-status-report-api.mjs';
 import {displaySiteName} from '../shared/region-scope.mjs';
@@ -205,7 +205,7 @@ async function screen(fetch){
  const timers={waiting:()=>waits.filter(w=>!w.over).map(w=>w.ms),fire:async()=>{const next=waits.find(w=>!w.over);assert.ok(next,'the screen is waiting to try again');next.over=true;next.run();await tick();}};
  const environment={React,useEffect,useMemo:fn=>fn(),useState,fetch,setTimeout,clearTimeout,OPERATIONAL_START,displaySiteName,RECENT_WINDOWS,
   STAGE_LABELS,PENDING_STAGES,TARGET_HOURS,GOOD_PERCENT,POOR_PERCENT,MAX_DAYS,displayDate,sitesInsights,shiftsInsight,batchDetailHere,detailWithItems,
-  LIVE_REFRESH_MS,siteLiveCells,siteLockCells,lastLockLabel,batchLiveCell,liveSummary,agoLabel,
+  LIVE_REFRESH_MS,siteLiveCells,siteLockCells,batchLiveCell,liveSummary,agoLabel,
   StepBackButton:()=>null,DateShiftGrid:()=>null,dateShiftGrid:()=>({}),dateLine:r=>({key:r.date,label:r.date}),siteDateLine:r=>({key:r.siteKey+'|'+r.date}),startVisiblePoll:read=>{void read();return()=>{};}};
  const render=new Function(...Object.keys(environment),code+';return BatchStatusReport')(...Object.values(environment));
  const view=()=>{cursor=0;effectAt=0;return render({session:{token:'test'},ReportSection,embedded:true,initialFrom:'2026-11-30',initialTo:'2026-12-01'});};

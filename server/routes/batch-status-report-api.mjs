@@ -96,7 +96,7 @@ export function registerBatchStatusReport(app,{pool,protect,ensureBooks,now=()=>
    const at=hours=>new Date(current-hours*3600000).toISOString();
    const lockRows=(await client.query(`SELECT site,count(*) FILTER (WHERE closed_at>=$1::timestamptz)::int AS h6,
     count(*) FILTER (WHERE closed_at>=$2::timestamptz)::int AS h12,count(*) FILTER (WHERE closed_at>=$3::timestamptz)::int AS h24,max(closed_at) AS last_at,
-    (array_agg(name ORDER BY closed_at DESC))[1] AS last_name,(array_agg(shift ORDER BY closed_at DESC))[1] AS last_shift
+    json_agg(json_build_object('date',book_date::text,'shift',shift)) FILTER (WHERE closed_at>=$3::timestamptz) AS locked
     FROM mis_vlb_batches WHERE deleted_at IS NULL AND archived_at IS NULL AND book_date>=$4::date AND closed_at IS NOT NULL AND closed_at<=$5::timestamptz
     GROUP BY site`,[...RECENT_WINDOWS.map(at),earliest,new Date(current+60000).toISOString()])).rows.filter(allowed);
    const logins=[...new Set(actions.map(a=>String(a.actor||'').trim().toLowerCase()).filter(Boolean))];
