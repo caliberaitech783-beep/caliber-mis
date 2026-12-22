@@ -130,7 +130,9 @@ test('the screen shows Live now, Working now and Last action, refreshing once a 
  assert.equal(source.includes('Last batch / shift locked'),false,'removed by the owner, 22 Dec 2026');
  assert.match(step1,/last24Column,\.\.\.batchColumns,/);
  for(const gone of ['RECENT_WINDOWS',"'Shifts due'","column('locked','Locked')","column('balance','Balance')"])assert.equal(step1.includes(gone),false,gone);
- for(const label of ['Batches / shifts completed in last 24 hours','Total batches / shifts','Batches / shifts completed till date','Balance batches / shifts','Done (% of total batches / shifts)'])assert.ok(source.includes("'"+label+"'"),label);
+ // 22 Dec 2026: the number alone, never the dates and shifts.
+ assert.equal(source.includes('locked24Lines'),false,'no batch dates or shifts in the 24 hours column');
+ for(const label of ['Number of batches completed in last 24 hours','Total batches / shifts','Batches / shifts completed till date','Balance batches / shifts','Done (% of total batches / shifts)'])assert.ok(source.includes("'"+label+"'"),label);
  // 16 Dec 2026: the owner removed the four turnaround columns from Step 1.
  for(const gone of ['withinTargetPercent','averageLockHours',"'Slowest stage'","column('rework'"])assert.equal(step1.includes(gone),false,gone);
  assert.match(step1,/column\('oldestPending','Oldest pending shift'\)\];/);

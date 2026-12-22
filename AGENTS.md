@@ -1,3 +1,10 @@
+# Batch Status Step 1: the last 24 hours column is a number only (22 December 2026)
+
+Owner, 22 December 2026, with a photo of Gauri Pauni's long list of dates and shifts: the column "should only show 1, 2, 3, 4 numbers, not the details of which shift they have completed", "merge it and make it live".
+
+- The column is now **Number of batches completed in last 24 hours** and shows `locked24` alone, on screen and in exports. This replaces the "in detail" lines of the section below. What is counted has not changed; 0 is still red.
+- `locked24Lines` is still worked out in `shared/batch-status-live.mjs` but no page shows it. `test/batch-status-live.test.mjs` checks it.
+
 # Batch Status Step 1: completed in the last 24 hours, in place of the last batch locked (22 December 2026)
 
 Owner, 22 December 2026, with a photo of the dashboard's Sr 1 Step 1 table and the Last batch / shift locked column crossed out: "delete that and add last 24 hours how many batches has been completed by this site. Just in detail. Merge it and make it live."
