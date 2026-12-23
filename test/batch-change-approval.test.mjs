@@ -203,8 +203,6 @@ test('every read of the Telegram tap asks GitHub for a fresh identity, because o
  const gate=readFileSync(new URL('../scripts/batch-change-approval.mjs',import.meta.url),'utf8');
  assert.match(gate,/api\(await identity\(\),'\/api\/batch-approval\/status'/);
  assert.doesNotMatch(gate,/api\(token,'\/api\/batch-approval\/status'/);
- const agent=readFileSync(new URL('../scripts/speed-fix-agent.mjs',import.meta.url),'utf8');
- assert.doesNotMatch(agent,/api\(token,'\/api\/(?:batch-approval|speed-fix\/finish)/);
 });
 
 test('the question, the fix and who asked are read from a pull request description or a commit message',()=>{

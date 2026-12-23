@@ -1,3 +1,15 @@
+# Speed auto-fix removed (23 December 2026)
+
+Asked on 23 December 2026, on the dashboard Speed report: "can we remove this speed auto fix because i think this is not solving anything and using unnecessary claude credits"; shown the figures below, "remove the speed auto fix". This replaces the Fix it and Autopilot rules of 12 December 2026 ("we authorise auto fix whenever the error comes"); where older sections of this file speak of Fix it, the speed fix agent, Autopilot or A35, read them as removed.
+
+- **Why.** From 12 to 23 Dec 2026 the agent opened 15 pull requests (#827 to #870) and none was merged, so no fix ever went live. GitHub held each pull request's own checks at "Action required" (a pull request opened by `github-actions[bot]`), the agent waited 50 minutes and gave up. 169 runs, about 1,250 runner minutes, about 41 minutes of Claude work. The proof is `docs/Speed-Auto-Fix-Review-2026-12-23.pdf`.
+- **Gone.** The workflow `speed-fix-agent.yml`, `scripts/speed-fix-agent.mjs`, the routes `/api/speed-fix/*` and `/api/automation-centre/speed-fix/people`, Automation Centre line A35 and its Fix it people tab, and on the Speed report the AI fix column, the "AI speed fixes" list and the progress pop-up.
+- **Batch change approval.** The "Autopilot" pass (an AI speed fix kept as approved with no tap) is gone with it: every batch change needs the tap of one of the four approvers again.
+- **Kept.** The Speed report itself (2-hour blocks, hour by hour, last 30 minutes), the speed alarm, the A25 speed report and its people, and the release speed gate.
+- The stored requests (`app_settings` keys `speed_fix_requests`, `speed_fix_auto`, `speed_fix_activity:*`, `speed_fix_people`) are left in the database and read by nothing.
+- The 15 open pull requests and their `speed-fix/*` branches are not part of this change.
+- Do not bring it back without the owner's word. `test/speed-auto-fix-removed.test.mjs` checks it.
+
 # Final Attendance Roster: HR Pulse's page reads a kept view (21 December 2026)
 
 Asked by Stupal on 21 December 2026 (HR Pulse's roster page took too long to open and often did not open): "Build both fixes".

@@ -189,7 +189,9 @@ test('it runs only on the live slot and is the Automation Centre line A25 with i
  const line=AUTOMATIONS.find(item=>item.key==='health-report');
  // It was the last line until A26 (the site change OTP) was added on 23 Nov 2026: the codes still run in order with no gap.
  assert.equal(line.code,'A25');assert.equal(AUTOMATIONS.indexOf(line),24);
- assert.deepEqual(AUTOMATIONS.map(item=>item.code),AUTOMATIONS.map((item,index)=>'A'+String(index+1).padStart(2,'0')));
+ // A35 (Automatic Fix it) was removed on 23 Dec 2026; A36 keeps its number, because people know its channel by it.
+ const codes=Array.from({length:AUTOMATIONS.length+1},(_,index)=>'A'+String(index+1).padStart(2,'0')).filter(code=>code!=='A35');
+ assert.deepEqual(AUTOMATIONS.map(item=>item.code),codes);
  assert.match(line.trigger,/10:00, 16:00 and 21:00 IST/);
  const source=readFileSync(new URL('../src/automation-centre.jsx',import.meta.url),'utf8');
  assert.match(source,/row\.key==='health-report'&&<><button[^>]*onClick=\{\(\)=>void sendHealthSample\(row\)\}>Send sample to Telegram<\/button><button[^>]*onClick=\{\(\)=>setTab\('Speed report people'\)\}>Change people<\/button><\/>/);

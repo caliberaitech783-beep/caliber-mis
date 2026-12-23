@@ -197,14 +197,6 @@ export const AUTOMATIONS=[
   format:'Telegram text: company, subject, what the exchange says of it, its time on NSE, link to the document',controlledIn:'This page; live server only',
   telegram:context=>state(context.exchangeFilings?.running&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['exchange-filing']},
   why:context=>[need(context.exchangeFilings?.running,'this is not the live server'),misBotWhy(context),need(context.exchangeFilings?.last?.ok!==false,'the server could not read the NSE feed at the last check')]},
- // Owner, 12 Dec 2026: "we authorise auto fix and make it live whenever the error comes" (server/routes/speed-fix.mjs).
- {code:'A35',key:'speed-fix',name:'Automatic Fix it (Speed report) and its Telegram messages',category:'Server',
-  rule:'When a 2-hour block ends with an action red on the Speed report, Claude prepares a speed fix without anyone pressing Fix it; it goes live on its own, at once, as soon as every test passes. Not when the block had a release in it, not for an action asked for in the last 24 hours, at most 3 a day. Every Fix it, automatic or pressed, is told when it starts and when it is resolved. OFF: no automatic fix and no messages; the Fix it button still works',
-  trigger:'Each 2-hour block is judged 10 minutes after it ends, on the live server',
-  people:'Automation Centre › Fix it people, the owner, and the person who pressed Fix it',
-  format:'Opened: the action, the block, who started it, the expected time. Resolved: the time it went live and what changed; or why it could not be fixed',controlledIn:'This page (Fix it people tab); live server only',
-  telegram:context=>state(misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['speed-fix']},
-  why:context=>[misBotWhy(context)]},
  // Owner, 12 Dec 2026: "create a channel named OTP OPEN BATCHES" for the batch change Approve / Reject, which was lost
  // among the speed alerts in the muted bot chat (server/routes/batch-change-approval.mjs). Not an approval code: the
  // request names the change, and only a tap by Mr Mohit Chadda, Mr Dhruv, Mr Stupal or Mr Anoop counts, in their chat or in the channel.
