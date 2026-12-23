@@ -72,8 +72,8 @@ export default function SpeedReport({session,fetcher=fetch,now=()=>Date.now()}){
    </div>
    <div className="speed-report-scroll"><table className="speed-report-table">
     <caption>{date} · {blockLabel(chosen)} · <span className={'sr-status '+view.colour}>{COLOUR_TEXT[view.colour]}</span></caption>
-    <thead><tr><th scope="col">Action</th><th scope="col">Calls</th><th scope="col">Average</th><th scope="col">Worst</th><th scope="col">Limit</th><th scope="col">Inside limit</th><th scope="col">Status</th></tr></thead>
-    <tbody>{view.rows.map(r=><tr key={r.key} className={'sr-row '+r.colour}><th scope="row">{r.name}</th><td>{r.count}</td><td>{seconds(r.averageMs)}</td><td>{seconds(r.maxMs)}</td><td>{seconds(r.limitMs)}</td><td>{percent(r.within,r.count)}</td><td><span className={'sr-status '+r.colour}>{COLOUR_TEXT[r.colour]}</span></td></tr>)}</tbody>
+    <thead><tr><th scope="col">Action</th><th scope="col">Calls</th><th scope="col">Average</th><th scope="col">Worst</th><th scope="col">Limit</th><th scope="col">Inside limit</th></tr></thead>
+    <tbody>{view.rows.map(r=><tr key={r.key} className={'sr-row '+r.colour}><th scope="row">{r.name}</th><td>{r.count}</td><td>{seconds(r.averageMs)}</td><td>{seconds(r.maxMs)}</td><td>{seconds(r.limitMs)}</td><td>{percent(r.within,r.count)}</td></tr>)}</tbody>
    </table></div>
    <div className="speed-report-hours">
     <table aria-label={`${date} hour by hour: average time per action`}>
