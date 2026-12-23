@@ -16,8 +16,6 @@ export const BATCH_APPROVAL_TTL_MINUTES=20;
 // MIS logins of the approvers (owner, 12 Dec 2026: "me, dhruv"; stupal and anoop added 19 Dec 2026, with the owner's
 // agreement as told by Stupal). Logins, not numbers: no phone number in this code.
 export const BATCH_APPROVER_LOGINS=Object.freeze(['mohitchadda','dhruv','stupal','anoop']);
-// Who "approves" an AI speed fix on autopilot (owner, 12 Dec 2026: speed fixes need no tap).
-export const AUTOPILOT='Autopilot (AI speed fix)';
 const KEEP=300,HEADS_DAYS=90;
 const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,max);
 // Like clean, but keeps line breaks (a question or a fix is often a few lines).
@@ -84,7 +82,7 @@ function buildMessage({kind,pr,title,head,askedBy,madeBy,question,fix,files=[],f
   '',
   kind==='release'
    ?'⚠️ <b>Main holds a batch change that nobody approved</b> (pushed straight to main, or merged before its approval).'
-   :`${kind==='fix'?'🤖 <b>AI speed fix</b> · ':''}📋 <b>PR #${pr}</b>${title?' — '+html(title):''}`,
+   :`📋 <b>PR #${pr}</b>${title?' — '+html(title):''}`,
   `Version <code>${html(head.slice(0,7))}</code>`,
   '',
   '👤 <b>Asked by</b> (who raised the question)',
@@ -103,11 +101,11 @@ function buildMessage({kind,pr,title,head,askedBy,madeBy,question,fix,files=[],f
    ...detailed.map((c,i)=>commitNote(c,i,level,kind,total===1)),...(detailed.some(c=>c.files.some(f=>f.batch))?['🔸 = batch file']:[]),...(total>detailed.length?[`… and ${total-detailed.length} more`]:[])]
    :commits.length?['',kind==='release'?'🔖 <b>Commits not approved</b>':'🔖 <b>Commits</b>',...commits.slice(0,6).map(c=>`• <code>${html(String(c.sha||'').slice(0,7))}</code> ${html(clean(c.subject,90))}`),...(total>6?[`… and ${total-6} more`]:[])]:[]),
   '',
-  `📂 <b>${kind==='fix'?'Files changed':'Batch files changed'} (${fileCount})</b>`,
+  `📂 <b>Batch files changed (${fileCount})</b>`,
   ...shown.map(f=>`• <code>${html(f)}</code>`),
   ...(fileCount>shown.length?[`… and ${fileCount-shown.length} more`]:[]),
   '━━━━━━━━━━━━━━━━',
-  kind==='release'?'Approve = release main with these changes now.':kind==='fix'?`Approve = PR #${pr} is merged and goes live at once.`:`Approve = PR #${pr} may be merged and go live.`,
+  kind==='release'?'Approve = release main with these changes now.':`Approve = PR #${pr} may be merged and go live.`,
   '<b>Mr Mohit Chadda</b>, <b>Mr Dhruv</b>, <b>Mr Stupal</b> or <b>Mr Anoop</b> — the first tap decides.',
  ].join('\n').replace(/\n{3,}/g,'\n\n');
 }
@@ -124,17 +122,12 @@ export function batchApprovalMessage(request){
 // channelFor (owner, 12 Dec 2026, "OTP OPEN BATCHES"): the chat id of the Telegram channel linked to Automation Centre
 // line A36, or null. Each request is posted there too, with the same buttons, so it is not lost among the speed alerts in a
 // muted bot chat. A tap there counts only for Mohit Chadda, Dhruv, Stupal or Anoop (mis-telegram.mjs knows the person who tapped).
-export function registerBatchChangeApproval(app,{pool,verifyPrIdentity,verifyReleaseIdentity,verifyAgentIdentity=null,sendButtons,channelFor=async()=>null,approverLogins=BATCH_APPROVER_LOGINS,now=()=>Date.now(),audit=()=>{}}){
+export function registerBatchChangeApproval(app,{pool,verifyPrIdentity,verifyReleaseIdentity,sendButtons,channelFor=async()=>null,approverLogins=BATCH_APPROVER_LOGINS,now=()=>Date.now(),audit=()=>{}}){
  const approvers=approverLogins.map(l=>String(l).trim().toLowerCase()).filter(Boolean);
  const token=req=>String(req.headers.authorization||'').replace(/^Bearer\s+/i,'').trim();
  // Which workflow is asking: a pull request run (its number from GitHub's own claim) or the production release.
  const caller=async req=>{
   try{const claims=await verifyReleaseIdentity(token(req));return {kind:'release',claims,pr:null};}catch{}
-  // The speed fix agent (speed-fix-agent.yml on main) asks for the pull request it opened: every AI fix needs the tap.
-  if(verifyAgentIdentity){
-   let claims=null;try{claims=await verifyAgentIdentity(token(req));}catch{}
-   if(claims){const pr=Number(req.body?.prNumber);if(!Number.isSafeInteger(pr)||pr<1)fail('The pull request number is required.',400);return {kind:'fix',claims,pr};}
-  }
   const claims=await verifyPrIdentity(token(req));
   const pr=Number(/^refs\/pull\/(\d+)\/merge$/.exec(String(claims.ref||''))?.[1]);
   if(!Number.isSafeInteger(pr)||pr<1)fail('A pull request run is required.',401);
@@ -173,13 +166,6 @@ export function registerBatchChangeApproval(app,{pool,verifyPrIdentity,verifyRel
     const open=list.find(r=>r.head===head&&r.kind===kind&&r.status==='awaiting'&&!expired(r));
     if(open)return {status:'awaiting',id:open.id,expiresAt:open.expiresAt,already:true};
     const id=randomUUID().replace(/-/g,'').slice(0,16);
-    // Autopilot (owner, 12 Dec 2026): an AI speed fix whose checks all passed needs no tap. It is kept as approved
-    // by "Autopilot", so the production release's gate lets it through like a tapped one. Only the speed fix agent.
-    if(kind==='fix'&&body.autopilot===true){
-     const at=new Date(now()).toISOString(),row={id,...request,status:'approved',decidedBy:AUTOPILOT,decidedAt:at,requestedAt:at,expiresAt:at};
-     await save([...list.map(r=>expired(r)?{...r,status:'expired'}:r),row]);
-     return {status:'approved',id,by:AUTOPILOT};
-    }
     const {rows}=await client.query('SELECT DISTINCT chat_id FROM mis_telegram_links WHERE login_name=ANY($1::text[])',[approvers]);
     const buttons=[[{text:kind==='release'?'✅ Approve release':`✅ Approve PR #${pr}`,callback_data:`bca:${id}:a`},{text:'❌ Reject',callback_data:`bca:${id}:r`}]];
     const text=batchApprovalMessage(request);

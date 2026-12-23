@@ -97,7 +97,7 @@ export function misRequestAllowed(session,req){
   ||(req.method==='POST'&&route==='/api/mis-telegram/test-release-approval')||(read&&route==='/api/mis-telegram/links'));
  if(route==='/api/automation-centre')return read&&isMisAdministrator(session);
  if(route==='/api/automation-centre/equipment-mismatch'||route==='/api/automation-centre/switch')return req.method==='PUT'&&isMisAdministrator(session);
- if(route==='/api/automation-centre/health-report/people'||route==='/api/automation-centre/speed-fix/people')return (read||req.method==='PUT')&&isMisAdministrator(session);
+ if(route==='/api/automation-centre/health-report/people')return (read||req.method==='PUT')&&isMisAdministrator(session);
  // VLB batch alerts on the Telegram Integration page (16 Nov 2026: "This MIS menu is not assigned to your login" for the owner's MIS login).
  if(route==='/api/vlb-batch-alerts/settings')return (read||req.method==='PUT')&&isMisAdministrator(session);
  if(route==='/api/vlb-batch-alerts/state')return read&&isMisAdministrator(session);
@@ -112,9 +112,6 @@ export function misRequestAllowed(session,req){
  if(route==='/api/print-helper/sign')return req.method==='POST';
  if(['/api/print-helper/setup','/api/print-helper/setup/override.crt'].includes(route))return isMisAdministrator(session)&&(read||req.method==='POST'&&route==='/api/print-helper/setup');
  if(route==='/api/user-sessions'||route==='/api/user-login-history'||route==='/api/audit-events'||route==='/api/log-retention'||route==='/api/storage-overview'||route==='/api/diagnostics'||route==='/api/diagnostics/performance'||route==='/api/diagnostics/speed-test'||route==='/api/speed-report')return read&&isMisAdministrator(session);
- // Fix it on the Speed report (owner, 12 Dec 2026): whoever sees the report may ask the AI agent for a speed fix.
- if(route==='/api/speed-fix/request')return req.method==='POST'&&isMisAdministrator(session);
- if(route==='/api/speed-fix/requests')return read&&isMisAdministrator(session);
  // User Sessions › Force close (owner, 6 Dec 2026: "Yes, add it"): an MIS administrator may force close one session, named
  // by its id. Remote assistance and clearing the login history stay refused for every MIS login.
  if(/^\/api\/user-sessions\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(route))return req.method==='DELETE'&&isMisAdministrator(session);

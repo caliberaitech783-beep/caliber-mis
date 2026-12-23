@@ -325,7 +325,7 @@ test('the alert is a line of the Automation Centre, and the server and the page 
  assert.equal(automationForEventKey('hr-employee-copy:stopped:2026-11-23T09:01:00.000Z:mohitchadda'),'hr-employee-copy');
  const line=AUTOMATIONS.find(item=>item.key==='hr-employee-copy');
  assert.deepEqual([line.code,line.category,AUTOMATIONS.indexOf(line)],['A27','Masters',26]);
- assert.deepEqual(AUTOMATIONS.map(item=>item.code),AUTOMATIONS.map((item,index)=>'A'+String(index+1).padStart(2,'0')));
+ assert.deepEqual(AUTOMATIONS.map(item=>item.code),Array.from({length:AUTOMATIONS.length+1},(_,index)=>'A'+String(index+1).padStart(2,'0')).filter(code=>code!=='A35'));
  const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
  assert.ok(server.includes('const hrEmployeeCopy=createHrEmployeeMinuteCopy({pool,hr:hrEmployeeSync,'));
  assert.ok(server.includes('hr:hrEmployeeSync,copy:hrEmployeeCopy,outbox:hrSiteMoveOutbox,requireSession,requireAdministrator});'));

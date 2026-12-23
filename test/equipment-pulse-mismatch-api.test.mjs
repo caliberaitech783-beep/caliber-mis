@@ -134,7 +134,7 @@ test('the Automation Centre lists every rule with its channels and counts to dat
  assert.equal((await call('/api/automation-centre','boss')).status,403);
  const {body}=await call('/api/automation-centre');
  const row=key=>body.rows.find(item=>item.key===key);
- assert.deepEqual(body.rows.map(item=>item.code),body.rows.map((item,index)=>'A'+String(index+1).padStart(2,'0')),'codes run in order with no gaps');
+ assert.deepEqual(body.rows.map(item=>item.code),Array.from({length:body.rows.length+1},(_,index)=>'A'+String(index+1).padStart(2,'0')).filter(code=>code!=='A35'),'codes run in order; A35 (Automatic Fix it) was removed on 23 Dec 2026');
  assert.equal(body.totals.automations,body.rows.length);
  assert.deepEqual([row('equipment-mismatch').sent,row('equipment-mismatch').channels],[2,{telegram:'on',whatsapp:'off',email:null,popup:'on'}]);
  assert.equal(row('equipment-mismatch').trigger,'Every 6 hours, repeated until the lists match');
