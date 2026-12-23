@@ -1,3 +1,11 @@
+# Speed alarm Telegram stopped for everyone (23 December 2026)
+
+Owner, 23 December 2026, with a photo of the "PULSE-II SPEED RULE BROKEN" message in Telegram: "I need to stop attached photo telegram to all people who were getting".
+
+- The speed alarm (`server/services/speed-alarm.mjs`) no longer starts, so nobody gets the message. `speedAlarmEnabled` is now false unless `MIS_SPEED_ALARM` is set to `on`; before, it was on unless set to `off`. This replaces "Kept: the speed alarm" in the section below.
+- **Kept.** The Speed report and its figures (`speedRule` in the speed page's reading), the A25 speed report and its people, and the release speed gate. The list of people is untouched.
+- Do not switch it on again without the owner's word. `test/speed-alarm.test.mjs` checks it.
+
 # Speed auto-fix removed (23 December 2026)
 
 Asked on 23 December 2026, on the dashboard Speed report: "can we remove this speed auto fix because i think this is not solving anything and using unnecessary claude credits"; shown the figures below, "remove the speed auto fix". This replaces the Fix it and Autopilot rules of 12 December 2026 ("we authorise auto fix whenever the error comes"); where older sections of this file speak of Fix it, the speed fix agent, Autopilot or A35, read them as removed.

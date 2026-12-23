@@ -22,7 +22,9 @@ export const SPEED_STAYS=2;              // above the limit on two checks runnin
 export const SPEED_QUIET_MS=60*60000;    // then at most one message an hour for that action
 export const SPEED_WARMUP_MS=10*60000;   // the first minutes after a restart are not judged
 
-export const speedAlarmEnabled=(env=process.env)=>!['off','0','false','no'].includes(String(env.MIS_SPEED_ALARM??'').trim().toLowerCase());
+// Stopped for everyone on 23 Dec 2026 (owner: "stop" this Telegram "to all people who were getting" it). It is sent
+// again only when MIS_SPEED_ALARM is set to on; the Speed report still shows the same figures.
+export const speedAlarmEnabled=(env=process.env)=>['on','1','true','yes'].includes(String(env.MIS_SPEED_ALARM??'').trim().toLowerCase());
 const seconds=ms=>`${(ms/1000).toFixed(1)} s`;
 
 // One line per action: how many finished in the window, the time 95 of 100 finished within, and the verdict.
