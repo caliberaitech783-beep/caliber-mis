@@ -86,8 +86,8 @@ test('a Telegram failure does not stop the check, and the status page sends noth
  assert.equal(speedAlarmMessage([],status.figures).includes('Other actions:'),true);
 });
 
-test('the off switch, and the server starts the alarm on the live slot only',()=>{
- assert.equal(speedAlarmEnabled({}),true);assert.equal(speedAlarmEnabled({MIS_SPEED_ALARM:'off'}),false);
+test('the alarm is stopped unless switched on, and the server starts it on the live slot only',()=>{
+ assert.equal(speedAlarmEnabled({}),false);assert.equal(speedAlarmEnabled({MIS_SPEED_ALARM:'off'}),false);assert.equal(speedAlarmEnabled({MIS_SPEED_ALARM:'on'}),true);
  const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
  assert.match(server,/if\(speedAlarmEnabled\(\)&&isLiveSlot\(\)\)scheduleBackgroundStart\(\(\)=>speedAlarm\.start\(\),110000\);/);
  assert.match(server,/createSpeedAlarm\(\{monitor:performanceMonitor,telegram:telegramOutboxSender\(pool,/);

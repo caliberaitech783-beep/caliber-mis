@@ -8490,6 +8490,7 @@ const healthReporter=createHealthReporter({pool,telegram:telegramOutboxSender(po
  scanning:(()=>{try{return bulkScanning.status();}catch{return null;}})(),
  pulseCopy:pulseBreakdownMirror?pulseBreakdownMirror.status():{enabled:false}})});
 // Speed rule alarm: Telegram when one of the five daily actions stays above its limit (server/services/speed-alarm.mjs).
+// Stopped on 23 Dec 2026: it starts only when MIS_SPEED_ALARM is on. Its figures still feed the Speed report.
 const speedAlarm=createSpeedAlarm({monitor:performanceMonitor,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),recipients:()=>healthReportLogins(pool)});
 app.get('/api/diagnostics/speed-test',requireSession,requireMisAdministrator,async(req,res,next)=>{
  try{
