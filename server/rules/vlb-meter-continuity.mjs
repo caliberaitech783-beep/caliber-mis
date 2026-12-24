@@ -53,9 +53,13 @@ function workOrder(a,b){
  return x===null||y===null||x===y?null:x-y;
 }
 
-export const METER_NEIGHBOUR_SQL=`SELECT id,book_no,data FROM mis_log_books WHERE book_type='vehicle' AND deleted_at IS NULL
+const neighbourSql=filter=>`SELECT id,book_no,data FROM mis_log_books WHERE book_type${filter} AND deleted_at IS NULL
  AND book_date>=$$2026-11-01$$ AND asset_id=$1 AND book_date BETWEEN ($2::date-7) AND ($2::date+7)
  AND ($3::bigint IS NULL OR id<>$3)`;
+
+// Unfinished trip handovers stay within VLB. Only the meters follow the vehicle between books.
+export const METER_NEIGHBOUR_SQL=neighbourSql("='vehicle'");
+export const VEHICLE_METER_HISTORY_SQL=neighbourSql(" IN ('vehicle','lmv')");
 
 // The neighbour cards of `data` among `cards` ({book_no, data}): the latest before it and the first after it.
 export function meterNeighbours(data,cards){
@@ -104,7 +108,7 @@ export async function assertMeterContinuity(client,data,{recordId=null,lock=lock
  if(!reasons){reasons=savedGapReasons(data.meterGaps);list=Object.values(reasons).map(entry=>entry.reason);}
  const gaps=[];
  await lock(client,data.assetId);
- const cards=(await fewCardsReader(client).query(METER_NEIGHBOUR_SQL,[data.assetId,data.bookDate,recordId])).rows;
+ const cards=(await fewCardsReader(client).query(VEHICLE_METER_HISTORY_SQL,[data.assetId,data.bookDate,recordId])).rows;
  const neighbours=meterNeighbours(data,cards);
  // The 1 Dec closing is the baseline for scan corrections. Still protect any saved next opening.
  if(requestCorrection&&data.bookDate==='2026-12-01')neighbours.previous=null;

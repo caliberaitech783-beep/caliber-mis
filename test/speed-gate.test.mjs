@@ -14,8 +14,8 @@
 //      every machine, unlike a time);
 //   3. the statements stay within the budget below.
 // What it cannot see: on the live database, with months of cards, Postgres may choose a slower way to run the same
-// statement than it chooses here (that is what slowed the VLB batch page on 11 Dec 2026). The live speed alarm
-// (server/services/speed-alarm.mjs) catches that within the hour.
+// statement than it chooses here (that is what slowed the VLB batch page on 11 Dec 2026). The dashboard Speed report
+// shows that (the Telegram speed alarm, server/services/speed-alarm.mjs, was stopped on 23 Dec 2026).
 // When this test fails, the message names the action, the numbers and the statement. Do not raise a budget to make it
 // pass: make the action read only the day, the shift or the batch it works on. A budget is raised only with the
 // owner's yes. SPEED_GATE_DETAIL=1 prints the heaviest statements of every action.

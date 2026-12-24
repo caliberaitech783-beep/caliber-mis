@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {buildWorkingNow,buildRecentLocks,siteLiveCells,siteLockCells,lastLockLabel,batchLiveCell,liveSummary,agoLabel,WORKING_NOW_MINUTES,LAST_ACTION_HOURS,LIVE_REFRESH_MS} from '../shared/batch-status-live.mjs';
+import {buildWorkingNow,buildRecentLocks,siteLiveCells,siteLockCells,lockedLines,batchLiveCell,liveSummary,agoLabel,WORKING_NOW_MINUTES,LAST_ACTION_HOURS,LIVE_REFRESH_MS} from '../shared/batch-status-live.mjs';
 import {registerBatchStatusReport} from '../server/routes/batch-status-report-api.mjs';
 import {canonicalSiteName} from '../shared/site-location.mjs';
 import {displaySiteName} from '../shared/region-scope.mjs';
@@ -53,17 +53,16 @@ test('batches locked in the last 6, 12 and 24 hours and the last lock, site by s
  assert.equal(Object.keys(locks).length,2,'a row without a site is left out');
  const live={...buildWorkingNow({now,actions:[]}),locks};
  assert.deepEqual(siteLockCells(null,sasti),{locksRead:false});
- assert.deepEqual(siteLockCells(live,jayant),{locksRead:true,locked6:0,locked12:0,locked24:0,lastLockMinutes:1860});
- assert.deepEqual(siteLockCells(live,''),{locksRead:true,locked6:1,locked12:2,locked24:4,lastLockMinutes:90},'ALL SITES');
- assert.deepEqual(siteLockCells(live,'nowhere'),{locksRead:true,locked6:0,locked12:0,locked24:0,lastLockMinutes:null},'never locked');
- // 16 Dec 2026: the last lock names its batch with the shift, the latest lock of the site's spellings.
- const named=buildRecentLocks({now,rows:[{site:'Sasti',h6:1,h12:1,h24:1,last_at:ago(90),last_name:'CMLL/SASTI OC/10TH -NOV-26/S2/B01',last_shift:'S2'},
-  {site:'SASTI OC',h6:0,h12:0,h24:1,last_at:ago(20*60),last_name:'CMLL/SASTI OC/9TH -NOV-26/S1/B01',last_shift:'S1'},{site:'Jayant',h6:0,h12:0,h24:0,last_at:ago(31*60),last_name:'CMLL/JAYANT OC/9TH -NOV-26/N/B01',last_shift:'N'}]});
- assert.equal(named[sasti].lastBatch,'CMLL/SASTI OC/10TH -NOV-26/S2/B01 / Shift B');
- assert.equal(siteLockCells({locks:named},jayant).lastLockBatch,'CMLL/JAYANT OC/9TH -NOV-26/N/B01 / Shift Night');
- assert.equal(siteLockCells({locks:named},'').lastLockBatch,'CMLL/SASTI OC/10TH -NOV-26/S2/B01 / Shift B','ALL SITES names the latest lock of all');
- assert.equal('lastLockBatch' in siteLockCells(live,sasti),false,'a server that names no batch shows the time alone');
- assert.deepEqual([lastLockLabel(null),lastLockLabel(0),lastLockLabel(90),lastLockLabel(1860),lastLockLabel(3000)],['—','just now','1 h 30 min ago','1 day 7 h 0 min ago','2 days 2 h 0 min ago']);
+ assert.deepEqual(siteLockCells(live,jayant),{locksRead:true,locked6:0,locked12:0,locked24:0,locked24Lines:[]});
+ assert.deepEqual(siteLockCells(live,''),{locksRead:true,locked6:1,locked12:2,locked24:4},'ALL SITES');
+ assert.deepEqual(siteLockCells(live,'nowhere'),{locksRead:true,locked6:0,locked12:0,locked24:0,locked24Lines:[]},'never locked');
+ // 22 Dec 2026: the batches of the last 24 hours by batch date and shift, the spellings of a site together.
+ const named=buildRecentLocks({now,rows:[{site:'Sasti',h6:1,h12:1,h24:2,last_at:ago(90),locked:[{date:'2026-11-10',shift:'S2'},{date:'2026-11-10',shift:'S1'}]},
+  {site:'SASTI OC',h6:0,h12:0,h24:1,last_at:ago(20*60),locked:[{date:'2026-11-09',shift:'S3'}]},{site:'Jayant',h6:0,h12:0,h24:0,last_at:ago(31*60),locked:null}]});
+ assert.deepEqual(siteLockCells({locks:named},sasti),{locksRead:true,locked6:1,locked12:1,locked24:3,locked24Lines:['09-11-26 · Shift C','10-11-26 · Shift A, Shift B']});
+ assert.deepEqual(siteLockCells({locks:named},jayant).locked24Lines,[]);
+ assert.equal('locked24Lines' in siteLockCells({locks:named},''),false,'ALL SITES shows the number alone');
+ assert.deepEqual(lockedLines([{date:'2026-11-09',shift:'N'},{date:'2026-11-09',shift:'D'},{date:'2026-11-09',shift:'N'}]),['09-11-26 · Shift Day, Shift Night × 2']);
 });
 
 test('the cells read plainly before, with and without live figures',()=>{
@@ -110,6 +109,7 @@ test('the live route reads only permitted sites, matches LMV books to their batc
  assert.equal(live.sites[sasti].minutesAgo,1);
  assert.deepEqual(Object.keys(live.locks),[sasti]);
  assert.deepEqual([live.locks[sasti].h6,live.locks[sasti].h12,live.locks[sasti].h24,live.locks[sasti].minutesAgo],[1,1,2,120]);
+ assert.deepEqual(live.locks[sasti].locked.map(b=>b.date+' '+b.shift).sort(),['2026-11-02 S2','2026-11-10 S3'],'the two batches behind the 24 hour number');
  assert.equal(JSON.stringify(live).includes('must-not-leak')||JSON.stringify(live).includes('secret-phone'),false);
  live=await (await call('admin')).json();assert.equal(live.count,5);assert.equal(live.sites[jayant].count,1);
  assert.equal(statements.some(sql=>/\b(INSERT|UPDATE|DELETE|ALTER|CREATE|DROP)\b/i.test(sql)),false,'the live route only reads');
@@ -127,9 +127,12 @@ test('the screen shows Live now, Working now and Last action, refreshing once a 
  const step1=source.slice(source.indexOf('export const siteColumns'),source.indexOf('export const shiftColumns'));
  for(const gone of ["Of which today's shifts","'VLB open'","'LMV open'","'ELB open'"])assert.equal(step1.includes(gone),false,gone);
  // 16 Dec 2026: the owner replaced Batches locked, last 6 / 12 / 24 h and Shifts due / Locked / Balance with the three batch columns.
- assert.match(step1,/lastLockColumn,\.\.\.batchColumns,/);
+ assert.equal(source.includes('Last batch / shift locked'),false,'removed by the owner, 22 Dec 2026');
+ assert.match(step1,/last24Column,\.\.\.batchColumns,/);
  for(const gone of ['RECENT_WINDOWS',"'Shifts due'","column('locked','Locked')","column('balance','Balance')"])assert.equal(step1.includes(gone),false,gone);
- for(const label of ['Last batch / shift locked','Total batches / shifts','Batches / shifts completed till date','Balance batches / shifts','Done (% of total batches / shifts)'])assert.ok(source.includes("'"+label+"'"),label);
+ // 22 Dec 2026: the number alone, never the dates and shifts.
+ assert.equal(source.includes('locked24Lines'),false,'no batch dates or shifts in the 24 hours column');
+ for(const label of ['Number of batches completed in last 24 hours','Total batches / shifts','Batches / shifts completed till date','Balance batches / shifts','Done (% of total batches / shifts)'])assert.ok(source.includes("'"+label+"'"),label);
  // 16 Dec 2026: the owner removed the four turnaround columns from Step 1.
  for(const gone of ['withinTargetPercent','averageLockHours',"'Slowest stage'","column('rework'"])assert.equal(step1.includes(gone),false,gone);
  assert.match(step1,/column\('oldestPending','Oldest pending shift'\)\];/);

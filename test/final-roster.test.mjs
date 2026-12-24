@@ -11,7 +11,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {CORRECTION_REASONS} from '../shared/roster-correction.mjs';
 import {leaveDecision,MARKS,payableDays,dutyShowsWork,otDaysOf,driverDay,staffDay,finalStaffDay,punchHours,punchMark,checkHoliday,holidayOn,buildRoster,finalRefusal,lockRefusal,salaryLines,sanctionReport,monthEnded,openMissPunches,validMonth,unlockOtpText} from '../shared/final-roster.mjs';
 import {gatePassCut,paidShare,personalPass,creditHolidays,lastDayBefore} from '../shared/final-roster.mjs';
-import {createFinalRoster,registerFinalRoster} from '../server/routes/final-roster.mjs';
+import {createFinalRoster,registerFinalRoster,VIEW_KEEP_MS,VIEW_FRESH_MS} from '../server/routes/final-roster.mjs';
 import {cleanDeputations} from '../shared/hr-deputations.mjs';
 import {createAttendanceApproval} from '../server/routes/attendance-approval.mjs';
 import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access.mjs';
@@ -675,4 +675,29 @@ test('working at another site (HR Pulse, 8 Dec 2026): the duty at the work site 
  // An entry of other dates changes nothing on 12 Nov.
  dep.list=cleanDeputations([{number:'8812',homeSite:'Majri OB',workSite:'Sasti OB',from:'2026-11-13',to:'2026-11-20'}]);
  assert.equal((await roster.siteRoster({site:'Majri OC',month:'2026-11'})).people.find(p=>p.number==='8812').days['2026-11-12'].mark,'A');
+});
+
+// The roster page's kept view (owner, 21 Dec 2026: the roster took too long to open and often did not open at all).
+test('the page view of an unlocked month is built once, shared, kept a few minutes and dropped by a change',async t=>{
+ const {db,roster,clock,reads,hr}=await fixture();
+ t.after(()=>db.close());
+ const ask=(fresh=false)=>roster.viewRoster({site:'Majri OC',month:'2026-11',fresh});
+ const [one,two]=await Promise.all([ask(),ask()]);
+ assert.equal(reads.length,1,'two people opening the same site and month share one build');
+ assert.equal(one,two);
+ assert.ok(one.builtAt&&!one.locked);
+ assert.deepEqual(one.people,(await roster.siteRoster({site:'Majri OC',month:'2026-11',waiting:true})).people,'the kept view is the roster itself');
+ const built=reads.length;
+ clock.now+=30_000;await ask(true);
+ assert.equal(reads.length,built,'Refresh just after a build takes that build');
+ clock.now+=VIEW_FRESH_MS;await ask();
+ assert.equal(reads.length,built,'opening the site again within the keep takes the kept one');
+ await ask(true);
+ assert.equal(reads.length,built+1,'Refresh after a minute builds again');
+ clock.now+=VIEW_KEEP_MS;await ask();
+ assert.equal(reads.length,built+2,'after the keep it is built again');
+ await roster.sanction({site:'Majri OC',date:'2026-11-04',number:'2602',decision:'P',reason:'Machine was down, the supervisor confirmed',...hr});
+ const after=reads.length;await ask();
+ assert.equal(reads.length,after+1,'a change drops the kept view');
+ await assert.rejects(roster.viewRoster({site:'Nowhere',month:'2026-11'}),error=>error.status===400);
 });

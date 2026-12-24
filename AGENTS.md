@@ -11,6 +11,49 @@ User (MIS), 24 December 2026, with VLB Scan of Gauri Pauni OB 2nd (20 Dec, 170 s
 - Not found: what kept the 4 running reads busy that long (one read spent 20 s in `opening-meter-lookup`, the worst `card-fill` 45 s). Read `entryReadSteps` again after a busy scan hour before changing more.
 - `test/scan-entry-open-queue.test.mjs` checks it; `test/scan-entry-open-clicks.test.mjs` runs the screen's own open through three timeouts. Not pressed in a browser and not seen on live before release.
 
+# Speed alarm Telegram stopped for everyone (23 December 2026)
+
+Owner, 23 December 2026, with a photo of the "PULSE-II SPEED RULE BROKEN" message in Telegram: "I need to stop attached photo telegram to all people who were getting".
+
+- The speed alarm (`server/services/speed-alarm.mjs`) no longer starts, so nobody gets the message. `speedAlarmEnabled` is now false unless `MIS_SPEED_ALARM` is set to `on`; before, it was on unless set to `off`. This replaces "Kept: the speed alarm" in the section below.
+- **Kept.** The Speed report and its figures (`speedRule` in the speed page's reading), the A25 speed report and its people, and the release speed gate. The list of people is untouched.
+- Do not switch it on again without the owner's word. `test/speed-alarm.test.mjs` checks it.
+
+# Speed auto-fix removed (23 December 2026)
+
+Asked on 23 December 2026, on the dashboard Speed report: "can we remove this speed auto fix because i think this is not solving anything and using unnecessary claude credits"; shown the figures below, "remove the speed auto fix". This replaces the Fix it and Autopilot rules of 12 December 2026 ("we authorise auto fix whenever the error comes"); where older sections of this file speak of Fix it, the speed fix agent, Autopilot or A35, read them as removed.
+
+- **Why.** From 12 to 23 Dec 2026 the agent opened 15 pull requests (#827 to #870) and none was merged, so no fix ever went live. GitHub held each pull request's own checks at "Action required" (a pull request opened by `github-actions[bot]`), the agent waited 50 minutes and gave up. 169 runs, about 1,250 runner minutes, about 41 minutes of Claude work. The proof is `docs/Speed-Auto-Fix-Review-2026-12-23.pdf`.
+- **Gone.** The workflow `speed-fix-agent.yml`, `scripts/speed-fix-agent.mjs`, the routes `/api/speed-fix/*` and `/api/automation-centre/speed-fix/people`, Automation Centre line A35 and its Fix it people tab, and on the Speed report the AI fix column, the "AI speed fixes" list and the progress pop-up.
+- **Batch change approval.** The "Autopilot" pass (an AI speed fix kept as approved with no tap) is gone with it: every batch change needs the tap of one of the four approvers again.
+- **Kept.** The Speed report itself (2-hour blocks, hour by hour, last 30 minutes), the speed alarm, the A25 speed report and its people, and the release speed gate.
+- The stored requests (`app_settings` keys `speed_fix_requests`, `speed_fix_auto`, `speed_fix_activity:*`, `speed_fix_people`) are left in the database and read by nothing.
+- The 15 open pull requests and their `speed-fix/*` branches are not part of this change.
+- Do not bring it back without the owner's word. `test/speed-auto-fix-removed.test.mjs` checks it.
+
+# Batch Status Step 1: the last 24 hours column is a number only (22 December 2026)
+
+Owner, 22 December 2026, with a photo of Gauri Pauni's long list of dates and shifts: the column "should only show 1, 2, 3, 4 numbers, not the details of which shift they have completed", "merge it and make it live".
+
+- The column is now **Number of batches completed in last 24 hours** and shows `locked24` alone, on screen and in exports. This replaces the "in detail" lines of the section below. What is counted has not changed; 0 is still red.
+- `locked24Lines` is still worked out in `shared/batch-status-live.mjs` but no page shows it. `test/batch-status-live.test.mjs` checks it.
+
+# Batch Status Step 1: completed in the last 24 hours, in place of the last batch locked (22 December 2026)
+
+Owner, 22 December 2026, with a photo of the dashboard's Sr 1 Step 1 table and the Last batch / shift locked column crossed out: "delete that and add last 24 hours how many batches has been completed by this site. Just in detail. Merge it and make it live."
+
+- **Last batch / shift locked** is gone from Step 1. In its place: **Batches / shifts completed in last 24 hours**, the number of batches the site locked in the last 24 hours by the time of the lock, whatever the date on the batch (`locked24`). 0 is red.
+- "In detail" is read as which batches they were: under the number one line per batch date with its shifts ("20-12-26 · Shift A, Shift B"; `locked24Lines`, `lockedLines` in `shared/batch-status-live.mjs`, from `locked` in the live read's lock query). ALL SITES shows the number alone. This layout is the build's choice.
+- `test/batch-status-live.test.mjs` checks it.
+
+# Final Attendance Roster: HR Pulse's page reads a kept view (21 December 2026)
+
+Asked by Stupal on 21 December 2026 (HR Pulse's roster page took too long to open and often did not open): "Build both fixes".
+
+- `viewRoster` (`server/routes/final-roster.mjs`), read only by HR Pulse's page (`final-roster-hr.mjs`): the built roster of an unlocked site and month is kept 5 minutes (`VIEW_KEEP_MS`) and one build is shared by everyone asking for it. `fresh` (the page's Refresh) builds again unless the kept one was finished in the last minute. Every change made through the roster's own functions drops the kept views. A locked month is never kept. `siteRoster` is unchanged: a final mark, the lock, salary and this app's own roster page build afresh.
+- `liveRoster` asks HR Pulse for the punches and the locked Final Report at its start, beside the leave and the trip cards. The punches are read for everyone listed and cut to those not on a card afterwards: the same days as before. Never cut HR Pulse's punch feed by site: a punch at another site's machine counts.
+- `test/final-roster.test.mjs` and `test/final-roster-hr.test.mjs` check it.
+
 # Batch change approval: Stupal and Anoop approve too (19 December 2026)
 
 Asked by Stupal on 19 December 2026 ("add stupal, Anoop ... for the approval process"); asked whether the owner had agreed to both, and to Stupal approving their own changes, the answer was "Yes, go ahead".

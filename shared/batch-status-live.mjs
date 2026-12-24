@@ -6,7 +6,7 @@ import {canonicalSiteName} from './site-location.mjs';
 import {displaySiteName} from './region-scope.mjs';
 import {bookShiftCode} from './trip-card-rules.mjs';
 import {IDLE_LIMIT_MINUTES,SHIFT_LABELS,actionStage,displayDate} from './batch-status-report.mjs';
-import {RECENT_WINDOWS,durationLabel} from './recent-activity.mjs';
+import {RECENT_WINDOWS} from './recent-activity.mjs';
 
 export const WORKING_NOW_MINUTES=IDLE_LIMIT_MINUTES;
 // Last action looks back one day; older activity shows a dash.
@@ -49,21 +49,17 @@ export function buildWorkingNow({now=Date.now(),actions=[],names={}}){
 // Batches locked at each site in the last 6, 12 and 24 hours, by the time of the lock whatever the date on the batch
 // (the same batches as Batches locked on the dashboard), and how long ago the site last locked a batch. A site that
 // keeps saving but locks nothing shows 0 here while Working now and Last action stay busy.
-// rows: [{site, h6, h12, h24, last_at}], one per spelling of a site, from mis_vlb_batches.closed_at.
-// A batch named with its shift: "<batch name> / Shift B".
-export const lastBatchLabel=(name,shift)=>{const code=bookShiftCode(shift)||shift||'',label=SHIFT_LABELS[code]||code;return [String(name||'').trim(),label].filter(Boolean).join(' / ');};
+// rows: [{site, h6, h12, h24, last_at, locked}], one per spelling of a site, from mis_vlb_batches.closed_at;
+// locked: [{date, shift}], the batch date and shift of each batch behind h24.
 export function buildRecentLocks({now=Date.now(),rows=[]}){
  const sites={};
  for(const row of rows){
   const key=canonicalSiteName(row.site);if(!key)continue;
   const site=sites[key]||(sites[key]={...Object.fromEntries(RECENT_WINDOWS.map(hours=>['h'+hours,0])),lastAt:null});
   for(const hours of RECENT_WINDOWS)site['h'+hours]+=Number(row['h'+hours]||0);
+  if(row.locked!==undefined)site.locked=[...(site.locked||[]),...(row.locked||[])];
   const at=ms(row.last_at);
-  if(at!==null&&!Number.isNaN(at)&&(site.lastAt===null||at>site.lastAt)){
-   site.lastAt=at;
-   // The batch of that lock, named with its shift (owner, 16 Dec 2026: "both headings and batch name").
-   if(row.last_name!==undefined)site.lastBatch=lastBatchLabel(row.last_name,row.last_shift);
-  }
+  if(at!==null&&!Number.isNaN(at)&&(site.lastAt===null||at>site.lastAt))site.lastAt=at;
  }
  for(const site of Object.values(sites)){
   site.minutesAgo=site.lastAt===null?null:minutesAgo(now,site.lastAt);
@@ -77,13 +73,19 @@ export function siteLockCells(live,siteKey){
  const locks=live.locks||{},list=siteKey?[locks[siteKey]].filter(Boolean):Object.values(locks);
  const cells={locksRead:true};
  for(const hours of RECENT_WINDOWS)cells['locked'+hours]=list.reduce((n,site)=>n+(site['h'+hours]||0),0);
- const latest=list.map(site=>site.minutesAgo).filter(minutes=>minutes!==null&&minutes!==undefined);
- cells.lastLockMinutes=latest.length?Math.min(...latest):null;
- const last=list.filter(site=>site.minutesAgo===cells.lastLockMinutes&&site.lastBatch)[0];
- if(last)cells.lastLockBatch=last.lastBatch;
+ // Which batches they were, for one site; ALL SITES shows the number alone.
+ if(siteKey)cells.locked24Lines=lockedLines(list[0]?.locked);
  return cells;
 }
-export const lastLockLabel=minutes=>minutes===null||minutes===undefined?'—':minutes<1?'just now':durationLabel(minutes)+' ago';
+// The batches locked, one line per batch date, oldest first: "20-12-26 · Shift A, Shift B" ("Shift A × 2" for two of one shift).
+export function lockedLines(locked=[]){
+ const order=Object.keys(SHIFT_LABELS),days=new Map();
+ for(const batch of locked){
+  const shift=bookShiftCode(batch.shift)||batch.shift||'',day=days.get(batch.date)||new Map();
+  day.set(shift,(day.get(shift)||0)+1);days.set(batch.date,day);
+ }
+ return [...days].sort(([a],[b])=>a<b?-1:1).map(([date,day])=>displayDate(date)+' · '+[...day].sort(([a],[b])=>order.indexOf(a)-order.indexOf(b)).map(([shift,count])=>(SHIFT_LABELS[shift]||shift)+(count>1?' × '+count:'')).join(', '));
+}
 
 // The Working now and Last action cells of Step 1. Before the first live read they show an ellipsis.
 export function siteLiveCells(live,siteKey){

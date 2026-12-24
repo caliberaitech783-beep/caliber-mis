@@ -9,7 +9,7 @@
 .batch-status-report .bs-stage-none{background:#ffe6e5;color:#a31f20}
 .batch-status-report .bs-stage-vlb_open,.batch-status-report .bs-stage-lmv_open,.batch-status-report .bs-stage-dlb_open,.batch-status-report .bs-stage-elb_open{background:#fff0d8;color:#8a4a00}
 .batch-status-report .bs-late{display:inline-block;padding:2px 8px;border-radius:6px;background:#ffe6e5;color:#a31f20;font-weight:750}
-.batch-status-report .bs-last-batch{display:block;font-weight:750}
+.batch-status-report .bs-last-24{display:block;font-weight:750}
 .batch-status-report .bs-rating{display:inline-block;min-width:34px;padding:3px 10px;border-radius:999px;font-size:15px;font-weight:750;border:1px solid currentColor;text-align:center;white-space:nowrap}
 /* Owner, 16 Nov 2026: solid boxes with white figures, as in Trip Timing. Here the top level is good news, so it is green. */
 .batch-status-report .bs-rating-good{background:#1f7a3d;border-color:#17602b;color:#fff}
