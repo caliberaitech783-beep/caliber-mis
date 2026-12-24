@@ -1,3 +1,12 @@
+# Batch Status Step 1: a shift joins Total batches / shifts only after its own time is over (24 December 2026)
+
+Owner, 24 December 2026, with a photo of the dashboard's Sr 1 Step 1 table at 8:57 pm showing "72 (24 days × 3)" for every site: "you are changing shift every 24 hours. Now we should start changing the shift after the shift timing is over. For example, some shifts are from 5 to 1, 5 a.m. to 1 p.m. So after 1 p.m. that shift should become due. Some are from 4 to 12. So after 12 p.m. that should become due", "merge and make it live".
+
+- **Total batches / shifts** (`totalBatches` in `buildBatchStatusReport`, `shared/batch-status-report.mjs`) is now every shift whose own end time has passed, by the site's Shift Master (`shiftEndTime`): 5 am to 1 pm joins at 1 pm, 4 am to 12 noon at 12 noon, a night shift when it ends the next morning. A shift that already has a batch before it ends is counted too, so Completed is never above Total. This replaces "today counted whole from midnight" of 16 December 2026 in the section "total, completed and balance batches / shifts" below; Total is now the same number as `due`.
+- **The cell** (`totalText`): the number, then the complete days and the shifts over of the days still running, "70 (23 days × 3 + 1)" (`totalDays`, `totalFull`: the days whose every shift is counted, and their shifts). ALL SITES shows the number alone. This layout is the build's choice.
+- Completed, Balance (Total less Completed), Done, the rank and Good / Average / Poor read the new Total, so a site reads a little higher than before during a running day. The first summary line no longer repeats "Of the N shifts already over".
+- `test/batch-status-report.test.mjs` checks it.
+
 # Opening a scan entry: more read slots, opens first, and it tries again by itself (24 December 2026)
 
 User (MIS), 24 December 2026, with VLB Scan of Gauri Pauni OB 2nd (20 Dec, 170 scan cards in six entries) showing "The scan entry is taking longer than usual to open because the server is busy ... Click the entry again to retry": "fix this issue so it does not repeat again".
