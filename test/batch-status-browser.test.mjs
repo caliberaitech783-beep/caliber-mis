@@ -9,7 +9,7 @@ import express from 'express';
 import React from 'react';
 import {transformWithOxc} from 'vite';
 import {PGlite} from '@electric-sql/pglite';
-import {buildBatchDetail,batchDetailsReading,batchDetailHere,detailWithItems,DETAIL_EVENT_LIMIT,DETAIL_DLB_LIMIT,
+import {buildBatchDetail,batchDetailsReading,batchDetailHere,detailWithItems,totalText,DETAIL_EVENT_LIMIT,DETAIL_DLB_LIMIT,
  STAGE_LABELS,PENDING_STAGES,TARGET_HOURS,GOOD_PERCENT,POOR_PERCENT,MAX_DAYS,displayDate,sitesInsights,shiftsInsight} from '../shared/batch-status-report.mjs';
 import {LIVE_REFRESH_MS,siteLiveCells,siteLockCells,batchLiveCell,liveSummary,agoLabel} from '../shared/batch-status-live.mjs';
 import {RECENT_WINDOWS} from '../shared/recent-activity.mjs';
@@ -204,7 +204,7 @@ async function screen(fetch){
  const setTimeout=(run,ms)=>{waits.push({run,ms,over:false});return waits.length;},clearTimeout=id=>{if(id)waits[id-1].over=true;};
  const timers={waiting:()=>waits.filter(w=>!w.over).map(w=>w.ms),fire:async()=>{const next=waits.find(w=>!w.over);assert.ok(next,'the screen is waiting to try again');next.over=true;next.run();await tick();}};
  const environment={React,useEffect,useMemo:fn=>fn(),useState,fetch,setTimeout,clearTimeout,OPERATIONAL_START,displaySiteName,RECENT_WINDOWS,
-  STAGE_LABELS,PENDING_STAGES,TARGET_HOURS,GOOD_PERCENT,POOR_PERCENT,MAX_DAYS,displayDate,sitesInsights,shiftsInsight,batchDetailHere,detailWithItems,
+  STAGE_LABELS,PENDING_STAGES,TARGET_HOURS,GOOD_PERCENT,POOR_PERCENT,MAX_DAYS,displayDate,sitesInsights,shiftsInsight,batchDetailHere,detailWithItems,totalText,
   LIVE_REFRESH_MS,siteLiveCells,siteLockCells,batchLiveCell,liveSummary,agoLabel,
   StepBackButton:()=>null,DateShiftGrid:()=>null,dateShiftGrid:()=>({}),dateLine:r=>({key:r.date,label:r.date}),siteDateLine:r=>({key:r.siteKey+'|'+r.date}),startVisiblePoll:read=>{void read();return()=>{};}};
  const render=new Function(...Object.keys(environment),code+';return BatchStatusReport')(...Object.values(environment));

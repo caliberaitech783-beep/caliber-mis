@@ -99,13 +99,16 @@ export function buildBatchStatusReport({from,to,now=Date.now(),siteStarts=[],shi
    const due=date<entry.firstDate?[]:dueShifts(shifts,entry.site,date,used);
    const listed=SHIFT_CODES.filter(code=>due.includes(code)||have.includes(code));
    if(date===today){entry.todayShifts=listed.length;entry.todayCounted=0;}
-   // Total batches / shifts (owner, 16 Dec 2026: "16 into 3 because 16 days are complete", "Count 16 days"): every shift of
-   // every day up to today, today's whole day from midnight, whether or not the shift has ended.
-   if(date<=today&&listed.length){entry.totalDays=(entry.totalDays||0)+1;entry.totalBatches=(entry.totalBatches||0)+listed.length;}
+   // Total batches / shifts (owner, 24 Dec 2026: "we should start changing the shift after the shift timing is over ...
+   // 5 a.m. to 1 p.m. So after 1 p.m. that shift should become due"): a shift joins the total the moment its own end time
+   // passes, by the site's Shift Master (4 to 12 as well as 5 to 1). Before that, from 16 Dec 2026, today's whole day was
+   // counted from midnight. dayCounted: the shifts of this date now in the total.
+   let dayCounted=0;
    for(const code of listed){
     const batch=byScope.get(scopeKey(entry.key,date,code))||null,shiftEnd=shiftEndTime(shifts,entry.site,code,date);
     if(!batch&&(shiftEnd===null||shiftEnd>now))continue; // not yet due
     if(date===today)entry.todayCounted++;
+    dayCounted++;
     const batchEvents=batch?eventsByBatch.get(batch.id)||[]:[],books=lmvByScope.get(scopeKey(entry.key,date,code))||[];
     const stage=batchStageKey(batch),m=batch?milestones(batch,batchEvents):{created:null,vlbLocked:null,lmvLocked:null,closed:null,dlb:false},c=stageClocks(m);
     rows.push({id:entry.key+'|'+date+'|'+code,siteKey:entry.key,site:entry.site,date,shift:code,shiftLabel:SHIFT_LABELS[code]||code,shiftEnd:shiftEnd===null?null:new Date(shiftEnd).toISOString(),
@@ -117,6 +120,8 @@ export function buildBatchStatusReport({from,to,now=Date.now(),siteStarts=[],shi
      cards:batch?Number(batch.cards)||0:null,lmvBooks:batch?books.length:null,machinesSaved:batch&&stage!=='vlb_open'&&stage!=='lmv_open'?Number(batch.machines_saved)||0:null,machinesTotal:batch&&stage!=='vlb_open'&&stage!=='lmv_open'?Number(batch.machines_total)||0:null,
      rework:batch?batchEvents.filter(e=>REWORK_ACTIONS.includes(e.action)).length:null,enteredBy:batch?.created_by||''});
    }
+   // A day is complete once every one of its shifts is over: totalDays and totalFull are those days and their shifts.
+   if(listed.length&&dayCounted===listed.length){entry.totalDays=(entry.totalDays||0)+1;entry.totalFull=(entry.totalFull||0)+dayCounted;}
   }
  }
  const siteRows=rankSites([...sites.values()].map(entry=>siteSummary(entry,rows.filter(r=>r.siteKey===entry.key))).filter(s=>s.due));
@@ -128,14 +133,13 @@ function siteSummary(entry,rows){
  const count=stage=>rows.filter(r=>r.stage===stage).length,locked=rows.filter(r=>r.stage==='locked'),timed=locked.filter(r=>r.lockHours!==null);
  const pending=rows.filter(r=>r.stage!=='locked').sort((a,b)=>(a.shiftEnd||a.date).localeCompare(b.shiftEnd||b.date));
  const stageAverages=STAGE_HOUR_KEYS.map(([stage,key])=>({stage,hours:average(locked.map(r=>r[key]))})).filter(s=>s.hours!==null).sort((a,b)=>b.hours-a.hours);
- const totalBatches=Math.max(entry.totalBatches||0,rows.length),percentDone=totalBatches?Math.round(locked.length/totalBatches*100):null;
- return {id:entry.key,siteKey:entry.key,site:entry.site,rank:null,percentDone,rating:ratingOf(percentDone),ratingLabel:RATING_LABELS[ratingOf(percentDone)]||'',todayShifts:entry.todayShifts??null,todayCounted:entry.todayCounted??null,totalDays:entry.totalDays||0,totalBatches,completed:locked.length,balanceBatches:totalBatches-locked.length,due:rows.length,locked:locked.length,balance:rows.length-locked.length,notCreated:count('none'),vlbOpen:count('vlb_open'),lmvOpen:count('lmv_open'),dlbOpen:count('dlb_open'),elbOpen:count('elb_open'),
+ const totalBatches=rows.length,percentDone=totalBatches?Math.round(locked.length/totalBatches*100):null;
+ return {id:entry.key,siteKey:entry.key,site:entry.site,rank:null,percentDone,rating:ratingOf(percentDone),ratingLabel:RATING_LABELS[ratingOf(percentDone)]||'',todayShifts:entry.todayShifts??null,todayCounted:entry.todayCounted??null,totalDays:entry.totalDays||0,totalFull:entry.totalFull||0,totalBatches,completed:locked.length,balanceBatches:totalBatches-locked.length,due:rows.length,locked:locked.length,balance:rows.length-locked.length,notCreated:count('none'),vlbOpen:count('vlb_open'),lmvOpen:count('lmv_open'),dlbOpen:count('dlb_open'),elbOpen:count('elb_open'),
   oldestPending:pending[0]?displayDate(pending[0].date)+' '+pending[0].shiftLabel:'',oldestPendingHours:pending[0]?.pendingHours??null,
   timedLocked:timed.length,withinTarget:timed.filter(r=>r.lockHours<=TARGET_HOURS).length,withinTargetPercent:timed.length?Math.round(timed.filter(r=>r.lockHours<=TARGET_HOURS).length/timed.length*100):null,
   averageLockHours:average(timed.map(r=>r.lockHours)),slowestStage:stageAverages[0]?.stage||'',slowestStageHours:stageAverages[0]?.hours??null,rework:rows.reduce((n,r)=>n+(r.rework||0),0)};
 }
-// Rank 1 is the site with the largest share of its total batches / shifts locked (of its due shifts where no total is
-// given). Sites with the same share hold the same rank.
+// Rank 1 is the site with the largest share of its total batches / shifts (the shifts whose time is over) locked. Sites with the same share hold the same rank.
 export function rankSites(sites){
  const share=s=>{const total=s.totalBatches||s.due;return total?s.locked/total:0;},sorted=[...sites].sort((a,b)=>share(b)-share(a)||a.site.localeCompare(b.site));
  sorted.forEach((s,index)=>{s.rank=index&&share(sorted[index-1])===share(s)?sorted[index-1].rank:index+1;});
@@ -148,11 +152,19 @@ export function allSitesRow(sites){
   averageLockHours:timed?round1(sites.reduce((n,s)=>n+(s.averageLockHours||0)*s.timedLocked,0)/timed):null,slowestStage:'',slowestStageHours:null,rework:sum('rework')};
 }
 
+// The Total batches / shifts cell: the number, and beside it the complete days and the shifts already over of the days
+// still running, "70 (23 days × 3 + 1)". ALL SITES shows the number alone.
+export const totalText=r=>{
+ if(r.totalBatches===null||r.totalBatches===undefined)return '—';
+ const days=r.totalDays||0,full=r.totalFull||0,extra=r.totalBatches-full;
+ return r.totalBatches+(r.id!=='all-sites'&&days&&full%days===0&&extra>=0?` (${days} ${days===1?'day':'days'} × ${full/days}${extra?' + '+extra:''})`:'');
+};
+
 // The lines in plain words shown above each step. Worked out from the same rows as the table.
 export function sitesInsights(sites,total){
  if(!sites.length||!total.due)return [];
  const lines=[],parts=[['Batch not created',total.notCreated],['VLB open',total.vlbOpen],['LMV open',total.lmvOpen],['DLB open',total.dlbOpen],['ELB open',total.elbOpen]].sort((a,b)=>b[1]-a[1]);
- lines.push(`${total.completed} of ${total.totalBatches} batches / shifts completed (locked), ${total.balanceBatches} balance.`+(total.balance?` Of the ${total.due} shifts already over, ${total.balance} are not yet locked. Most of them: ${parts[0][0]} (${parts[0][1]}).`:''));
+ lines.push(`${total.completed} of the ${total.totalBatches} batches / shifts whose shift time is over are completed (locked), ${total.balanceBatches} balance.`+(total.balance?` Most of the balance: ${parts[0][0]} (${parts[0][1]}).`:''));
  const names=list=>list.map(s=>s.site).join(', '),ranked=sites.filter(s=>s.rank),first=ranked.filter(s=>s.rank===1),lastRank=Math.max(0,...ranked.map(s=>s.rank)),last=ranked.filter(s=>s.rank===lastRank);
  if(lastRank>1)lines.push(`Rank 1: ${names(first)}, ${first[0].percentDone}% of total batches / shifts completed. Last (rank ${lastRank}): ${names(last)}, ${last[0].percentDone}%.`);
  const timed=sites.filter(s=>s.averageLockHours!==null).sort((a,b)=>b.averageLockHours-a.averageLockHours);
