@@ -14,9 +14,9 @@ test('VLB opening meters follow the preceding saved vehicle card in operational 
   db.query('INSERT INTO mis_log_books(book_type,book_date,asset_id,site,data,deleted_at) VALUES($1,$2,$3,$4,$5,$6)',
    [kind,date,asset,site,JSON.stringify({bookShiftCode:shift,closingKmr,closingHmr,trips}),deleted?new Date():null]);
  await save('2026-11-09','S3',40,70);
- await save('2026-11-10','S1',44,0);
+ await save('2026-11-10','S1',44,0,{kind:'lmv'});
  await save('2026-11-10','S1',100,200,{deleted:true});
- await save('2026-11-10','S1',101,201,{kind:'lmv'});
+ await save('2026-11-10','S1',101,201,{kind:'equipment'});
  await save('2026-11-10','S1',102,202,{site:'Other'});
  await save('2026-11-10','S2',103,203);
  await save('2026-11-11','S1',104,204);
