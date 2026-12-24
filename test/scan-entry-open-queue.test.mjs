@@ -81,3 +81,37 @@ test('an open that times out is tried again by itself before any red line',()=>{
  assert.doesNotMatch(page,/await load\(id,true,false,open\.controller\.signal\)/);
  assert.match(page,/\(fresh\?'\?open=1':afterSave\?/,'the open tells the server a person is waiting');
 });
+
+// 24 Dec 2026, after the queue fix went live: the entry reads no longer waited, and the timings showed the read itself
+// spending 60 to 112 s in opening-meter-lookup, one question that asked for each vehicle's latest earlier date again
+// for every saved card of those vehicles.
+test('the earlier meter readings of an entry are read in one pass and equal the per-vehicle reads',{timeout:120000},async t=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const {readVlbOpeningMeterRows,preloadVlbOpeningMeterRows}=await import('../server/rules/vlb-scan-opening-meters.mjs');
+ const source=readFileSync(new URL('../server/rules/vlb-scan-opening-meters.mjs',import.meta.url),'utf8');
+ const preload=source.slice(source.indexOf('export async function preloadVlbOpeningMeterRows'),source.indexOf('export async function fillVlbScanOpeningMeters'));
+ assert.match(preload,/WITH earlier AS \(/);
+ assert.doesNotMatch(preload,/p\.asset_id=l\.asset_id/,'the earlier date is never asked again for each saved card');
+ const db=new PGlite();t.after(()=>db.close());
+ await db.exec('CREATE TABLE mis_log_books(id serial PRIMARY KEY,book_type text,book_date date,asset_id bigint,site text,data jsonb,deleted_at timestamptz)');
+ // Made-up cards: 12 machines over 20 days, VLB and LMV mixed, three sites, gaps, some deleted, equipment cards beside them.
+ let seed=7;const random=()=>(seed=(seed*1103515245+12345)%2147483648)/2147483648;
+ const values=[];
+ for(let asset=1;asset<=12;asset++)for(let day=1;day<=20;day++)for(let shift=1;shift<=3;shift++){
+  if(random()<0.35)continue;
+  const kind=asset>10?'equipment':random()<0.2?'lmv':'vehicle',site=['Sasti','Majri','Other'][Math.floor(random()*3)],deleted=random()<0.1;
+  values.push(`('${kind}','2026-12-${String(day).padStart(2,'0')}',${asset},'${site}','${JSON.stringify({bookShiftCode:'S'+shift,closingKmr:asset*1000+day*10+shift,closingHmr:asset*100+day,trips:[{loadingTime:'08:0'+shift}]})}',${deleted?'NOW()':'NULL'})`);
+ }
+ await db.exec('INSERT INTO mis_log_books(book_type,book_date,asset_id,site,data,deleted_at) VALUES'+values.join(','));
+ const assets=Array.from({length:14},(_,i)=>String(i+1));let compared=0,withRows=0;
+ for(const date of ['2026-12-01','2026-12-02','2026-12-11','2026-12-20','2026-12-25'])for(const sites of [null,['Sasti'],['Sasti','Majri'],['Nowhere']]){
+  const loaded=await preloadVlbOpeningMeterRows(db,assets,date,sites);
+  assert.deepEqual([...loaded.keys()],assets);
+  for(const asset of assets){
+   const one=await readVlbOpeningMeterRows(db,asset,date,sites);
+   assert.deepEqual(loaded.get(asset),one,`vehicle ${asset} on ${date}, sites ${sites}`);
+   compared++;if(one.length)withRows++;
+  }
+ }
+ assert.equal(compared,280);assert.ok(withRows>100,'the made-up cards give rows to compare: '+withRows);
+});
