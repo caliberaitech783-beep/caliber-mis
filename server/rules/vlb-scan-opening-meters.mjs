@@ -43,20 +43,27 @@ export async function readVlbOpeningMeterRows(client,assetId,date,sites){
    ORDER BY book_date DESC,id DESC`,[assetId,date,sites])).rows;
 }
 // The same rows for many vehicles in one query: a scan entry asks for every card's vehicle at once.
+// 24 Dec 2026: the latest earlier date of each vehicle is worked out once, in one pass (the CTE). Before, it was
+// asked again for every saved card of those vehicles, each time reading the cards afresh: on live this one
+// question took 60 to 112 s of a 40-card entry read (opening-meter-lookup in entryReadSteps) and the entry
+// did not open. The rows returned are the same; test/scan-entry-read-reuse.test.mjs compares them with
+// readVlbOpeningMeterRows vehicle by vehicle.
 export async function preloadVlbOpeningMeterRows(client,assetIds,date,sites){
  const ids=[...new Set(assetIds.map(String))].filter(id=>/^[1-9]\d{0,17}$/.test(id));
  const byAsset=new Map(ids.map(id=>[id,[]]));
  if(!ids.length||!/^\d{4}-\d{2}-\d{2}$/.test(date||''))return new Map();
  const {rows}=await activeBookReader(client).query(`
+   WITH earlier AS (
+    SELECT p.asset_id AS earlier_asset, max(p.book_date) AS earlier_date FROM mis_log_books p
+    WHERE p.book_type IN ('vehicle','lmv') AND p.deleted_at IS NULL AND p.asset_id=ANY($1::bigint[]) AND p.book_date<$2::date
+     AND ($3::text[] IS NULL OR p.site=ANY($3))
+    GROUP BY p.asset_id
+   )
    SELECT l.asset_id::text AS asset_id, ${METER_COLUMNS}
-   FROM mis_log_books l
+   FROM mis_log_books l LEFT JOIN earlier ON earlier.earlier_asset=l.asset_id
    WHERE l.book_type IN ('vehicle','lmv') AND l.deleted_at IS NULL AND l.asset_id=ANY($1::bigint[])
     AND ($3::text[] IS NULL OR l.site=ANY($3))
-    AND (l.book_date=$2::date OR l.book_date=(
-     SELECT max(p.book_date) FROM mis_log_books p
-     WHERE p.book_type IN ('vehicle','lmv') AND p.deleted_at IS NULL AND p.asset_id=l.asset_id AND p.book_date<$2::date
-      AND ($3::text[] IS NULL OR p.site=ANY($3))
-    ))
+    AND (l.book_date=$2::date OR l.book_date=earlier.earlier_date)
    ORDER BY l.book_date DESC,l.id DESC`,[ids,date,sites]);
  for(const {asset_id,...row} of rows)byAsset.get(asset_id)?.push(row);
  return byAsset;
