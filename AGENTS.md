@@ -11,6 +11,15 @@ User (MIS), 24 December 2026, with VLB Scan of Gauri Pauni OB 2nd (20 Dec, 170 s
 - Not found: what kept the 4 running reads busy that long (one read spent 20 s in `opening-meter-lookup`, the worst `card-fill` 45 s). Read `entryReadSteps` again after a busy scan hour before changing more.
 - `test/scan-entry-open-queue.test.mjs` checks it; `test/scan-entry-open-clicks.test.mjs` runs the screen's own open through three timeouts. Not pressed in a browser and not seen on live before release.
 
+# A25 Speed report Telegram stopped for everyone (24 December 2026)
+
+Owner, 24 December 2026, with a photo of the "SPEED SLOW" message in the Telegram channel "Pulse-II A25 Speed report (slow or not)": "Please stop this telegram message to all, merge and make it live."
+
+- The A25 speed report (`server/services/health-report.mjs`) no longer starts, so nobody and no channel gets it at 10:00, 16:00 and 21:00. `healthReportEnabled` is now false unless `MIS_HEALTH_REPORT` is set to `on`; before, it was on unless set to `off`. This replaces "Kept: the A25 speed report" in the two sections below.
+- **Kept.** The dashboard Speed report and its figures, the Speed test page (it reads the same figures as a preview), the release speed gate, the list of Speed report people, and the Automation Centre button "Send sample to Telegram" on A25: it sends one message only when an administrator presses it.
+- The Automation Centre shows A25 as not running, with the reason.
+- Do not switch it on again without the owner's word. `test/health-report.test.mjs` checks it.
+
 # Speed alarm Telegram stopped for everyone (23 December 2026)
 
 Owner, 23 December 2026, with a photo of the "PULSE-II SPEED RULE BROKEN" message in Telegram: "I need to stop attached photo telegram to all people who were getting".
