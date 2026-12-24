@@ -68,7 +68,7 @@ test('after a failed first open a background retry reads full card details befor
  await assert.rejects(view.load('batch'),e=>e.status===503);
  assert.equal(view.loadedEntry.current,'');
  await view.load('batch',false);
- assert.deepEqual(view.paths,['','']);
+ assert.deepEqual(view.paths,['?open=1','?open=1']);
  assert.deepEqual(view.state.rows[0].checks,{errors:['Check door'],warnings:[]});
  assert.equal(view.loadedEntry.current,'batch');
  await view.load('batch',false);
@@ -172,7 +172,7 @@ test('a stalled fleet check gets a targeted retry even without a progress change
  const {load,paths,state}=harness(()=>[pending,unchanged]);
  await load('batch',true);
  await load('batch',false);
- assert.deepEqual(paths,['','?progress=1']);
+ assert.deepEqual(paths,['?open=1','?progress=1']);
  await load('batch',false,true);
  assert.deepEqual(paths.slice(2),['?progress=1',`?cards=${A}`]);
  assert.equal(state.rows[1],unchanged);

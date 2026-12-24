@@ -54,7 +54,7 @@ test('background polls fetch validation for changed trip cards and retain unchan
  await load('batch');assert.ok(rows[0].checks);
  uploadingRef.current=false;await load('batch',false);
  assert.ok(rows[0].checks,'an unchanged progress poll retains the last full validation result');
- assert.deepEqual(paths,['/api/scan-batches/batch?progress=1','/api/scan-batches/batch','/api/scan-batches/batch','/api/scan-batches/batch?progress=1']);
+ assert.deepEqual(paths,['/api/scan-batches/batch?progress=1','/api/scan-batches/batch','/api/scan-batches/batch?open=1','/api/scan-batches/batch?progress=1']);
 });
 
 test('elapsed timer updates its own component once per second and clears the interval',async()=>{

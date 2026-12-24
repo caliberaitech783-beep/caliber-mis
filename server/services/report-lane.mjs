@@ -6,10 +6,13 @@
 // The lane keeps reports to a few connections, lets identical requests (same report, same filters,
 // same site access) share one read, and reuses a finished result for a few seconds, which covers
 // everyone reloading at once after a release.
-export function createReportLane({slots=3,cacheMs=15_000,maxCached=200,now=()=>Date.now()}={}){
+// priority (24 Dec 2026): a read a person is waiting on (opening a scan entry) is started before the waiting
+// background refreshes, which the screens repeat by themselves. A background read that has already waited
+// priorityYieldMs is not passed again, so refreshes cannot be starved. Without priority the order is arrival order.
+export function createReportLane({slots=3,cacheMs=15_000,maxCached=200,priorityYieldMs=30_000,now=()=>Date.now()}={}){
  let active=0,served=0,shared=0,cached=0;
  const queue=[],inflight=new Map(),results=new Map();
- const acquire=signal=>{
+ const acquire=(signal,priority=false)=>{
   if(signal?.aborted)return Promise.reject(signal.reason);
   if(active<slots){active++;return Promise.resolve();}
   return new Promise((resolve,reject)=>{
@@ -21,11 +24,20 @@ export function createReportLane({slots=3,cacheMs=15_000,maxCached=200,now=()=>D
     queue.splice(queue.indexOf(ready),1);
     reject(signal.reason);
    };
+   ready.priority=Boolean(priority);ready.since=now();
    queue.push(ready);
    signal?.addEventListener('abort',cancel,{once:true});
   });
  };
- const release=()=>{const next=queue.shift();if(next)next();else active--;};
+ const takeNext=()=>{
+  const first=queue[0];
+  if(first&&!first.priority&&now()-first.since<priorityYieldMs){
+   const ahead=queue.findIndex(waiter=>waiter.priority);
+   if(ahead>0)return queue.splice(ahead,1)[0];
+  }
+  return queue.shift();
+ };
+ const release=()=>{const next=takeNext();if(next)next();else active--;};
  const remember=(key,value)=>{
   if(cacheMs<=0)return;
   const time=now();
@@ -38,13 +50,13 @@ export function createReportLane({slots=3,cacheMs=15_000,maxCached=200,now=()=>D
  // refresh: read again now, neither taking the kept result nor joining a read already running, and keep this result in
  // their place (OT & Multiple Duties, Stage 2b, 4 Dec 2026: the step presses after a Refresh use the plan it read). A read
  // that a newer one replaced still answers its own caller, but never puts its older result back.
- async function run(key,compute,{signal,cache=true,refresh=false}={}){
+ async function run(key,compute,{signal,cache=true,refresh=false,priority=false}={}){
   const hit=cache&&!refresh&&results.get(key);
   if(hit&&hit.until>now()){cached++;return hit.value;}
   const running=!refresh&&inflight.get(key);
   if(running){shared++;return running;}
   const job=(async()=>{
-   await acquire(signal);
+   await acquire(signal,priority);
    try{const value=await compute();served++;if(cache&&inflight.get(key)===job)remember(key,value);return value;}
    finally{release();}
   })();

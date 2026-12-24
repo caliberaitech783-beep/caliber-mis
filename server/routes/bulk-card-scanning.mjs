@@ -1,3 +1,4 @@
+import {databasePoolMax} from '../rules/mis-database-config.mjs';
 import {entryDateEligibility} from '../../shared/equipment-transfer-history.mjs';
 import {ARCHIVE_QUEUE_SCHEMA,enqueueArchive,archiveWorker} from '../services/scan-archive-queue.mjs';
 import {scanFleetForEntryDate} from '../../shared/scan-fleet-date.mjs';
@@ -103,7 +104,9 @@ const uuid=v=>/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.
 // How many whole or partial scan entry reads run at once on this server (MIS_SCAN_READ_SLOTS).
 // Each holds one of the pool's connections while it runs; the rest of the pool stays free for
 // saves, approvals and every other screen.
-export const scanReadSlots=(env=process.env)=>{const n=Number(String(env.MIS_SCAN_READ_SLOTS??'').trim());return Number.isInteger(n)&&n>=1&&n<=50?n:4;};
+// Left unset: a third of the pool, at least 4 and at most 12. The 4 was chosen for a pool of 10; on 24 Dec 2026 the
+// live pool had 29 connections, 17 of them idle, while entry opens waited up to 82 s for one of the 4 slots.
+export const scanReadSlots=(env=process.env,poolMax=databasePoolMax(env))=>{const n=Number(String(env.MIS_SCAN_READ_SLOTS??'').trim());return Number.isInteger(n)&&n>=1&&n<=50?n:Math.max(4,Math.min(12,Math.floor((Number(poolMax)||10)/3)));};
 // The same for the scan screen's progress poll (MIS_SCAN_PROGRESS_SLOTS): every open scan tab asks
 // every 4 s while cards are being read, and tabs showing the same entry share one read.
 export const scanProgressSlots=(env=process.env)=>{const n=Number(String(env.MIS_SCAN_PROGRESS_SLOTS??'').trim());return Number.isInteger(n)&&n>=1&&n<=50?n:4;};
@@ -680,6 +683,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   const queuedAt=performance.now(),lap=entryReadSteps.start();
   let startedAt,connectedAt,payload;
   try{
+  // open=1: a person pressed the entry and is waiting for it; it starts before the waiting background refreshes.
   payload=await readLane.run({},async()=>{
   startedAt=performance.now();lap('queue');
   if(controller.signal.aborted)return;
@@ -748,7 +752,8 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
     return world?checkMemo(row.id,memoKey('check',world,batch.kind,context,row.batch_id,row.page_count,row.expected_pages,row.image_hash,row.created_at,row.draft,rawKey),questions,compute):compute(questions);
    };
    for(const row of rows){
-    if(controller.signal.aborted)return;
+    // A read the browser gave up on is still measured: it held a slot until here.
+    if(controller.signal.aborted){lap.done({cards:rows.length,partial:Boolean(only),aborted:true});return;}
     if(removed(row)){deletedCards.push({id:row.id,ordinal:row.ordinal,vehicle:row.raw_fields?.manualDeletion?.vehicle||''});continue;}
     const rawKey=world&&checked(row)?memoKey(row.raw_fields):'';
     lap('card-other');
@@ -773,7 +778,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
    lap.done({cards:rows.length,partial:Boolean(only)});
    return {batch:{...batch,deletedCards,openDeletion:deletion},...(only?{partial:true}:{}),cards:cards.map(card=>matchingPublicCard(card,batch,req.session)).filter(Boolean),duplicates,contextGate:scanContextGate(batch.expected_context,gateCards),storage:{localDrafts,archiveEnabled:Boolean(archiveSavedBatch),target:imageStorage?'hot-blob':archiveTarget,azureUploadEnabled:Boolean(imageStorage)||archiveTarget==='azure'},reader};
   }finally{db.release();}
-  },{signal:controller.signal});
+  },{signal:controller.signal,priority:req.query.open==='1'});
   }catch(error){
    if(error!==controller.signal.reason)throw error;
   }finally{res.off('close',cancel);}
