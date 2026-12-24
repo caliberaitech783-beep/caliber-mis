@@ -33,11 +33,11 @@ export async function readVlbOpeningMeterRows(client,assetId,date,sites){
  return (await activeBookReader(client).query(`
    SELECT ${METER_COLUMNS}
    FROM mis_log_books
-   WHERE book_type='vehicle' AND deleted_at IS NULL AND asset_id=$1
+   WHERE book_type IN ('vehicle','lmv') AND deleted_at IS NULL AND asset_id=$1
     AND ($3::text[] IS NULL OR site=ANY($3))
     AND book_date IN ($2::date, (
      SELECT max(book_date) FROM mis_log_books
-     WHERE book_type='vehicle' AND deleted_at IS NULL AND asset_id=$1 AND book_date<$2::date
+     WHERE book_type IN ('vehicle','lmv') AND deleted_at IS NULL AND asset_id=$1 AND book_date<$2::date
       AND ($3::text[] IS NULL OR site=ANY($3))
     ))
    ORDER BY book_date DESC,id DESC`,[assetId,date,sites])).rows;
@@ -50,11 +50,11 @@ export async function preloadVlbOpeningMeterRows(client,assetIds,date,sites){
  const {rows}=await activeBookReader(client).query(`
    SELECT l.asset_id::text AS asset_id, ${METER_COLUMNS}
    FROM mis_log_books l
-   WHERE l.book_type='vehicle' AND l.deleted_at IS NULL AND l.asset_id=ANY($1::bigint[])
+   WHERE l.book_type IN ('vehicle','lmv') AND l.deleted_at IS NULL AND l.asset_id=ANY($1::bigint[])
     AND ($3::text[] IS NULL OR l.site=ANY($3))
     AND (l.book_date=$2::date OR l.book_date=(
      SELECT max(p.book_date) FROM mis_log_books p
-     WHERE p.book_type='vehicle' AND p.deleted_at IS NULL AND p.asset_id=l.asset_id AND p.book_date<$2::date
+     WHERE p.book_type IN ('vehicle','lmv') AND p.deleted_at IS NULL AND p.asset_id=l.asset_id AND p.book_date<$2::date
       AND ($3::text[] IS NULL OR p.site=ANY($3))
     ))
    ORDER BY l.book_date DESC,l.id DESC`,[ids,date,sites]);

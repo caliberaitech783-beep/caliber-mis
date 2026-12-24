@@ -27,8 +27,8 @@ export const READING_METERS=Object.freeze({
  dlb:[['Machine','Machine HMR','machineOpening','machineClosing'],['Compressor','Compressor HMR','compressorOpening','compressorClosing']]
 });
 export const PREVIOUS_READING_DAYS=45;
-export const PREVIOUS_READINGS_SQL=`SELECT id,book_no,book_date::text AS book_date,site,data-'manualAttachments' AS data FROM mis_log_books
- WHERE book_type=$1 AND deleted_at IS NULL AND asset_id=$2
+export const PREVIOUS_READINGS_SQL=`SELECT id,book_no,book_type,book_date::text AS book_date,site,data-'manualAttachments' AS data FROM mis_log_books
+ WHERE (book_type=$1 OR ($1 IN ('vehicle','lmv') AND book_type IN ('vehicle','lmv'))) AND deleted_at IS NULL AND asset_id=$2
   AND NOT EXISTS (SELECT 1 FROM mis_vlb_batches b WHERE b.deleted_at IS NOT NULL AND b.id::text=mis_log_books.data->>'batchId') AND book_date BETWEEN ($3::date-${PREVIOUS_READING_DAYS}) AND $3::date
   AND ($4::bigint IS NULL OR id<>$4) ORDER BY book_date DESC,id DESC LIMIT 400`;
 
@@ -70,7 +70,7 @@ export function previousReadings({kind,bookDate,shift,cardNumber='',assetId},car
   const data=card.data||{},code=readingShift({...data,location:data.location||card.site},kind);
   const readings=Object.fromEntries(meters.flatMap(([meter,,opening,closing])=>[[opening,number(data[opening])],[closing,knownClosing(kind,data,meter,closing)]]));
   const unknown=meters.filter(([meter,,,closing])=>readings[closing]===null&&faultMeter(kind,data,meter)).map(([,,opening])=>opening);
-  return {id:String(card.id),bookNo:card.book_no,date:String(card.book_date||data.bookDate||''),shift:code,rank:rank(code),site:card.site||data.location||'',batch:data.batchName||'',cardNo:data.scanCardNumber||data.aFormNo||data.jobCardNo||data.drillCardNo||'',readings,position:Number(data.shiftCardOrder?.position)||0,unknown};
+  return {id:String(card.id),bookNo:card.book_no,...(card.book_type&&card.book_type!==kind?{sourceKind:card.book_type}:{}),date:String(card.book_date||data.bookDate||''),shift:code,rank:rank(code),site:card.site||data.location||'',batch:data.batchName||'',cardNo:data.scanCardNumber||data.aFormNo||data.jobCardNo||data.drillCardNo||'',readings,position:Number(data.shiftCardOrder?.position)||0,unknown};
  }).filter(card=>card.date&&(card.date<bookDate||(card.date===bookDate&&own>0&&card.rank>0&&(kind==='dlb'?card.rank<own:card.rank<=own))));
  const lead=meters[0][3];
  // Cards of one date and shift marked first and second by the user (shared/shift-card-order.mjs) follow that order.

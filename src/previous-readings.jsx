@@ -118,7 +118,7 @@ export default function PreviousReadings({result,meters,values,onUse,door,disabl
   {result.key&&!result.cards.length&&<p>No earlier card is saved for this machine. Type the opening reading from the card.</p>}
   {result.cards.length>0&&<><div className="logbook-table-wrap"><table className="logbook-table previous-readings-table">
    <thead><tr><th>Date · shift</th><th>Book number</th><th>Site</th>{meters.map(meter=><React.Fragment key={meter.opening}><th>Opening {meter.label}</th><th>Closing {meter.label}</th></React.Fragment>)}</tr></thead>
-   <tbody>{result.cards.map((card,index)=><tr key={card.id} className={index===0?'previous-readings-latest':undefined}><td>{cardName(card)}{index===0&&<small> Previous card of this machine</small>}</td><td>{card.bookNo}</td><td>{card.site}</td>{meters.map(meter=><React.Fragment key={meter.opening}><td>{shown(card.readings[meter.opening])}</td><td>{shown(card.readings[meter.closing])}</td></React.Fragment>)}</tr>)}</tbody>
+   <tbody>{result.cards.map((card,index)=><tr key={card.id} className={index===0?'previous-readings-latest':undefined}><td>{cardName(card)}{index===0&&<small> Previous card of this machine</small>}</td><td>{card.sourceKind==='lmv'?'LMV · ':card.sourceKind==='vehicle'?'VLB · ':''}{card.bookNo}</td><td>{card.site}</td>{meters.map(meter=><React.Fragment key={meter.opening}><td>{shown(card.readings[meter.opening])}</td><td>{shown(card.readings[meter.closing])}</td></React.Fragment>)}</tr>)}</tbody>
   </table></div>
   <ul className="previous-readings-compare">{meters.map(meter=>{
    const previous=result.previous[meter.opening],own=values[meter.opening];
