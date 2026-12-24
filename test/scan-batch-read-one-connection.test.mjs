@@ -10,7 +10,7 @@ test('the full scan batch read takes one connection for all its queries and alwa
   assert.ok(start>=0,'handler found');
   const handler=lines.slice(start,lines.indexOf(' }));',start)+1).join('\n');
   const laneStart=handler.indexOf("payload=await readLane.run(");
-  const laneEnd=handler.indexOf("},{signal:controller.signal});",laneStart);
+  const laneEnd=handler.indexOf("},{signal:controller.signal,priority:req.query.open==='1'});",laneStart);
   assert.ok(laneStart>=0&&laneEnd>laneStart,'full read runs in the cancellable lane');
   const afterProgress=handler.slice(laneStart,laneEnd);
   // Since 14 November 2026 the read runs inside the entry read lane (a few at a time); the

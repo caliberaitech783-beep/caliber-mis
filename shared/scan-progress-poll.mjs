@@ -63,6 +63,12 @@ export function isTransientScanRefreshError(error) {
     /^(failed to fetch|fetch failed|networkerror.*|network request failed|load failed)$/i.test(String(error?.message || '').trim());
 }
 
+// 24 Dec 2026 (Gauri Pauni, 170 cards in six entries): an open that timed out left a red line and waited for a
+// click. The screen now tries again by itself: the server keeps the checks it finished, so each try has less to do.
+export const SCAN_ENTRY_OPEN_TRIES = 3;
+export const scanEntryOpenRetryNotice = (attempt) => 'The server is busy, so the scan entry is still opening (try ' + (attempt + 1) + ' of ' + SCAN_ENTRY_OPEN_TRIES + '). Nothing was lost. It keeps trying on its own.';
+export const shouldRetryEntryOpen = (error, attempt) => attempt < SCAN_ENTRY_OPEN_TRIES && isReadTimeout(error);
+
 export function scanEntryOpenError(error) {
   const name = error?.name;
   if (name === 'TimeoutError' || name === 'AbortError' || /signal timed out|aborted/i.test(String(error?.message || '')))

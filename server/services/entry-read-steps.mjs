@@ -25,7 +25,7 @@ export function createEntryReadSteps({keep=40,slowest=3,warmupMs=10*60*1000,cloc
    steps:Object.fromEntries(Object.entries(steps).sort((a,b)=>b[1].totalMs-a[1].totalMs)
     .map(([name,step])=>[name,{avgMs:round(step.totalMs/step.count),maxMs:round(step.maxMs)}])),
    slowest:[...list].sort((a,b)=>b.totalMs-a.totalMs).slice(0,slowest).map(read=>({
-    totalMs:round(read.totalMs),cards:read.cards,partial:read.partial,
+    totalMs:round(read.totalMs),cards:read.cards,partial:read.partial,...(read.aborted?{aborted:true}:{}),
     ...(Object.keys(read.fillSteps).length?{fillSteps:Object.fromEntries(Object.entries(read.fillSteps).map(([name,ms])=>[name,round(ms)]))}:{}),
     steps:Object.fromEntries(Object.entries(read.steps).filter(([,ms])=>ms>=1).sort((a,b)=>b[1]-a[1]).map(([name,ms])=>[name,round(ms)])),
    })),

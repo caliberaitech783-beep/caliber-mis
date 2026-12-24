@@ -1,3 +1,16 @@
+# Opening a scan entry: more read slots, opens first, and it tries again by itself (24 December 2026)
+
+User (MIS), 24 December 2026, with VLB Scan of Gauri Pauni OB 2nd (20 Dec, 170 scan cards in six entries) showing "The scan entry is taking longer than usual to open because the server is busy ... Click the entry again to retry": "fix this issue so it does not repeat again".
+
+- **Cause, read on live `/api/health` that hour.** Whole and partial entry reads share one lane of 4 slots (`scanReadSlots`), chosen when the pool had 10 connections. Reads waited up to 82 s for a slot (`queue` in `entryReadSteps`; 4 running, 1 waiting) while 17 of the 29 connections were idle; once started the same reads took 1 to 2 s. The screen gives an open 90 s.
+- **Slots follow the pool** (`scanReadSlots(env,poolMax)` in `server/routes/bulk-card-scanning.mjs`): a third of `MIS_DATABASE_POOL_MAX`, at least 4, at most 12 (10 gives 4 as before, 29 gives 9). `MIS_SCAN_READ_SLOTS` still decides when set.
+- **An open goes first** (`priority` in `createReportLane`, `server/services/report-lane.mjs`): the screen opens an entry with `?open=1`, and that read starts before the waiting background refreshes (the `?cards=` reads and the whole reads the poll makes). A refresh that has waited 30 s (`priorityYieldMs`) is not passed again. Other lanes pass no priority and keep arrival order.
+- **The screen tries again by itself** (`openEntry` in `src/bulk-card-scanning.jsx`; `SCAN_ENTRY_OPEN_TRIES` 3, `shouldRetryEntryOpen` in `shared/scan-progress-poll.mjs`): an open that times out is read again, with "still opening (try 2 of 3)" in place of the red line. The red line comes only after the third try. A real refusal (another log book, another site) is shown at once.
+- **A read the browser gave up on is measured** (`aborted` in `entryReadSteps.slowest`): it held a slot until then and was in no figure before.
+- Not changed: what a read checks or answers, the 90 s and 20 s waits, the progress poll and its yellow line.
+- Not found: what kept the 4 running reads busy that long (one read spent 20 s in `opening-meter-lookup`, the worst `card-fill` 45 s). Read `entryReadSteps` again after a busy scan hour before changing more.
+- `test/scan-entry-open-queue.test.mjs` checks it; `test/scan-entry-open-clicks.test.mjs` runs the screen's own open through three timeouts. Not pressed in a browser and not seen on live before release.
+
 # Speed alarm Telegram stopped for everyone (23 December 2026)
 
 Owner, 23 December 2026, with a photo of the "PULSE-II SPEED RULE BROKEN" message in Telegram: "I need to stop attached photo telegram to all people who were getting".
