@@ -10,7 +10,7 @@ import {randomUUID} from 'node:crypto';
 import {registerBulkCardScanning} from '../server/routes/bulk-card-scanning.mjs';
 import {LOG_BOOK_SCHEMA,registerLogBooks} from '../server/routes/log-book.mjs';
 import {createScanCheckMemo,memoKey} from '../server/rules/scan-check-memo.mjs';
-import {readVlbOpeningMeterRows,preloadVlbOpeningMeterRows} from '../server/rules/vlb-scan-opening-meters.mjs';
+import {readVlbOpeningMeterRows,preloadVlbOpeningMeterRows,entryMeterReader} from '../server/rules/vlb-scan-opening-meters.mjs';
 
 process.env.VLB_TWO_STAGE_BATCHES='0';
 
@@ -33,6 +33,40 @@ test('a result is reused only while its key and every recorded answer are unchan
  await memo('third',memoKey('k'),questions,compute);
  assert.equal(memo.stats().cached,2,'the oldest result is dropped at the limit');
  assert.notEqual(memoKey('a','b'),memoKey('ab'));assert.equal(memoKey({a:1},[2]),memoKey({a:1},[2]));
+});
+
+test('scan opening avoids repeated history scans across months of VLB and LMV cards',async t=>{
+ const db=new PGlite();t.after(()=>db.close());
+ await db.exec(`CREATE TABLE mis_log_books(id serial PRIMARY KEY,book_type text,book_date date,asset_id bigint,site text,data jsonb,deleted_at timestamptz);
+  INSERT INTO mis_log_books(book_type,book_date,asset_id,site,data)
+  SELECT CASE WHEN d%2=0 THEN 'vehicle' ELSE 'lmv' END,date '2026-12-24'-d,v,'Sasti',
+   jsonb_build_object('closingKmr',1000*v-d) FROM generate_series(1,40) v,generate_series(0,119) d;
+  ANALYZE mis_log_books;`);
+ const date='2026-12-24',sites=['Sasti'],queries=[];
+ const client={query(sql,args){
+  if(sql.includes('FROM mis_log_books'))queries.push([sql,args]);
+  return db.query(sql,args);
+ }};
+ const drafts=Array.from({length:39},(_,i)=>({draft:{assetId:i+2}}));
+ const read=entryMeterReader(client,drafts,date,sites);
+ assert.equal(queries.length,0);
+ for(let assetId=1;assetId<=40;assetId++){
+  const rows=await read({assetId,date});
+  assert.deepEqual(rows.map(r=>r.openingKmr),[1000*assetId,1000*assetId-1]);
+ }
+ assert.equal(queries.length,1,'include the newly matched first vehicle with the known vehicles');
+ const [sql,args]=queries[0];
+ const plan=(await db.query('EXPLAIN (ANALYZE, FORMAT JSON) '+sql,args)).rows[0]['QUERY PLAN'][0].Plan;
+ const scans=node=>(node['Relation Name']==='mis_log_books'?node['Actual Loops']:0)+(node.Plans||[]).reduce((n,p)=>n+scans(p),0);
+ assert.ok(scans(plan)>0&&scans(plan)<=2,'at most one pass for dates and one for readings');
+ for(let i=0;i<2;i++){
+  assert.deepEqual(await read({assetId:41,date}),[]);
+  assert.equal((await read({assetId:1,date:'2026-12-22'}))[0].openingKmr,998);
+ }
+ assert.equal(queries.length,3,'late matches and other dates are each read once');
+ await db.exec("UPDATE mis_log_books SET data='{\"closingKmr\":777}' WHERE asset_id=1 AND book_date='2026-12-23'");
+ const fresh=entryMeterReader(client,drafts,date,sites);
+ assert.equal((await fresh({assetId:1,date}))[1].openingKmr,777,'a new open sees corrected history');
 });
 
 test('earlier meter readings for many vehicles in one query equal the per-vehicle reads',async t=>{

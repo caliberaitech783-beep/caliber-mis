@@ -48,7 +48,7 @@ import {scanBlobKey} from '../services/scan-blob-storage.mjs';
 import {allowedScanBatches,requireLogBookSite,scanDeletionAllowed,siteAllowed} from '../../shared/log-book-access.mjs';
 import {sharedLogBookSites} from '../services/log-book-site-list.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
-import {fillVlbScanOpeningMeters,readVlbOpeningMeterRows,preloadVlbOpeningMeterRows} from '../rules/vlb-scan-opening-meters.mjs';
+import {fillVlbScanOpeningMeters,entryMeterReader} from '../rules/vlb-scan-opening-meters.mjs';
 import {createScanCheckMemo,memoKey} from '../rules/scan-check-memo.mjs';
 import {stableJson} from '../services/log-book-deletion-scope.mjs';
 import {fillScanTripEstimates,previousShiftRecordReader} from '../../shared/scan-trip-estimates.mjs';
@@ -717,13 +717,9 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
    lap('meter-sites');
    // checkMasters: the equipment lists every card's check uses, read once per entry read on first use.
    // Without them each card's check read the whole Equipment master and transfers twice.
-   let matchingMasters,meterRows,checkMasters,doorHistories;
+   let matchingMasters,checkMasters,doorHistories;
    const previousShiftRecords=previousShiftRecordReader((sql,args)=>activeBookReader(validationClient).query(sql,args),toFill.map(row=>row.draft?.assetId));
-   // Earlier meter readings of every vehicle in the entry come from one query, read on first use.
-   const readMeterRows=async({assetId,date})=>{
-    if(date===context?.bookDate){meterRows??=await preloadVlbOpeningMeterRows(db,toFill.map(row=>row.draft?.assetId).filter(Boolean),date,meterSites);const loaded=meterRows.get(String(assetId));if(loaded)return loaded;}
-    return readVlbOpeningMeterRows(db,assetId,date,meterSites);
-   };
+   const readMeterRows=entryMeterReader(db,toFill,context?.bookDate,meterSites);
    const fillDraft=(row,rawKey)=>{
     const questions={
      records:({sql,args})=>lap.measureFill('previous-shift-lookup',async()=>({rows:await previousShiftRecords(sql,args)})),

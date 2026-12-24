@@ -69,6 +69,24 @@ export async function preloadVlbOpeningMeterRows(client,assetIds,date,sites){
  return byAsset;
 }
 
+// One reader per entry request. A door may first resolve to a vehicle during draft
+// matching. Include it in the initial query, and look up any later matches once.
+export function entryMeterReader(client,rows,bookDate,sites){
+ let preload;
+ const extra=new Map();
+ return async({assetId,date})=>{
+  const id=String(assetId);
+  if(date===bookDate){
+   preload??=preloadVlbOpeningMeterRows(client,[id,...rows.map(row=>row.draft?.assetId)],date,sites);
+   const byAsset=await preload;
+   if(byAsset.has(id))return byAsset.get(id);
+  }
+  const key=date+'|'+id;
+  if(!extra.has(key))extra.set(key,readVlbOpeningMeterRows(client,id,date,sites));
+  return extra.get(key);
+ };
+}
+
 export async function fillVlbScanOpeningMeters(client,draft,{sites,extraction={},context=draft,readRows=readVlbOpeningMeterRows}){
  const assetId=String(draft.assetId??'');
  const date=context.bookDate;
