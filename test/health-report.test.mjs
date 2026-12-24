@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import express from 'express';
-import {reportWindow,dueWindow,verdict,healthReportMessage,liveFigures,createHealthReporter,isLiveSlot} from '../server/services/health-report.mjs';
+import {reportWindow,dueWindow,verdict,healthReportMessage,liveFigures,createHealthReporter,isLiveSlot,healthReportEnabled} from '../server/services/health-report.mjs';
 import {automationForEventKey} from '../server/services/automation-switches.mjs';
 import {AUTOMATIONS} from '../server/rules/automation-catalogue.mjs';
 import {registerAutomationCentre} from '../server/routes/automation-centre.mjs';
@@ -198,6 +198,13 @@ test('it runs only on the live slot and is the Automation Centre line A25 with i
  assert.match(source,/const TABS=\[[^\]]*'Speed report people'[,\]]/);
  const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
  assert.match(server,/if\(healthReportEnabled\(\)&&isLiveSlot\(\)\)scheduleBackgroundStart\(\(\)=>healthReporter\.start\(\)/);
+});
+
+test('the report is stopped for everyone unless MIS_HEALTH_REPORT is on (owner, 24 Dec 2026)',()=>{
+ assert.equal(healthReportEnabled({}),false);
+ assert.equal(healthReportEnabled({MIS_HEALTH_REPORT:''}),false);
+ assert.equal(healthReportEnabled({MIS_HEALTH_REPORT:'off'}),false);
+ assert.equal(healthReportEnabled({MIS_HEALTH_REPORT:' ON '}),true);
 });
 
 test('only an administrator can send a sample of A25',async t=>{

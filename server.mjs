@@ -8484,7 +8484,7 @@ const automationCentre=createAutomationCentre({pool,ensureSchema:()=>logBooks.in
 // The Automation Centre sends a sample of it on request.
 const scanBatchReporter=createScanBatchReporter({pool,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)})});
 // Speed report on Telegram to the owner at 10:00, 16:00 and 21:00 IST (A25): slow or not, batches closed, the longest batch.
-// Live slot only; MIS_HEALTH_REPORT=off stops it. The live figures are read when a report is made (bulkScanning starts below).
+// Stopped on 24 Dec 2026: it starts only when MIS_HEALTH_REPORT is on, and on the live slot only. The live figures are read when a report is made (bulkScanning starts below).
 const healthReporter=createHealthReporter({pool,telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),live:()=>({
  performance:performanceMonitor.snapshot(),pool:{idle:pool.idleCount,waiting:pool.waitingCount},
  scanning:(()=>{try{return bulkScanning.status();}catch{return null;}})(),
