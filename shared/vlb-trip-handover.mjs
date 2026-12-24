@@ -97,8 +97,8 @@ export function linkWithPartners(records,partners=[]){
 // waiting for its other half, every such card of that vehicle since 1 Nov in full: on live 1 s typical and 2.6 s at worst
 // of the page, and the whole cards parsed again at every build. Those cards are mostly days old and do not change, so the
 // server keeps what the linker reads of each (the fields below) under the card's row version (xmin and ctid: every
-// update, also two in one transaction, gives a version of its own). The cards are found by the same query as before,
-// which now also answers each card's version; only a card new or changed since it was kept is read in full.
+// update, also two in one transaction, gives a version of its own). The cards found are those of the uncached search
+// (cachedPartners says how); only a card new or changed since it was kept is read again.
 // The query reads the table with ONLY and the active-card filter written in (activeLogBookFilter), because the active
 // reader's subquery hides the row version; the cards found are the same.
 // The server turns it on once (useHandoverPartnerCache in server.mjs) for its one database. Anything else (tests, the
@@ -118,23 +118,35 @@ const VERSION_SQL="xmin::text||':'||ctid::text";
 // The cards kept as text (each read gets cards of its own, in little memory), up to maxCards, the oldest used dropped
 // first. A card dropped is read again when it is wanted.
 export function createPartnerCache({maxCards=100000}={}){
- const cards=new Map(),stats={reads:0,cardsRead:0,cardsKept:0};
- const keep=(key,value)=>{cards.delete(key);cards.set(key,value);while(cards.size>maxCards)cards.delete(cards.keys().next().value);};
- return {cards,stats,keep};
+ const cards=new Map(),doors=new Map(),stats={reads:0,cardsRead:0,cardsKept:0,doorsRead:0};
+ const put=(map,limit,key,value)=>{map.delete(key);map.set(key,value);while(map.size>limit)map.delete(map.keys().next().value);};
+ const keep=(key,value)=>put(cards,maxCards,key,value);
+ // doors: each handover card's site and door key under its row version (a few bytes a card, so many more are kept).
+ const keepDoor=(key,value)=>put(doors,Math.max(maxCards,300000),key,value);
+ return {cards,doors,stats,keep,keepDoor};
 }
 let activeCache=null;
 export function useHandoverPartnerCache(cache=createPartnerCache()){activeCache=cache;return cache;}
-export const handoverPartnerCacheStats=()=>activeCache?{...activeCache.stats,cards:activeCache.cards.size}:null;
+export const handoverPartnerCacheStats=()=>activeCache?{...activeCache.stats,cards:activeCache.cards.size,doors:activeCache.doors.size}:null;
 async function cachedPartners(client,records,keys,permittedSites,cache){
  const reader=activeBookReader(client),active=await activeLogBookFilter(client);
  cache.stats.reads++;
- const candidates=(await reader.query(`SELECT data->>'location' AS location,data->>'door' AS door,array_agg(id::text) AS ids,array_agg(${VERSION_SQL}) AS versions FROM ONLY mis_log_books
- WHERE ${active} AND book_type='vehicle' AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND ($1::text[] IS NULL OR site=ANY($1::text[]))
- AND ${normalizedSiteSql("data->>'location'")}=ANY($2::text[])
- AND mis_vlb_has_handover_trip(data)
- GROUP BY data->>'location',data->>'door'`,[permittedSites,siteSqlSpellings(records.map(record=>record.data?.location).filter(Boolean))])).rows;
- const wanted=new Map();
- for(const row of candidates)if(keys.has(keyFor(row)))row.ids.forEach((id,i)=>wanted.set(id,row.versions[i]));
+ // 22 Dec 2026: asking for every handover card's site and door opened each card's whole data several times over, at
+ // every read, for every site. First ask only for ids and row versions, read site and door only of a card new or changed,
+ // then apply the active-card and site filters only to the cards of this batch's doors.
+ const handover=`book_type='vehicle' AND deleted_at IS NULL AND book_date>=$$2026-11-01$$ AND ($1::text[] IS NULL OR site=ANY($1::text[])) AND mis_vlb_has_handover_trip(data)`;
+ const listed=(await reader.query(`SELECT id::text AS key,${VERSION_SQL} AS version FROM ONLY mis_log_books WHERE ${handover}`,[permittedSites])).rows;
+ const possible=[],changed=[];
+ for(const row of listed){const kept=cache.doors.get(row.key);if(kept?.version!==row.version)changed.push(row.key);else if(keys.has(kept.door))possible.push(row.key);}
+ if(changed.length){
+  const read=(await reader.query(`SELECT id::text AS key,${VERSION_SQL} AS version,data->>'location' AS location,data->>'door' AS door FROM ONLY mis_log_books WHERE id=ANY($1::bigint[])`,[changed])).rows;
+  cache.stats.doorsRead+=read.length;
+  for(const row of read){const door=keyFor(row);cache.keepDoor(row.key,{version:row.version,door});if(keys.has(door))possible.push(row.key);}
+ }
+ const found=possible.length?(await reader.query(`SELECT id::text AS key,${VERSION_SQL} AS version FROM ONLY mis_log_books
+ WHERE ${active} AND ${handover}
+ AND ${normalizedSiteSql("data->>'location'")}=ANY($2::text[]) AND id=ANY($3::bigint[])`,[permittedSites,siteSqlSpellings(records.map(record=>record.data?.location).filter(Boolean)),possible])).rows:[];
+ const wanted=new Map(found.map(row=>[row.key,row.version]));
  const out=[],missing=[];
  for(const [id,version] of wanted){const kept=cache.cards.get(id);if(kept?.version===version){out.push(JSON.parse(kept.text));cache.keep(id,kept);}else missing.push(id);}
  cache.stats.cardsKept+=out.length;
