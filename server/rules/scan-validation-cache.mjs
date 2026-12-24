@@ -1,4 +1,4 @@
-import {METER_NEIGHBOUR_SQL} from './vlb-meter-continuity.mjs';
+import {METER_NEIGHBOUR_SQL,VEHICLE_METER_HISTORY_SQL} from './vlb-meter-continuity.mjs';
 import {VEHICLE_SAVE_LOCK_SQL} from '../../shared/vehicle-save-lock.mjs';
 import {PERSON_HOLD_SQL,OTHER_CARDS_SQL,OTHER_CARDS_KEYED_SQL,OTHER_CARD_PEOPLE_COLUMNS} from './driver-one-site-per-shift.mjs';
 import {OVERLAP_CANDIDATES_SQL,OVERLAP_CANDIDATES_KEYED_SQL,OVERLAP_KEYS_ONE,OVERLAP_KEYS_MANY} from './cross-card-overlap.mjs';
@@ -39,7 +39,7 @@ const without=(row,...keys)=>{const copy=structuredClone(row);for(const key of k
 export function scanValidationClient(client,{assetIds=[],preview=null}={}){
  const reads=new Map();
  const assets=[...new Set(assetIds.map(String).filter(id=>/^[1-9]\d*$/.test(id)))];
- const meterTail=METER_NEIGHBOUR_SQL.slice(METER_NEIGHBOUR_SQL.indexOf(' WHERE book_type='));
+ const meterTails=[METER_NEIGHBOUR_SQL,VEHICLE_METER_HISTORY_SQL].map(tailOf);
  const read=(key,sql,args)=>{
   if(!reads.has(key)){
    const pending=Promise.resolve().then(()=>client.query(sql,args)).catch(error=>{reads.delete(key);throw error;});
@@ -145,7 +145,7 @@ export function scanValidationClient(client,{assetIds=[],preview=null}={}){
   // unfinished-trip and meter checks ask the same question; keep the caller's SQL
   // (including its active-book filter and permissions), date and excluded card.
   // Save routes do not pass assetIds and continue to query their transaction directly.
-  if(assets.includes(String(args[0]))&&args.length===3&&sql.startsWith('SELECT id,book_no,data FROM ')&&sql.endsWith(meterTail)){
+  if(assets.includes(String(args[0]))&&args.length===3&&sql.startsWith('SELECT id,book_no,data FROM ')&&meterTails.some(tail=>sql.endsWith(tail))){
    const grouped=sql.replace('SELECT id,book_no,data FROM ','SELECT id,book_no,data,asset_id AS __scan_asset_id FROM ').replace('asset_id=$1','asset_id=ANY($1::bigint[])');
    const result=read(grouped+'\\0'+JSON.stringify(args.slice(1)),grouped,[assets,...args.slice(1)]);
    return result.then(answer=>{

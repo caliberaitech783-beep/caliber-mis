@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {previousReadings,sameReading,registerPreviousReadings,PREVIOUS_READINGS_SQL} from '../shared/previous-readings.mjs';
-import {fillVlbScanOpeningMeters} from '../server/rules/vlb-scan-opening-meters.mjs';
+import {fillVlbScanOpeningMeters,preloadVlbOpeningMeterRows} from '../server/rules/vlb-scan-opening-meters.mjs';
+import {assertMeterContinuity,METER_NEIGHBOUR_SQL} from '../server/rules/vlb-meter-continuity.mjs';
+import {openingGapRecords} from '../server/rules/meter-gap.mjs';
 
 let serial=0;
 const card=(date,data,{site='Site A'}={})=>({id:++serial,book_no:'B-'+serial,book_date:date,site,data:{bookDate:date,...data}});
@@ -105,6 +107,34 @@ test('the route reads one machine across sites, leaves out deleted cards and the
  assert.equal((await ask({kind:'pump',assetId:'7',bookDate:'2026-12-04',location:'Site A'})).code,400);
  assert.equal((await ask({kind:'equipment',assetId:'7 OR 1=1',bookDate:'2026-12-04',location:'Site A'})).code,400);
  assert.match(PREVIOUS_READINGS_SQL,/deleted_at IS NULL/);
+});
+
+test('VLB and LMV share meter history for manual, scan and save while trip handovers stay VLB-only',async t=>{
+ const db=new PGlite();t.after(()=>db.close());
+ await db.exec(`CREATE TABLE mis_log_books(id serial PRIMARY KEY,book_no text,book_type text,book_date date,site text,asset_id bigint,data jsonb,deleted_at timestamptz);
+ CREATE TABLE mis_vlb_batches(id text PRIMARY KEY,deleted_at timestamptz)`);
+ const save=(kind,date,hmr,kmr)=>db.query("INSERT INTO mis_log_books(book_no,book_type,book_date,site,asset_id,data) VALUES($1,$2,$3,'Jayant',7,$4)",
+  [kind+'/'+date,kind,date,{bookDate:date,bookShiftCode:'S3',closingHmr:hmr,closingKmr:kmr}]);
+ await save('lmv','2026-12-19',7031,84000);
+ await save('vehicle','2026-12-16',7018.5,83813.8);
+ await save('equipment','2026-12-19',9999,99999);
+ const history=async(kind,bookDate)=>previousReadings({kind,bookDate,shift:'S1'},(await db.query(PREVIOUS_READINGS_SQL,[kind,7,bookDate,null])).rows);
+ const draft={assetId:'7',bookDate:'2026-12-20',cardShift:'I',location:'Jayant',closingHmr:7037.8,closingKmr:84093.1};
+ const result=await history('vehicle',draft.bookDate);
+ assert.equal(result.cards[0].sourceKind,'lmv');
+ assert.deepEqual([result.previous.openingHmr.value,result.previous.openingKmr.value],[7031,84000]);
+ const scan=await fillVlbScanOpeningMeters(db,draft,{sites:null});
+ assert.deepEqual([scan.openingHmr,scan.openingKmr],[7031,84000]);
+ const grouped=await preloadVlbOpeningMeterRows(db,['7'],draft.bookDate,null);
+ assert.equal(grouped.get('7')[0].openingHmr,7031);
+ const options={lock:async()=>{}};
+ assert.deepEqual(await assertMeterContinuity(db,scan,options),[]);
+ await assert.rejects(assertMeterContinuity(db,{...scan,openingHmr:7018.5},options),/lmv\/2026-12-19/);
+ assert.deepEqual((await db.query(METER_NEIGHBOUR_SQL,[7,draft.bookDate,null])).rows.map(row=>row.book_no),['vehicle/2026-12-16']);
+ await save('vehicle',draft.bookDate,7037.8,84093.1);
+ const next={assetId:'7',bookDate:'2026-12-21',cardShift:'I',openingHmr:7037.8,openingKmr:84093.1};
+ assert.equal((await history('lmv',next.bookDate)).cards[0].sourceKind,'vehicle');
+ assert.deepEqual(await openingGapRecords(db,'lmv',next,{}),[]);
 });
 
 test('a carried scan opening follows the previous card when its closing is corrected',async()=>{
