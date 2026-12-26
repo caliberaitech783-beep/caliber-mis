@@ -30,7 +30,7 @@ test('Pulse clips breakdowns to the nine-hour window and calculates idle hours',
  assert.equal(result.shiftStart,'2026-11-01T06:30:00.000Z');assert.equal(result.shiftEnd,'2026-11-01T15:30:00.000Z');
  assert.throws(()=>summarizePulseHours({rows:[],date:'2026-11-01',site:'Sasti OC',asset:{},shift:{...shift,site:'Sasti OC'},shiftHours:9}),/valid date and shift/);
 });
-test('batch Pulse lookup and save use nine hours and reject excess HMR before insertion',async()=>{
+test('batch Pulse lookup and save use nine hours and hold extra time at nine hours',async()=>{
  const client={query:async sql=>({rows:sql.includes("master_name='Equipment master'")?[{record_data:{door:'TPC142',site:'Jayant OC'}}]:sql.includes("master_name='Shift Master'")?[{id:'2',record_data:shift}]:sql.includes('mis_vlb_batch_fleet')?[{asset_id:'3',door:'TPC142',trips:1}]:[]})};
  const readHours=async input=>{assert.equal(input.shiftHours,9);assert.equal(input.bookShiftCode,'S2');return {breakdownHours:0};};
  assert.equal((await readFleetBreakdowns(client,batch,'3',readHours,'mis')).shiftHours,9);
@@ -38,7 +38,9 @@ test('batch Pulse lookup and save use nine hours and reject excess HMR before in
  const ops={readHours,resolve:async(c,k,data)=>normalizeLogBook(k,data,{manualEntry:true}),insert:async(c,k,data)=>{inserted++;return {id:4,data}}};
  const input={entryMode:'working-only',manualShift:'batch',employeeId:'5',openingHmr:100,closingHmr:109,shiftHours:9};
  const record=await saveFleetEntry(client,batch,'3',input,'mis',ops);assert.equal(record.data.shiftHours,9);assert.equal(record.data.idleHours,0);
- await assert.rejects(()=>saveFleetEntry(client,batch,'3',{...input,closingHmr:109.01},'mis',ops),/cannot exceed/);assert.equal(inserted,1);
+ // Extra time is accepted and counted as the nine shift hours since 26 Dec 2026 (test/elb-hours-capped.test.mjs).
+ const extra=await saveFleetEntry(client,batch,'3',{...input,closingHmr:111},'mis',ops);assert.equal(inserted,2);
+ assert.equal(extra.data.closingHmr,111);assert.equal(extra.data.totalWorkingHmr,9);assert.equal(extra.data.meterWorkingHmr,11);assert.equal(extra.data.idleHours,0);
 });
 test('combined cards allow nine hours in Jayant S2 and reject a combined excess',async()=>{
  const client={query:async()=>({rows:[{site:'Jayant OC',data:{bookShiftCode:'S2',totalWorkingHmr:4,shiftHours:9}}]})};

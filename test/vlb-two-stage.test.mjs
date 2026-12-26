@@ -51,7 +51,8 @@ test('shift status rules tie trips and hours to a working machine',()=>{
  assert.deepEqual(errors({shiftStatus:'maintenance',jobCardNo:'JC-1'},0),[]);
  assert.match(errors({shiftStatus:'working_partial_breakdown',employeeId:'7',openingHmr:1,closingHmr:3,manualBreakdownHours:8,statusReason:'x'},2).join(' '),/full-shift breakdown/);
  assert.equal(validateFleetEntry({shiftStatus:'breakdown',statusReason:'Engine'},{trips:0,shiftHours:12}).breakdownHours,12);
- assert.match(errors({shiftStatus:'working',employeeId:'7',openingHmr:1,closingHmr:10},1).join(' '),/exceed the 8-hour shift/);
+ // Extra time above the shift is accepted since 26 Dec 2026: the hours are counted as the shift hours (test/elb-hours-capped.test.mjs).
+ assert.deepEqual(errors({shiftStatus:'working',employeeId:'7',openingHmr:1,closingHmr:10},1),[]);
 });
 
 test('closure requires loading machines and the machine report totals hours and trips',()=>{

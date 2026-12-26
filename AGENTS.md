@@ -1,3 +1,13 @@
+# ELB hours never count above the fixed shift hours (26 December 2026)
+
+User (MIS), 26 December 2026, point 2 of four ("IN ELB We can work more than the shift hours which is practically Not possible ... Only Fixed Working Hours Should be Show"); asked refuse or cap: "What I need is it should not show more than fixed hours if person works for extra time."
+
+- **The rule** (`elbHourLimit`, `elbCountedHours` in `shared/site-shift-hours.mjs`): an ELB whose closing less opening HMR is above its shift hours is saved with its readings as written and its hours held at the shift hours (8, or the card's own Shift Hrs; Jayant Shift B nine, Jayant Shift A its Shift Master hours). `totalWorkingHmr`, `availabilityHours` and `runningHours` hold the shift hours, idle hours are 0, and the card keeps the meter's figure as `meterWorkingHmr` with `workingHmrCapped: true`.
+- **Where:** every ELB save (`normalizeLogBook`), the batch machine entry (`saveFleetEntry`) and Request correction (`vlb-card-correction.mjs`). ELB Manual refused such a card before ("Working hours cannot exceed the 8-hour shift"); it now saves it and its screen says "Hours counted: 8 (the shift hours). The meter shows 10.5." A scanned or edited ELB had no limit at all before and saved the meter's hours.
+- **Not changed:** VLB and LMV (HMR above the shift is still refused at save); two ELB cards of one machine in a shift are still refused when their counted hours together pass the shift hours; the scan review still shows its note on a reading above the shift; the next card's opening still continues from this card's closing reading.
+- **Saved cards are not rewritten:** an ELB saved earlier with more than its shift hours shows those hours until it is saved again. Capping them in the reports at reading time was not asked and not built.
+- `test/elb-hours-capped.test.mjs` checks it. Not pressed in a browser.
+
 # ELB never saves a negative HMR; every field of a saved DLB is editable (26 December 2026)
 
 User (MIS), 26 December 2026, points 1 and 3 of four ("IN ELB Negative Entry is Taking in the HMR This Should Not Happen", "DLB Entry not editable - Need all features Editable"); told what was found, "Build 1 and 3 first ... leave points 2 and 4 open".
@@ -6,7 +16,7 @@ User (MIS), 26 December 2026, points 1 and 3 of four ("IN ELB Negative Entry is 
 - **DLB edit** (`PUT /api/drill-log-books/:id`, `src/drill-log-book.jsx`): the rig, operator, shift, Shift Hrs (Day / Night) and Work Order of a saved card can be changed; before, only the readings, job rows, drill card no. and breakdowns could. A field that changes passes the checks of a new card (a drill at the site on the card's date, an operator of the site, one person one site per shift, Day / Night of the batch, no second card of the rig, date and drill shift, an active Work Order). A field that stays is not judged again, so the card of a drill or operator that has since left can still be edited. The card keeps what it held before in `identityChanges` (who, when, from, to; the last 20).
 - **Still fixed on a DLB:** its batch, site and book date (the build's choice: another date is another batch). The opening readings are not compared with the new rig's previous card (a saved card saved again is not checked, as before).
 - Who may edit, the open batch and the day frozen by attendance approval are unchanged.
-- **Open, not built:** point 2 (ELB hours above the shift hours: refuse or cap) and point 4 (the "re-checking OTP" going to the site MIS team twice, Nitesh Tiwari twice, then Dhruv): the user has not said which.
+- **Open, not built:** point 4 (the "re-checking OTP" going to the site MIS team twice, Nitesh Tiwari twice, then Dhruv): the user has not said which action it is. Point 2 is built: section above.
 - `test/dlb-full-edit.test.mjs` checks it. Not pressed in a browser.
 
 # Pulse's breakdown list is read at Pulse's own pace (26 December 2026)

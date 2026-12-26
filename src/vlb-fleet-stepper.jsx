@@ -195,7 +195,9 @@ export default function VlbFleetStepper({session,batch,options,onChanged,onDismi
  const scheduledHours=pulse?.shiftStart&&pulse?.shiftEnd
   ?(Date.parse(pulse.shiftEnd)-Date.parse(pulse.shiftStart))/3600000
   :lookupShiftHours;
- const remainingHours=pulse?fleetIdleHours(scheduledHours,hours,pulse.breakdownHours):null;
+ // Extra time above the shift is accepted; the hours are counted as the shift hours (26 Dec 2026; shared/site-shift-hours.mjs).
+ const hoursCapped=hours!==null&&Number.isFinite(Number(scheduledHours))&&hours>Number(scheduledHours),countedHours=hoursCapped?Number(scheduledHours):hours;
+ const remainingHours=pulse?fleetIdleHours(scheduledHours,countedHours,pulse.breakdownHours):null;
  const hoursConflict=remainingHours!==null&&remainingHours<0;
  const idleHours=hoursConflict?null:remainingHours;
  const jobs=form.jobDetails||[];
@@ -217,7 +219,7 @@ export default function VlbFleetStepper({session,batch,options,onChanged,onDismi
   <section className="logbook-section"><div className="logbook-fields vlb-fleet-fields" onKeyDown={focusNextElbField}>
    {workingStatus&&<label className="logbook-field"><span>Caliber ID{operatorRequired?' *':''}</span><SmartSelect data-elb-entry="operator" searchValue={false} value={form.employeeId} disabled={busy} required={operatorRequired} onChange={e=>update('employeeId',e.target.value)}><option value="">Select Caliber ID</option>{employees.map(e=><option key={e.id} value={String(e.id)}>{(e.caliberId||e.employeeCode||'')+' · '+(e.name||e.employee||'')}</option>)}</SmartSelect></label>}
    <label className="logbook-field"><span>Opening HMR{workingStatus?' *':''}</span><input data-elb-entry="opening-hmr" type="number" inputMode="decimal" step="0.01" min="0" value={form.openingHmr} disabled={busy} onChange={e=>update('openingHmr',e.target.value)}/>{openingDiffers&&<small role="alert">Previous card closed at {previousReadings.previous.openingHmr.value} ({previousReadings.previous.openingHmr.bookNo}). <button type="button" disabled={busy} onClick={()=>update('openingHmr',String(previousReadings.previous.openingHmr.value))}>Use {previousReadings.previous.openingHmr.value}</button></small>}</label>
-   <label className="logbook-field"><span>Closing HMR{workingStatus?' *':''}</span><input data-elb-entry="closing-hmr" type="number" inputMode="decimal" step="0.01" min="0" value={form.closingHmr} disabled={busy} onChange={e=>update('closingHmr',e.target.value)}/><small>{hours===null?'Hours: closing − opening HMR':'Hours: '+hours}</small></label>
+   <label className="logbook-field"><span>Closing HMR{workingStatus?' *':''}</span><input data-elb-entry="closing-hmr" type="number" inputMode="decimal" step="0.01" min="0" value={form.closingHmr} disabled={busy} onChange={e=>update('closingHmr',e.target.value)}/><small>{hours===null?'Hours: closing − opening HMR':hoursCapped?'Hours counted: '+countedHours+' (the shift hours). The meter shows '+hours+'.':'Hours: '+hours}</small></label>
    {oldSecond?<label className="logbook-field"><span>{sharedOperators?'Second operator':'Second operator (old entry)'}</span>
     <SmartSelect data-elb-entry="second-operator" searchValue={false} value={form.secondOperatorId||''} disabled={busy} onChange={event=>{
      const secondOperatorId=event.target.value;

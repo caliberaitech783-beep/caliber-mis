@@ -176,7 +176,7 @@ export function validateFleetEntry(input={},{trips=0,shiftHours=8}={}){
   if(closing===null)errors.closingHmr='Enter the closing HMR.';
   if(hours!==null&&hours<0)errors.closingHmr='Closing HMR cannot be below opening HMR.';
   if(rule.needsHours&&hours!==null&&hours<=0)errors.closingHmr=trips>0?'A machine that loaded trips must show working hours greater than zero.':'Zero trips and zero hours is not a working machine. Choose maintenance, no operator, breakdown or not in use.';
-  if(hours!==null&&hours>Number(shiftHours))errors.closingHmr=`Working hours cannot exceed the ${shiftHours}-hour shift.`;
+  // Extra time above the shift is accepted and counted as the shift hours (26 Dec 2026; shared/site-shift-hours.mjs).
  }else if(opening!==null&&closing!==null&&hours<0)errors.closingHmr='Closing HMR cannot be below opening HMR.';
  if(rule.needsBreakdown==='partial'){
   if(breakdown===null||breakdown<=0)errors.manualBreakdownHours='Enter the breakdown hours for a partial breakdown.';
