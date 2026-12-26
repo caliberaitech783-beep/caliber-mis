@@ -1,3 +1,14 @@
+# Pulse's breakdown list is read at Pulse's own pace (26 December 2026)
+
+User (MIS), 26 December 2026, with the Pulse sign-in page (`pulse.cmll.in/?login=mis`) answering 504 "The service behind this page isn't responding to Azure Front Door": "fix this issue so it does not repeat again".
+
+- **Cause, read on both servers' `/api/health` that hour.** Pulse-II signs in through Pulse, and Pulse was too busy to answer. Every Pulse-II server asked Pulse for its whole breakdown list (45,437 rows; 26,000 on 24 Nov) every minute. One read kept Pulse busy 30 to 40 s (its 10 database connections all in use, up to 27 requests waiting, health check 5 to 20 s), starting at the same second each minute. The gateway gives up at 30 s, so most reads ended in 504; Pulse still finished each one, and the next was asked a minute later.
+- **Now** (`nextMirrorReadDelay` in `server/services/pulse-breakdown-mirror.mjs`): the next read starts no sooner than 5 times the last read's duration after it ended, never sooner than a minute; a failed read doubles the wait for each failure in a row; no wait is longer than 10 minutes. A 30 s read is asked every 3 minutes. A Pulse that answers in a few seconds is read once a minute, as before.
+- `/api/health` `pulseBreakdownCopy` shows `lastTookMs`, `failuresInRow` and `nextReadAt`.
+- Not changed: what the copy answers, the 15 minutes a copy answers on its own, the day an old copy is used when Pulse is down, the note after 5 minutes. While Pulse is slow, a breakdown entered in Pulse reaches a card up to 3 minutes later (it was failing for 3 to 5 minutes at a time before).
+- **Not fixed here, it is in Pulse's code (not on this PC):** the list grows by about 20,000 rows a month and Pulse sends all of it each time. Pulse should send only what changed, or leave closed breakdowns older than the dates cards are entered for out. Until then the read gets slower each month and this pacing only spaces it out.
+- Never read Pulse on a fixed interval again, and never retry a failed read of Pulse sooner than the read before it. `test/pulse-breakdown-mirror.test.mjs` checks it.
+
 # Batch Status Step 1: a shift joins Total batches / shifts only after its own time is over (24 December 2026)
 
 Owner, 24 December 2026, with a photo of the dashboard's Sr 1 Step 1 table at 8:57 pm showing "72 (24 days × 3)" for every site: "you are changing shift every 24 hours. Now we should start changing the shift after the shift timing is over. For example, some shifts are from 5 to 1, 5 a.m. to 1 p.m. So after 1 p.m. that shift should become due. Some are from 4 to 12. So after 12 p.m. that should become due", "merge and make it live".

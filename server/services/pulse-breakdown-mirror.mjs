@@ -5,11 +5,26 @@ import {createHash} from 'node:crypto';
 // Before this, every VLB/ELB card asked Pulse live for its BD hours, through the reviewer's own
 // Pulse sign-in. A slow Pulse (gateway 504), a reviewer whose Pulse sign-in was older than seven
 // days, or a Pulse deploy held cards at "Enter breakdown hours manually because Pulse could not
-// provide them". The server now reads the whole list once a minute in the background and keeps it
+// provide them". The server now reads the whole list in the background (once a minute while Pulse answers quickly) and keeps it
 // in memory and in the database, so card checks read Pulse-II's copy and never wait on Pulse.
 // If Pulse cannot be read, the last good copy keeps answering and its age is shown.
 
 export const PULSE_MIRROR_REFRESH_MS=60_000;
+// The read is paced by how long Pulse takes (26 Dec 2026). The list had grown to 45,000 rows and one
+// read kept Pulse busy for 30 to 40 s; asked again every minute, also after a 504 (Pulse still
+// finishes a read the gateway gave up on), it left Pulse too busy to open its sign-in page, which is
+// Pulse-II's sign-in too. So the next read starts no sooner than PULSE_MIRROR_REST times the last
+// read's duration after it ended (never sooner than a minute), a failed read doubles the wait for
+// each failure in a row, and no wait is longer than PULSE_MIRROR_MAX_WAIT_MS. A Pulse that answers
+// in a few seconds is read once a minute, as before. Never go back to a fixed interval.
+export const PULSE_MIRROR_REST=5;
+export const PULSE_MIRROR_MAX_WAIT_MS=10*60_000;
+/** How long to wait after a read ended before the next one starts. */
+export function nextMirrorReadDelay({tookMs=0,failuresInRow=0,refreshMs=PULSE_MIRROR_REFRESH_MS,maxMs=PULSE_MIRROR_MAX_WAIT_MS}={}){
+ const rest=Math.max(refreshMs,PULSE_MIRROR_REST*Math.max(0,Number(tookMs)||0));
+ const backoff=failuresInRow>0?refreshMs*2**Math.min(failuresInRow,10):0;
+ return Math.min(Math.max(maxMs,refreshMs),Math.max(rest,backoff));
+}
 // A copy younger than this answers on its own; an older one first tries Pulse live.
 export const PULSE_MIRROR_FRESH_MS=15*60_000;
 // The oldest copy still used when Pulse cannot be read at all.
@@ -37,6 +52,8 @@ const tag=(rows,readAt)=>{readTimes.set(rows,readAt);return rows;};
 // used only when no raw reader is given.
 export function createPulseBreakdownMirror({pool,readFeed,readFeedRaw=null,now=Date.now,refreshMs=PULSE_MIRROR_REFRESH_MS,storeMs=PULSE_MIRROR_STORE_MS,log=console}){
  let copy=null,loaded=false,lastAttempt=null,lastError='',refreshing=null,timer=null,started=false,refreshes=0,failures=0,writes=0,unchangedReads=0,parses=0;
+ // The last read of Pulse: how long it took, how many have failed in a row, when the next one is due.
+ let lastTookMs=null,failuresInRow=0,nextAt=null;
  // What the database holds (hash, when written) and a changed list not written yet.
  let storedHash=null,storedAt=null,unstored=null;
  const ensure=async()=>{await pool.query(TABLE);};
@@ -71,7 +88,9 @@ export function createPulseBreakdownMirror({pool,readFeed,readFeedRaw=null,now=D
    lastAttempt=now();
    try{
     await load();
-    const {hash,rows,text}=await readPulse();
+    let answer;
+    try{answer=await readPulse();failuresInRow=0;}catch(e){failuresInRow++;throw e;}finally{lastTookMs=now()-lastAttempt;}
+    const {hash,rows,text}=answer;
     const readAt=now(),changed=hash!==copy?.hash;
     copy={rows:rows||copy.rows,hash,readAt};lastError='';refreshes++;
     if(!changed)unchangedReads++;
@@ -98,14 +117,19 @@ export function createPulseBreakdownMirror({pool,readFeed,readFeedRaw=null,now=D
    return tag(copy.rows,copy.readAt);
   },
   refresh,
-  status(){const age=ageMs();return {enabled:true,readAt:copy?new Date(copy.readAt).toISOString():null,ageSeconds:age==null?null:Math.round(age/1000),rows:copy?.rows.length??0,fresh:age!=null&&age<=PULSE_MIRROR_FRESH_MS,lastAttempt:lastAttempt?new Date(lastAttempt).toISOString():null,lastError,refreshes,failures,writes,unchangedReads,parses,storedAt:storedAt?new Date(storedAt).toISOString():null,storePending:Boolean(unstored)};},
+  status(){const age=ageMs();return {enabled:true,readAt:copy?new Date(copy.readAt).toISOString():null,ageSeconds:age==null?null:Math.round(age/1000),rows:copy?.rows.length??0,fresh:age!=null&&age<=PULSE_MIRROR_FRESH_MS,lastAttempt:lastAttempt?new Date(lastAttempt).toISOString():null,lastError,refreshes,failures,writes,unchangedReads,parses,lastTookMs,failuresInRow,nextReadAt:nextAt?new Date(nextAt).toISOString():null,storedAt:storedAt?new Date(storedAt).toISOString():null,storePending:Boolean(unstored)};},
   async start(){
    if(started)return;started=true;
    await load();
-   const tick=()=>{void refresh().catch(()=>{});};
-   tick();timer=setInterval(tick,refreshMs);timer.unref?.();
+   const tick=async()=>{
+    try{await refresh();}catch{/* kept in lastError */}
+    if(!started)return;
+    const wait=nextMirrorReadDelay({tookMs:lastTookMs??0,failuresInRow,refreshMs});
+    nextAt=now()+wait;timer=setTimeout(tick,wait);timer.unref?.();
+   };
+   void tick();
   },
-  stop(){clearInterval(timer);timer=null;started=false;},
+  stop(){clearTimeout(timer);timer=null;started=false;nextAt=null;},
  };
 }
 
