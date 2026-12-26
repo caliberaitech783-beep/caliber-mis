@@ -7,9 +7,10 @@ import {autoSaveWithBusyRetry,isBusyAutoSaveError,busyAutoSaveStoppedMessage} fr
 const batch={id:'batch',kind:'vehicle'};
 test('confirmed saves update the combined total immediately for corrected and already-valid cards',()=>{
  const cards=['okay','corrected'].map((id,i)=>({id,batch_id:batch.id,ordinal:i+1,status:'review',draft:{totalTrips:999}}));
- const records=cards.map((card,i)=>({id:i+1,book_no:'BOOK-'+i,data:{scanCardId:card.id,scanBatchId:batch.id,totalTrips:i+1,totalWorkingHmr:2,totalRunningKmr:10}}));
+ const records=cards.map((card,i)=>({id:i+1,revision:7,book_no:'BOOK-'+i,data:{scanCardId:card.id,scanBatchId:batch.id,totalTrips:i+1,totalWorkingHmr:2,totalRunningKmr:10}}));
  let rows=cards.map((card,i)=>i===0?applySavedScanCard(card,records[i]):card);
  assert.equal(scanBatchReport(batch,rows).counts.saved,1);
+ assert.equal(rows[0].saved_revision,7,'the editor needs the log book revision immediately after auto-save');
  rows=rows.map((card,i)=>applySavedScanCard(card,records[i]));
  const report=scanBatchReport(batch,rows);assert.equal(report.counts.saved,2);assert.equal(report.counts.pending,0);assert.equal(report.totals.trips,3);
  assert.equal(cards[0].status,'review');

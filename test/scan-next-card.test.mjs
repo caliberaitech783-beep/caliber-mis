@@ -30,7 +30,7 @@ test('successful explicit save advances after persistence and updates the card l
  assert.ok(h.events.findIndex(e=>e[0]==='put')<h.events.findIndex(e=>e[0]==='selected'));
  assert.ok(h.events.findIndex(e=>e[0]==='put')<h.events.findIndex(e=>e[0]==='post'));
  assert.ok(h.events.findIndex(e=>e[0]==='post')<h.events.findIndex(e=>e[0]==='selected'));
- assert.deepEqual(h.events.find(e=>e[0]==='post'),['post','/api/scan-cards/1/auto-save',{revision:2,deferArchive:true}]);
+ assert.deepEqual(h.events.find(e=>e[0]==='post'),['post','/api/scan-cards/1/auto-save',{revision:2,manualSave:true,deferArchive:true}]);
  // The next card opens from the saved log book; the entry is re-read behind the scenes afterwards.
  assert.ok(h.events.findIndex(e=>e[0]==='selected')<h.events.findIndex(e=>e[0]==='load'));
  assert.equal(h.events.filter(e=>e[0]==='load').length,1);
@@ -57,7 +57,7 @@ test('Save & next waits for the draft already saving, then posts its confirmed r
  finish({saved:{revision:3},more:false,switched:false});
  await saving;
  assert.equal(h.events.some(([event])=>event==='put'),false);
- assert.deepEqual(h.events.find(([event])=>event==='post'),['post','/api/scan-cards/1/auto-save',{revision:3,deferArchive:true}]);
+ assert.deepEqual(h.events.find(([event])=>event==='post'),['post','/api/scan-cards/1/auto-save',{revision:3,manualSave:true,deferArchive:true}]);
  assert.deepEqual(h.events.find(([event])=>event==='selected'),['selected','2']);
 });
 
@@ -131,7 +131,7 @@ test('a failed background refresh does not stop saving or reload every entry',as
 test('manual save retries only the locked post with the same revision',async()=>{
  const h=harness({busy:1});await h.run('save');
  assert.equal(h.events.filter(([k])=>k==='put').length,1);
- assert.deepEqual(h.events.filter(([k])=>k==='post').map(e=>e[2]),[{revision:2,deferArchive:true},{revision:2,deferArchive:true}]);
+ assert.deepEqual(h.events.filter(([k])=>k==='post').map(e=>e[2]),[{revision:2,manualSave:true,deferArchive:true},{revision:2,manualSave:true,deferArchive:true}]);
  assert.ok(h.events.some(([k])=>k==='selected'));
  assert.ok(!h.events.some(([k])=>k==='list'));
 });

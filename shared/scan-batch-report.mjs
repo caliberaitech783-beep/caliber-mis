@@ -68,7 +68,7 @@ export function applySavedScanCard(card,record,revision){
  const data=record?.data;
  if(!data||data.scanCardId!==card.id||data.scanBatchId!==card.batch_id)return card;
  if(Number.isSafeInteger(revision)&&revision<card.revision)return card;
- return {...card,revision:Number.isSafeInteger(revision)?revision:card.revision,status:'posted',logbook_id:record.id,book_no:record.book_no,saved_data:data,logbook_deleted_at:null,checks:{errors:[],warnings:[]}};
+ return {...card,revision:Number.isSafeInteger(revision)?revision:card.revision,status:'posted',logbook_id:record.id,book_no:record.book_no,saved_revision:record.revision,saved_data:data,logbook_deleted_at:null,checks:{errors:[],warnings:[]}};
 }
 
 
