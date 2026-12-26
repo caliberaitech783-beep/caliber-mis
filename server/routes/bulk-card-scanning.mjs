@@ -837,13 +837,14 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
     const check=await checkScanCard(c,batch.kind,card,undefined,{enforceEmployeeSite:req.logBookScope.sites!==null,context:batch.expected_context,masters});
     const issueOptions=await scanIssueOptions(c,batch,issueMasters,masters.attach);
     if(!canAutoSaveScanCard({...card,checks:check},batch.kind,issueOptions,isLmvScan(batch)))fail('Correct the card before saving: '+[...new Set([...check.errors,...check.warnings,...Object.values(manualScanIssues(card.draft,batch.kind,card.raw_fields,issueOptions,isLmvScan(batch)))])].join(' '),409);
-    const data={...check.data,...scanSheetField(batch,card.draft),meterCorrectionHistory:card.raw_fields?.meterCorrectionHistory||[],scanCardNumber:check.number||null,scanCardId:card.id,scanBatchId:batch.id,scanEntrySource:card.raw_fields?.entrySource||undefined,scanSaveMode:'automatic-validation',autoSavedBy:actor,autoSavedAt:new Date().toISOString()};
+    const scanSaveMode=req.body.manualSave===true||card.raw_fields?.correctionPending?'manual':'automatic-validation';
+    const data={...check.data,...scanSheetField(batch,card.draft),meterCorrectionHistory:card.raw_fields?.meterCorrectionHistory||[],scanCardNumber:check.number||null,scanCardId:card.id,scanBatchId:batch.id,scanEntrySource:card.raw_fields?.entrySource||undefined,scanSaveMode,...(scanSaveMode==='automatic-validation'?{autoSavedBy:actor,autoSavedAt:new Date().toISOString()}:{})};
     const hours={readHours:lockedReadHours(input=>readHours({...input,client:c}),prefetched),actor};
     await applyBreakdownHours(data,hours);
     if(data.breakdownHours===null&&(!isLmvScan(batch)||data.masterShiftStart))fail('Pulse BD hours unavailable. Enter BD hours manually to finish automatic saving.',409);
     const sheetTarget=scanBookKind(batch)==='vehicle'?await findVlbSheetTarget(c,data):null;
     record=sheetTarget?await joinVlbCardSheet(c,sheetTarget,data,{actor,applyHours:joined=>applyBreakdownHours(joined,hours)}):await insertLogBook(c,scanBookKind(batch),data,card.id,actor);
-    await c.query("UPDATE mis_scan_cards SET status='posted',logbook_id=$1,revision=revision+1,checked_by=$2,checked_at=NOW(),draft=$4::jsonb WHERE id=$3",[record.id,actor,card.id,JSON.stringify(encodeScanJson({...card.draft,scanSaveMode:'automatic-validation',meterReviewFields:[],extractionReviewFields:[]}))]);
+    await c.query("UPDATE mis_scan_cards SET status='posted',logbook_id=$1,revision=revision+1,checked_by=$2,checked_at=NOW(),draft=$4::jsonb WHERE id=$3",[record.id,actor,card.id,JSON.stringify(encodeScanJson({...card.draft,scanSaveMode,meterReviewFields:[],extractionReviewFields:[]}))]);
    }
    await c.query('COMMIT');
   }catch(e){await c.query('ROLLBACK');if(e.code==='23505')fail('Duplicate card detected. This card was not saved.',409);throw e}finally{c.release()}
