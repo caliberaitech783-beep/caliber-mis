@@ -209,6 +209,16 @@ export async function undoCaliberCorrection(client,correction,{by,byName='',at=n
  return {undone:true,bookNo:card.book_no,from:text(data.caliberId),fromName:text(data.employeeName),to:patch.caliberId,toName:patch.employeeName};
 }
 
+export function createJudgeMasters(read){
+ let last;
+ return async()=>{
+  const {rows:masters,masterRevision}=await read();
+  if(masterRevision!=null&&last?.masterRevision===masterRevision)return last;
+  const masterLines=new Map(masters.filter(row=>EMPLOYEE_LISTS.includes(row.master_name)).map(row=>[String(row.id),row]));
+  return last={masters,masterLines,masterRevision};
+ };
+}
+
 // hrPunches: ({from,to}) => HR Pulse's machine punches (Caliber Punch Re-check); a test passes its own.
 export function registerCaliberRecheck(app,{pool,requireSession,requireAdministrator,getSiteScope=async session=>logBookSiteScope(session),readMasters=client=>readScanMasters(client,SCAN_MASTER_NAMES),hrPunches=createHrEmployeeSync({pool}).biometricPunches}){
  let schema=null;
@@ -227,17 +237,26 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
 
  // Every card of the dates judged once: the listed ones (with an error), the counts per site, and who a card counts
  // ('number|date': the driver stands, or the card was confirmed right). Shared by the re-check and the punch re-check.
+ // Each dashboard date reads the revision afresh. Reuse just the master
+ // array and its derived indexes for unchanged revisions, never card results.
+ const judgeMasters=createJudgeMasters(()=>readMasters(pool));
  const judgeDays=async(scope,from,to)=>{
-  const [masters,cards,picks,kept,done]=await Promise.all([readMasters(pool).then(result=>result.rows),activeBookReader(pool).query(RECHECK_CARDS_SQL,[from,to]).then(result=>result.rows),activeBookReader(pool).query(PENDING_SQL).then(result=>result.rows),activeBookReader(pool).query(CONFIRMED_OF_DATES_SQL,[from,to]).then(result=>result.rows),activeBookReader(pool).query(CORRECTED_OF_DATES_SQL,[from,to]).then(result=>result.rows)]);
+  const [{masters,masterLines},cards,picks,kept,done]=await Promise.all([judgeMasters(),activeBookReader(pool).query(RECHECK_CARDS_SQL,[from,to]).then(result=>result.rows),activeBookReader(pool).query(PENDING_SQL).then(result=>result.rows),activeBookReader(pool).query(CONFIRMED_OF_DATES_SQL,[from,to]).then(result=>result.rows),activeBookReader(pool).query(CORRECTED_OF_DATES_SQL,[from,to]).then(result=>result.rows)]);
   const waiting=new Map(picks.map(row=>[String(row.logbook_id),row])),right=new Map(kept.map(row=>[String(row.logbook_id),row])),changed=new Set(done.map(row=>String(row.logbook_id))),corrections=new Map(done.map(row=>[String(row.logbook_id),row])),adoptedCorrections=[],adoptedConfirmations=[],sites=new Map(),listed=[],standing=new Map(),all=[];
-  const masterLines=new Map(masters.filter(row=>EMPLOYEE_LISTS.includes(row.master_name)).map(row=>[String(row.id),row]));
+
   // Who a card counts, with the card: number|date -> the cards (Caliber Punch Re-check shows them on the person's line).
   const numberOfRow=row=>employeeNumber(row.caliber_id)||recordNumberOf(masterLines.get(String(row.employee_id))?.record_data);
   // Every judged card, compact (the trip cards view of Caliber Punch Re-check, shared/caliber-card-recheck.mjs).
   const keep=(row,key,label,status,error=null)=>all.push({id:String(row.id),book:kindLabel(row.book_type),kind:row.book_type==='equipment'?'equipment':'vehicle',bookNo:row.book_no,door:row.door,date:row.date,shift:shiftOf(row),siteKey:key,site:label,number:numberOfRow(row),savedId:row.caliber_id,savedName:row.employee_name,scanCardId:row.scan_card_id||'',status,error});
   const counts=row=>{const number=numberOfRow(row);if(!number)return;const key=number+'|'+row.date;(standing.get(key)||standing.set(key,[]).get(key)).push({id:String(row.id),book:kindLabel(row.book_type),bookNo:row.book_no,door:row.door,site:displaySiteName(row.site)||row.site,shift:shiftOf(row)});};
   let judged=0,confirmed=0,corrected=0;
+  let yieldAt=performance.now()+8;
   for(const row of cards){
+   // No transaction or checked-out connection while processing these rows.
+   if(performance.now()>=yieldAt){
+    await new Promise(resolve=>setImmediate(resolve));
+    yieldAt=performance.now()+8;
+   }
    if(!siteAllowed(scope,row.site))continue;
    judged++;
    const key=canonicalSiteName(row.site)||row.site;
@@ -251,7 +270,7 @@ export function registerCaliberRecheck(app,{pool,requireSession,requireAdministr
    // Adopt the missing November baseline beside the original audit row. The
    // original actor/time and correction chain remain unchanged and readable.
    let confirmedForm=false,correctedForm=false;
-   if(!verdict||canConfirmSaved(verdict)){
+   if((priorConfirmation||priorCorrection)&&(!verdict||canConfirmSaved(verdict))){
     const context=formAClearanceContext(masters,facts);
     const holds=(history,source,pending)=>{
      if(!history)return false;

@@ -747,3 +747,17 @@ test('a day read in the last five minutes is kept for the dashboard, for the log
  assert.equal(keptRecheckAnswer('','2026-11-20',t0),null,'nothing is kept without a login or a dated answer');
  forgetRecheckAnswers();assert.equal(keptRecheckAnswer('b','2026-11-20',t0+150_000),null);
 });
+import {createJudgeMasters} from '../server/routes/caliber-recheck.mjs';
+test('successive dashboard days reuse indexes only while the master revision is known and unchanged',async()=>{
+ let revision='1',reads=0;
+ const read=createJudgeMasters(async()=>({masterRevision:revision,rows:[{id:7,master_name:'Employee master',record_data:{name:'person '+(++reads)}}]}));
+ const first=await read();
+ assert.equal((await read()).masters,first.masters);
+ assert.equal(reads,2);
+ revision='2';
+ const updated=await read();
+ assert.notEqual(updated.masters,first.masters);
+ assert.equal(updated.masterLines.get('7').record_data.name,'person 3');
+ revision=null;
+ assert.notEqual((await read()).masters,(await read()).masters);
+});
