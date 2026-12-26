@@ -15,7 +15,8 @@ test('the Drill Log Book has the Fetch box for a driver of another site',()=>{
  assert.match(field,/location=\{form\.location\}/,'the card site decides');
  assert.match(field,/bookDate=\{form\.bookDate\}/,'the one-date OTP is for the card date');
  assert.doesNotMatch(field,/scanMode/,'a manual card is not judged as a scan');
- assert.match(field,/disabled=\{Boolean\(initialRecord\)\|\|saving/,'a saved card keeps its operator, as the drop-down does');
+ // A saved card's operator can be changed since 26 Dec 2026 (test/dlb-full-edit.test.mjs), so the Fetch box is open on an edit, as the drop-down is.
+ assert.match(field,/disabled=\{saving\|\|!form\.location/,'open on a saved card too, as the drop-down is');
 });
 
 test('the fetched person is put on the card only when the site list of that date carries him',()=>{

@@ -182,6 +182,14 @@ export function normalizeLogBook(kind,input={},{manualEntry=false,noTrips=false,
  if(!assetId||!employeeId&&!nonWorking||!shiftId&&!optionalShift)fail('Select an asset, employee and shift from their masters.');
  const faulty=waivedMeters(input),hmrFaulty=faulty.has('Hmr'),kmrFaulty=faulty.has('Kmr');
  const openingHmr=number(input.openingHmr,'Opening HMR',{signed:true,optional:nonWorking||optionalHmr||hmrFaulty})??(optionalHmr||hmrFaulty?null:0),closingHmr=number(input.closingHmr,'Closing HMR',{signed:true,optional:nonWorking||optionalHmr||hmrFaulty})??(optionalHmr||hmrFaulty?null:openingHmr);
+ // An ELB never holds a negative HMR or negative working hours (MIS, 26 Dec 2026): every ELB save comes through here
+ // (ELB Manual, a scanned job card, an edit of a saved ELB, Request correction), so no path can save one. A VLB / LMV
+ // is refused by shiftMeterIssues below; a meter approved as not working keeps its readings as written.
+ if(kind==='equipment'&&!hmrFaulty){
+  if(openingHmr!==null&&openingHmr<0)fail('Opening HMR cannot be negative. Enter the reading from the job card.');
+  if(closingHmr!==null&&closingHmr<0)fail('Closing HMR cannot be negative. Enter the reading from the job card.');
+  if(openingHmr!==null&&closingHmr!==null&&closingHmr<openingHmr)fail(`Closing HMR ${closingHmr} is below opening HMR ${openingHmr}. Negative working hours cannot be saved. Check both readings on the job card.`);
+ }
  const handoverHmr=kind==='equipment'?number(input.handoverHmr,'Handover HMR',{optional:true}):null;
 const openingKmr=vehicle?number(input.openingKmr,'Opening KMR',{signed:true,optional:kmrFaulty}):null,closingKmr=vehicle?number(input.closingKmr,'Closing KMR',{signed:true,optional:kmrFaulty}):null;
 if(vehicle){const limits=Object.entries(shiftMeterIssues(input,meterKind)).filter(([key])=>!hmrFaulty||!key.toLowerCase().includes('hmr')).filter(([key])=>!kmrFaulty||!key.toLowerCase().includes('kmr')).map(([,issue])=>issue);if(limits.length)fail(limits.join(' '));}
@@ -747,6 +755,43 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
   try{
    await ensure();if(!/^\d+$/.test(req.params.id))fail('Invalid Drill Log Book.',400);
    const approval=await attachMeterFaultApproval(pool,{...(req.body||{}),bookKind:'dlb'});const data=normalizeDrillLogBook({...req.body,meterFaultApproval:approval});requireLogBookSite(req.logBookScope,data.location);
+   // Every field of a saved DLB can be corrected except its batch, site and date (MIS, 26 Dec 2026). A rig, operator,
+   // shift, Day / Night or Work Order that changes passes the checks a new card passes; one that stays is not judged
+   // again, so a card whose drill or operator has since left the site can still be edited. The masters are read before
+   // the transaction; the revision check below makes the locked card the one compared here.
+   const before=(await activeBookReader(pool).query("SELECT asset_id,site,data FROM mis_log_books WHERE id=$1 AND book_type='dlb' AND deleted_at IS NULL",[req.params.id])).rows[0];
+   if(!before)fail('Drill Log Book is unavailable.',404);requireLogBookSite(req.logBookScope,before.site);
+   const was=before.data||{},differs=(next,old)=>String(next??'')!==String(old??'');
+   const changed={asset:differs(data.assetId,before.asset_id),employee:differs(data.employeeId,was.employeeId),shift:differs(data.shiftId,was.shiftId),period:differs(data.shiftPeriod,was.shiftPeriod),workOrder:differs(data.workOrderId||'',was.workOrderId||'')};
+   const names={};let newShift=null;
+   if(Object.values(changed).some(Boolean)){
+    if(data.bookDate!==was.bookDate||canonicalSiteName(data.location)!==canonicalSiteName(before.site))fail('The DLB must retain its batch, site and date.',409);
+    const masters=(await pool.query('SELECT id,master_name,record_data FROM master_records WHERE id=ANY($1::bigint[])',[[data.assetId,data.employeeId,data.shiftId,...(data.workOrderId?[data.workOrderId]:[])]])).rows;
+    if(changed.asset){
+     const asset=masters.find(row=>String(row.id)===String(data.assetId)&&row.master_name==='Equipment master')?.record_data;
+     if(!asset||!isDrillMachine(asset))fail('Select a drill machine from the Equipment Master.');
+     const entryMasters=(await pool.query('SELECT id,master_name,record_data FROM master_records WHERE master_name=ANY($1::text[])',[['Equipment master','Vehicle transfers']])).rows;
+     const entryTransfers=await readEntryTransfers(pool,pulseMasterSync,entryMasters.filter(row=>row.master_name==='Vehicle transfers').map(row=>row.record_data),{allowLocalFallback:true});
+     const dated=attachTransferHistory(entryMasters.filter(row=>row.master_name==='Equipment master').map(row=>({...row.record_data,id:String(row.id)})),entryTransfers).find(row=>row.id===String(data.assetId));
+     requireEntrySiteOnDate(dated||{...asset,id:String(data.assetId)},dated?.transferHistory||[],data.location,data.bookDate);
+     Object.assign(names,{rigNo:text(asset.door||asset.doorNo||equipmentDoorNumber(asset)),rigName:text(asset.equipmentName||asset.equipment||asset.name||asset.group)});
+    }
+    if(changed.employee){
+     const employee=masters.find(row=>String(row.id)===String(data.employeeId)&&['Users & employees','C-Dir Employee master','ERP Employee master','Employee master'].includes(row.master_name))?.record_data;
+     if(!employee||!employeeAtLocation(employee,data.location,data.bookDate))fail('Select an operator assigned to this location.');
+     Object.assign(names,{operatorName:text(employee.employee||employee.name||employee.login),caliberId:employeeCode(employee)});
+    }
+    if(changed.shift||changed.period){
+     newShift=masters.find(row=>String(row.id)===String(data.shiftId)&&row.master_name==='Shift Master')?.record_data;
+     if(!newShift||canonicalSiteName(newShift.site||newShift.siteName)!==canonicalSiteName(data.location))fail('Select a shift assigned to this location.');
+     names.shiftName=text(newShift.shiftName||newShift.name||newShift.shift);
+    }
+    if(changed.workOrder){
+     let workOrder=null;
+     if(data.workOrderId){const row=masters.find(item=>String(item.id)===String(data.workOrderId)&&woNames.includes(item.master_name));workOrder=row?.record_data;if(!workOrder||!matchingWorkOrders([{...workOrder,id:String(row.id)}],data.location,data.bookDate).length)fail('Select an active Work Order for this location and date.');}
+     names.workOrderContract=workOrder?woNumber(workOrder):'';
+    }
+   }
    client=await pool.connect();await client.query('BEGIN');await lockVlbBatchWrites(client);
    const record=(await activeBookReader(client).query("SELECT * FROM mis_log_books WHERE id=$1 AND book_type='dlb' AND deleted_at IS NULL FOR UPDATE",[req.params.id])).rows[0];
    if(!record)fail('Drill Log Book is unavailable.',404);requireLogBookSite(req.logBookScope,record.site);
@@ -755,9 +800,21 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
    if(!batch||batch.closed_at||batch.stage!=='dlb_open'&&!batchStagesFree())fail(batchStagesFree()?'This batch is closed. Reopen it before changing DLB entries.':'DLB entries can be edited only while DLB is open.',409);
    const prior=record.data||{};
    if(String(data.batchId)!==String(batch.id)||data.bookDate!==prior.bookDate||canonicalSiteName(data.location)!==canonicalSiteName(record.site))fail('The DLB must retain its batch, site and date.',409);
-   if([data.assetId,data.employeeId,data.shiftId,String(data.workOrderId||''),data.shiftPeriod].join('|')!==[Number(record.asset_id),Number(prior.employeeId),Number(prior.shiftId),String(prior.workOrderId||''),prior.shiftPeriod].join('|'))fail('Rig, operator, shift and shift hours cannot be changed after saving. Delete the entry and create a new one.',409);
-   const next={...prior,...data,rigNo:prior.rigNo,rigName:prior.rigName,operatorName:prior.operatorName,caliberId:prior.caliberId,shiftName:prior.shiftName,workOrderContract:prior.workOrderContract};
-   const saved=(await client.query("UPDATE mis_log_books SET data=$1::jsonb,updated_at=NOW(),revision=revision+1 WHERE id=$2 RETURNING id,book_no,book_type,data,revision,created_at,updated_at",[JSON.stringify(next),record.id])).rows[0];
+   const next={...prior,...data,rigNo:prior.rigNo,rigName:prior.rigName,operatorName:prior.operatorName,caliberId:prior.caliberId,shiftName:prior.shiftName,workOrderContract:prior.workOrderContract,...names,requestKey:prior.requestKey};
+   if(changed.shift||changed.period){
+    if(!drillShiftEntryAllowed(newShift,batch.shift,data.shiftPeriod))fail('Select the shift belonging to this batch.',409);
+    const periodIssue=drillBatchShiftIssue(data.shiftPeriod,batch.shift,{site:batch.site});if(periodIssue)fail(periodIssue,409);
+   }
+   // One person, one site per date and shift: asked again when the person or the shift is another one.
+   if(changed.employee||changed.shift||changed.period)await assertOneSitePerShift(client,{...next,bookShiftCode:batch.shift},record.id);
+   if(changed.asset||changed.shift||changed.period){
+    const duplicate=(await activeBookReader(client).query("SELECT l.book_no FROM mis_log_books l WHERE l.book_type='dlb' AND l.deleted_at IS NULL AND l.id<>$6 AND l.book_date=$1 AND l.site=$2 AND l.asset_id=$3 AND (l.data->>'shiftPeriod'=$4 OR (COALESCE(l.data->>'shiftPeriod','')='' AND l.data->>'shiftId'=$5)) AND NOT EXISTS(SELECT 1 FROM mis_dlb_batch_entries e JOIN mis_vlb_batches b ON b.id=e.batch_id WHERE e.logbook_id=l.id AND b.deleted_at IS NOT NULL) LIMIT 1",[prior.bookDate,record.site,data.assetId,data.shiftPeriod,String(data.shiftId),record.id])).rows[0];
+    if(duplicate)fail(`A Drill Log Book already exists for this rig, date and drill shift: ${duplicate.book_no}.`,409);
+   }
+   // What the card held before a rig, operator, shift or Work Order change, with who changed it and when.
+   const moved=Object.entries({rigNo:changed.asset,operatorName:changed.employee,caliberId:changed.employee,shiftName:changed.shift,shiftPeriod:changed.period,workOrderContract:changed.workOrder}).filter(([,yes])=>yes).map(([key])=>key);
+   if(moved.length)next.identityChanges=[...(Array.isArray(prior.identityChanges)?prior.identityChanges:[]).slice(-19),{by:req.session.login||req.session.name,at:new Date().toISOString(),from:Object.fromEntries(moved.map(key=>[key,prior[key]??''])),to:Object.fromEntries(moved.map(key=>[key,next[key]??'']))}];
+   const saved=(await client.query("UPDATE mis_log_books SET data=$1::jsonb,asset_id=$3,updated_at=NOW(),revision=revision+1 WHERE id=$2 RETURNING id,book_no,book_type,data,revision,created_at,updated_at",[JSON.stringify(next),record.id,data.assetId])).rows[0];
    await client.query('UPDATE mis_dlb_batch_entries SET snapshot=$1::jsonb WHERE logbook_id=$2',[JSON.stringify(saved),record.id]);
    await client.query('COMMIT');client.release();client=null;res.json(saved);
   }catch(error){if(client)await client.query('ROLLBACK').catch(()=>{});if(error.status)return res.status(error.status).json({error:error.message});next(error)}finally{client?.release()}
