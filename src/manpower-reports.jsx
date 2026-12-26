@@ -20,6 +20,7 @@ import './manpower-reports.css';
 import OtReviewDialog from './ot-review-dialog.jsx';
 // OT & Multiple Duties works its steps out in the browser, from its reading (6 Dec 2026; it asked the server from 4 Dec).
 import {useOtSteps} from './ot-steps-browser.mjs';
+import OtherSiteDuties from './other-site-duties.jsx';
 
 const views=[['manpower','Manpower by Category'],['manpower-reconciliation','Manpower by Category Reconciliation'],['employee','Shift Performance'],['attendance','Shift Attendance Equipment Wise'],['ot','OT & Multiple Duties'],['attendance-batch','Attendance Batch-wise'],['attendance-month','Attendance Month-wise'],['attendance-site-sheet','Site Sheet vs Trip Card'],['attendance-sheet','Attendance Sheet Mismatch'],['attendance-trip-bio','Trip Card vs Bio-punch']];
 // MIS-HR OT Report (owner, 28 Nov 2026): two tabs, Payroll (locked days) and Live (every saved card).
@@ -868,6 +869,8 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
     {!otReady?null:shiftWise?otShiftOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,sites:otSites,osPick,setOsPick,logBook:otLogBook,setLogBook,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox}):otOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,sites:otSites,otPick,setOtPick,logBook:otLogBook,setLogBook,tally,tallyKey,tallySite,driverOpen,setDriverOpen,historyBox,review:{open:openReview},askDayFile})}
     {reviewRow&&(reviewLinked.id===reviewRow.id&&reviewLinked.lines?<OtReviewDialog session={session} row={reviewRow} lines={reviewLinked.lines} onClose={()=>setReviewRow(null)} onResolved={()=>setReviewRun(n=>n+1)}/>
      :<p role={reviewLinked.error?'alert':'status'} className="mp-notice">{reviewLinked.error||'Reading the linked duties of this REVIEW row…'} <button type="button" onClick={()=>setReviewRow(null)}>Close</button></p>)}
+    {/* Duties at another site (MIS, 26 Dec 2026): read apart, under the steps; it changes none of their figures. */}
+    <OtherSiteDuties session={session} filters={filters} refresh={refresh} ReportSection={ReportSection}/>
    </>:reportId==='manpower-reconciliation'?<>
     {reconciliationOverview({stepSorts,setStepSorts,report,filters,query,ReportSection,sites:otSites,rcPick,setRcPick})}
    </>:reportId==='employee'?<>

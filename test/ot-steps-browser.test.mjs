@@ -105,7 +105,7 @@ async function screen(initial,{effects=false,...extra}={}){
  const {code}=await transformWithOxc(source.replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function'),'manpower-reports.jsx',{jsx:{runtime:'classic'}});
  const slots=[...initial],ran=[],refs=[];let cursor=0,effectAt=0,refAt=0;
  const useEffect=(effect,deps)=>{const i=effectAt++,before=ran[i];if(before&&deps&&before.length===deps.length&&deps.every((value,k)=>Object.is(value,before[k])))return;ran[i]=deps||null;effect();};
- const environment={...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement('table',rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,compactLogBookLabel,canonicalSiteName,OPERATIONAL_START:'2026-11-01',monthStartDate:d=>d.slice(0,8)+'01',React,
+ const environment={...filterOptions,...otUnits,TableSmartPrint,ActionsTable:({exportTitle,printTitle,recordDateFilter,preserveColumnOrder,showRowNumbers,...rest})=>React.createElement('table',rest),SortableHeader,sortRowsBlanksLast,StepBackButton:()=>null,OtherSiteDuties:()=>null,compactLogBookLabel,canonicalSiteName,OPERATIONAL_START:'2026-11-01',monthStartDate:d=>d.slice(0,8)+'01',React,
   OtReviewDialog,useRef:effects?initial=>refs[refAt++]||={current:initial}:()=>({current:null}),useEffect:effects?useEffect:()=>{},useMemo:fn=>fn(),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>slots[i]=typeof value==='function'?value(slots[i]):value];},...extra};
  const render=new Function(...Object.keys(environment),code+';return ManpowerReports')(...Object.values(environment));
  const view=(props={})=>{cursor=0;effectAt=0;refAt=0;return render({session:{token:'test'},reportId:'ot',onSelect:()=>{},ReportSection,...props});};
@@ -240,7 +240,7 @@ test('the screen uses the browser steps, and the hook answers as the screen draw
  const route=readFileSync(new URL('../server/routes/manpower-report-api.mjs',import.meta.url),'utf8');
  assert.match(route,/const forSteps=req\.query\.parts==='steps',fresh=forSteps&&req\.query\.fresh==='1';/,'fresh is taken only with parts=steps');
  assert.match(route,/readOtWeeks\(fresh\?\{query,logBookScope:req\.logBookScope\}:req,filters,timing,\{forSteps,fresh\}\)/,'the lane key leaves fresh out');
- assert.match(route,/\},reading\|\|forSteps\?\{refresh:fresh\}:\{\}\);/,'a fresh read takes neither the kept answer nor a read already running');
+ assert.match(route,/\},reading\|\|forSteps\|\|otherSite\?\{refresh:fresh\}:\{\}\);/,'a fresh read takes neither the kept answer nor a read already running');
  const hook=readFileSync(new URL('../src/ot-steps-browser.mjs',import.meta.url),'utf8');
  assert.match(hook,/busy:false,error:''/,'never busy: nothing is waited for');
  assert.doesNotMatch(hook,/ot-steps'|method:'POST'/,'the hook posts nothing');
