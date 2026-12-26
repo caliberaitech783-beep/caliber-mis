@@ -1,3 +1,14 @@
+# Pulse's breakdown list is read at Pulse's own pace (26 December 2026)
+
+User (MIS), 26 December 2026, with the Pulse sign-in page (`pulse.cmll.in/?login=mis`) answering 504 "The service behind this page isn't responding to Azure Front Door": "fix this issue so it does not repeat again".
+
+- **Cause, read on both servers' `/api/health` that hour.** Pulse-II signs in through Pulse, and Pulse was too busy to answer. Every Pulse-II server asked Pulse for its whole breakdown list (45,437 rows; 26,000 on 24 Nov) every minute. One read kept Pulse busy 30 to 40 s (its 10 database connections all in use, up to 27 requests waiting, health check 5 to 20 s), starting at the same second each minute. The gateway gives up at 30 s, so most reads ended in 504; Pulse still finished each one, and the next was asked a minute later.
+- **Now** (`nextMirrorReadDelay` in `server/services/pulse-breakdown-mirror.mjs`): the next read starts no sooner than 5 times the last read's duration after it ended, never sooner than a minute; a failed read doubles the wait for each failure in a row; no wait is longer than 10 minutes. A 30 s read is asked every 3 minutes. A Pulse that answers in a few seconds is read once a minute, as before.
+- `/api/health` `pulseBreakdownCopy` shows `lastTookMs`, `failuresInRow` and `nextReadAt`.
+- Not changed: what the copy answers, the 15 minutes a copy answers on its own, the day an old copy is used when Pulse is down, the note after 5 minutes. While Pulse is slow, a breakdown entered in Pulse reaches a card up to 3 minutes later (it was failing for 3 to 5 minutes at a time before).
+- **Not fixed here, it is in Pulse's code (not on this PC):** the list grows by about 20,000 rows a month and Pulse sends all of it each time. Pulse should send only what changed, or leave closed breakdowns older than the dates cards are entered for out. Until then the read gets slower each month and this pacing only spaces it out.
+- Never read Pulse on a fixed interval again, and never retry a failed read of Pulse sooner than the read before it. `test/pulse-breakdown-mirror.test.mjs` checks it.
+
 # Opening a scan entry: more read slots, opens first, and it tries again by itself (24 December 2026)
 
 User (MIS), 24 December 2026, with VLB Scan of Gauri Pauni OB 2nd (20 Dec, 170 scan cards in six entries) showing "The scan entry is taking longer than usual to open because the server is busy ... Click the entry again to retry": "fix this issue so it does not repeat again".

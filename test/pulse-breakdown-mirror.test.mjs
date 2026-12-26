@@ -148,3 +148,50 @@ test('the server reads the list as bytes through either Pulse connection',()=>{
  assert.match(sync,/authorizedRequest\('\/api\/requests',\{raw:true\}\)/);
  assert.match(sync,/sharedSignIn\.request\('breakdown-mirror',\{\},null,\{menu:'Pulse Master Sync',raw:true\}\)/);
 });
+
+// 26 Dec 2026: Pulse's sign-in page answered 504 because the whole list (45,000 rows, 30 to 40 s of
+// Pulse's time) was asked for again every minute, also after a read had failed.
+test('the next read waits five times as long as Pulse took, and longer after each failed read',async()=>{
+ const {nextMirrorReadDelay,PULSE_MIRROR_MAX_WAIT_MS}=await import('../server/services/pulse-breakdown-mirror.mjs');
+ assert.equal(nextMirrorReadDelay({tookMs:2_000}),60_000,'a quick Pulse is read once a minute, as before');
+ assert.equal(nextMirrorReadDelay({tookMs:12_000}),60_000);
+ assert.equal(nextMirrorReadDelay({tookMs:30_000}),150_000,'a 30 s read rests Pulse for 150 s');
+ assert.equal(nextMirrorReadDelay({tookMs:30_000,failuresInRow:1}),150_000);
+ assert.equal(nextMirrorReadDelay({tookMs:30_000,failuresInRow:2}),240_000);
+ assert.equal(nextMirrorReadDelay({tookMs:30_000,failuresInRow:3}),480_000);
+ assert.equal(nextMirrorReadDelay({tookMs:30_000,failuresInRow:9}),PULSE_MIRROR_MAX_WAIT_MS,'never longer than ten minutes');
+ assert.equal(nextMirrorReadDelay({tookMs:500_000}),PULSE_MIRROR_MAX_WAIT_MS);
+ assert.equal(nextMirrorReadDelay({tookMs:1_000,failuresInRow:1}),120_000,'a quick failure is not asked again within the minute');
+});
+
+test('a slow or failing Pulse is asked less often by the running copy, and a recovered one every minute again',async t=>{
+ t.mock.timers.enable({apis:['setTimeout','Date'],now:Date.parse('2026-12-26T06:30:00Z')});
+ const pool=fakePool();const starts=[];let took=30_000,fail=false;
+ const mirror=createPulseBreakdownMirror({pool,readFeedRaw:()=>new Promise((resolve,reject)=>{starts.push(Date.now());setTimeout(()=>fail?reject(new Error('Pulse request failed (504).')):resolve('[{"ref":"BD1"}]'),took);})});
+ const settle=async()=>{for(let i=0;i<20;i++)await new Promise(setImmediate);};
+ const run=async ms=>{for(let done=0;done<ms;done+=1_000){t.mock.timers.tick(1_000);await settle();}};
+ await mirror.start();await settle();
+ await run(12*60_000);
+ const gaps=starts.slice(1).map((at,i)=>at-starts[i]);
+ assert.ok(gaps.length>=3&&gaps.every(gap=>gap===180_000),'a 30 s read is started every three minutes, not every minute: '+gaps);
+ assert.equal(mirror.status().lastTookMs,30_000);assert.equal(mirror.status().failuresInRow,0);
+ assert.ok(mirror.status().nextReadAt);
+ fail=true;const from=starts.length;
+ await run(40*60_000);
+ const failing=starts.slice(from).map((at,i)=>at-starts[from+i-1]);
+ assert.ok(failing.length<=8,'forty minutes of 504s cost Pulse at most eight reads, not forty: '+failing.length);
+ assert.equal(Math.max(...failing),10*60_000+30_000);
+ assert.ok(mirror.status().failuresInRow>=3);
+ assert.deepEqual(await mirror.read({maxAgeMs:24*60*60_000}),[{ref:'BD1'}],'the last good copy still answers');
+ fail=false;took=2_000;await run(11*60_000);const back=starts.length;
+ await run(5*60_000);
+ const quick=starts.slice(back).map((at,i)=>at-starts[back+i-1]);
+ assert.ok(quick.length>=4&&quick.every(gap=>gap===62_000),'a Pulse that answers in 2 s is read every minute again: '+quick);
+ assert.equal(mirror.status().failuresInRow,0);
+ mirror.stop();
+});
+
+test('the copy never reads Pulse on a fixed interval',()=>{
+ const source=readFileSync(new URL('../server/services/pulse-breakdown-mirror.mjs',import.meta.url),'utf8');
+ assert.doesNotMatch(source,/setInterval\(/);
+});
