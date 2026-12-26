@@ -13,6 +13,9 @@ import {directLane,reportKey} from '../services/report-lane.mjs';
 import {sheetCut} from '../../shared/site-sheet-cut.mjs';
 import {sheetLoginCut} from '../rules/site-sheet-login.mjs';
 import {OT_STEP_FIELDS} from '../../shared/ot-steps.mjs';
+import {OTHER_SITE_PEOPLE_FIELDS} from '../../shared/other-site-duties.mjs';
+import {hrDeputations} from '../../shared/hr-deputations.mjs';
+import {withoutRowSecurityRequest} from '../services/row-security.mjs';
 import {SHEET_MAX_PEOPLE} from '../../shared/attendance-sheet-check.mjs';
 import {buildReportInWorker} from '../services/report-build-pool.mjs';
 import {requireHrAttendance} from './hr-attendance-access.mjs';
@@ -303,7 +306,9 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // viewWeeks: the store of the four Manpower views' weeks (Stage 2, 4 Dec 2026).
  // scopes: where each open notes the site list it was made with (server/services/report-scopes.mjs), for the 4 a.m. warm.
  // weekWaitMs: how long a read waits for a week another read is building before it builds the week itself (buildingWeeks).
- prebuild=reportPrebuildEnabled(),keep=prebuild,clock=Date.now,viewWeeks=prebuild?answerCache:null,scopes=null,rulesVersion=MANPOWER_RULES.version,weekWaitMs=90_000}){
+  // asServer: runs a read outside the caller's login (row security), for the every-site read of Duties at another site;
+ // otherSiteDeputations: HR Pulse's "Working at another site" entries the server holds.
+ prebuild=reportPrebuildEnabled(),keep=prebuild,clock=Date.now,viewWeeks=prebuild?answerCache:null,scopes=null,rulesVersion=MANPOWER_RULES.version,weekWaitMs=90_000,asServer=withoutRowSecurityRequest,otherSiteDeputations=async()=>hrDeputations()}){
  // The master lists, narrowed to the fields the reports read only while Stage 2 is on (createKeptMasters).
  keptMasters??=createKeptMasters({narrow:prebuild});
  // A date (or a week ending on it) kept in memory: every date with Stage 2 on; with it off, only those before yesterday.
@@ -434,7 +439,10 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
  // again and the presses after it use that plan. Its lane key holds the filters (the press's are in its body).
  // forSteps (view=ot&parts=steps): the answer with only the fields the OT steps read, for a browser that works them out.
  // fresh with forSteps (Refresh on the screen): the lane reads again and keeps this answer in place of the one it held.
- const readOtWeeks=(req,filters,timing={},{piecesOnly=false,reading=false,fresh=false,forSteps=false}={})=>lane.run(reportKey(reading?'manpower-ot-reading':piecesOnly?'manpower-ot-pieces':forSteps?'manpower-ot-steps':'manpower-ot',req,{filters}),async()=>{
+ // otherSite ({sites, extra}; Duties at another site, 26 Dec 2026): the dates are read for every site (the caller hands a
+ // request of every site and runs it as the server) and the answer is only the other-site duties, cut on the worker to
+ // `sites`, the login's own list, which is part of the lane key so two logins share an answer only with the same sites.
+ const readOtWeeks=(req,filters,timing={},{piecesOnly=false,reading=false,fresh=false,forSteps=false,otherSite=null}={})=>lane.run(reportKey(otherSite?'manpower-ot-other-site':reading?'manpower-ot-reading':piecesOnly?'manpower-ot-pieces':forSteps?'manpower-ot-steps':'manpower-ot',req,otherSite?{filters,cut:otherSite.sites}:{filters}),async()=>{
   let client;const builds=[];const seq=++otReadingSeq;
   const watch=otTimes.start(),about={days:Math.round((Date.parse(filters.to)-Date.parse(filters.from))/86400000)+1};
   try{
@@ -458,7 +466,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    watch.mark('batches');
    const signed=Boolean(otDates||otDays),signatures=signed?await cardSignatures(client,{from:filters.contextFrom,to:filters.contextTo},sites,batches):new Map();
    const marks=new Map(signed?(await activeBookReader(client).query(CARD_BATCH_MARKS_SQL,[filters.contextFrom,filters.contextTo,sites])).rows.map(r=>[r.site+'\u0000'+r.date,r.mark]):[]);
-   const hiddenLmv=forSteps?await deletedLmvReportCards(client,filters,sites):[];
+   const hiddenLmv=forSteps||otherSite?await deletedLmvReportCards(client,filters,sites):[];
    const hiddenIdsNear=near=>[...new Set(hiddenLmv.filter(row=>near(row.date)).map(row=>row.id))];
    watch.mark('signatures');
    const present=attendance.filter(r=>siteAllowed(req.logBookScope,r.site)),scope={sites:req.logBookScope?.sites??null};
@@ -524,7 +532,8 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    await Promise.all(builds);
    watch.mark('build');
    if(piecesOnly)return {dates:plans.length,built:missing.length};
-   const text=reading?null:await buildInWorker('manpower-ot-answer',{days:dates.map(date=>({date,json:pieces.get(date)})),filters,scope,...(forSteps?{fields:OT_STEP_FIELDS}:{})});
+   const text=reading?null:otherSite?await buildInWorker('manpower-other-site',{days:dates.map(date=>({date,json:pieces.get(date)})),filters,sites:otherSite.sites,...await otherSite.extra()})
+    :await buildInWorker('manpower-ot-answer',{days:dates.map(date=>({date,json:pieces.get(date)})),filters,scope,...(forSteps?{fields:OT_STEP_FIELDS}:{})});
    if(!reading)watch.mark('answer');
    const steps=watch.done({...about,from:missing.length?'build':'kept dates',dates:plans.length,datesKept:plans.length-missing.length,datesBuilt:missing.length,builds:runs.length,
     ...(why.size?{builtAgain:[...why].sort().slice(0,12)}:{}),mastersKept,...(otDays?{daysRead,daysKept}:{}),...(reading?{reading:true}:{})});
@@ -534,7 +543,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    return text;
   }catch(error){if(client)await client.query('ROLLBACK').catch(()=>{});await Promise.allSettled(builds);throw error;}
   finally{client?.release();}
- },reading||forSteps?{refresh:fresh}:{});
+ },reading||forSteps||otherSite?{refresh:fresh}:{});
  // The plan of the OT dates for the step presses (see readOtWeeks), within the caller's sites. It is read for every site of
  // the caller, as the OT screen read the report (site ''): a site chosen narrows the steps (shared/ot-steps.mjs), so a
  // driver's duty at another site still makes his two-site case and shows in Step 3, Step 6, the review dialog and Dhruv-2.
@@ -973,6 +982,33 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    finally{client?.release();client=null;}
    });
    res.set('Cache-Control','private, no-store').json(body);
+  }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
+ });
+ // OT & Multiple Duties › Duties at another site (MIS, 26 Dec 2026, "Point 01 - Other Site OT Details in MIS"; rules in
+ // shared/other-site-duties.mjs): every duty of the dates on a card of a site other than the person's own site, with its
+ // shift, trips, hours and what allowed it, for the login's sites (the person's own site or the site worked at).
+ // The cards are read for EVERY site, as the server (withoutRowSecurityRequest): under row security a read made as a
+ // one-site login returns that site's cards only, which is exactly what this list must get past. Nothing of another site
+ // leaves the worker but those duties (otherSiteDutiesJson). The dates' pieces are the ones an all-sites login's OT
+ // screen keeps, so they are shared with it. It is not noted for the 4 a.m. warm. fresh=1: Refresh on the screen.
+ const OTHER_SITE_PEOPLE_SQL=`SELECT COALESCE(json_agg(json_build_object(${OTHER_SITE_PEOPLE_FIELDS.map(field=>`'${field}',record_data->'${field}'`).join(',')}) ORDER BY id),'[]'::json)::text AS people
+  FROM master_records WHERE master_name='Employee master'`;
+ const otherSiteExtra=(filters,deputations)=>async()=>{
+  const peopleJson=(await pool.query(OTHER_SITE_PEOPLE_SQL)).rows[0]?.people||'[]';
+  // Before the first one-date OTP the register does not exist yet: no line, not a fault.
+  let dayWorks=[];
+  try{dayWorks=(await pool.query('SELECT employee_number,employee_ref,work_site,work_date::text AS work_date,approved_by FROM mis_employee_day_works WHERE work_date BETWEEN $1 AND $2 ORDER BY work_date,id',[filters.from,filters.to])).rows;}
+  catch(error){if(error?.code!=='42P01')throw error;}
+  return {peopleJson,dayWorks,deputations:await deputations()};
+ };
+ app.get('/api/reports/manpower/other-site-duties',...protect,async(req,res,next)=>{
+  try{
+   const filters=manpowerFilters({from:req.query.from,to:req.query.to});
+   await ensureBooks();
+   const sites=req.logBookScope?.sites??null,fresh=req.query.fresh==='1';
+   const every={query:{from:filters.from,to:filters.to},logBookScope:{sites:null}};
+   const body=await asServer(()=>readOtWeeks(every,filters,{},{otherSite:{sites,extra:otherSiteExtra(filters,otherSiteDeputations)},fresh}));
+   res.set('Cache-Control','private, no-store').type('application/json').send(body);
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
  });
  // OT counts per driver for the month and the calendar year of the report's To date, with each driver's

@@ -8,6 +8,7 @@ import {sliceAttendanceDay} from './attendance-read.mjs';
 import {linkVlbTripHandovers} from '../../shared/vlb-trip-handover.mjs';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {packJson,unpackJson} from './packed-json.mjs';
+import {otherSiteDuties} from '../../shared/other-site-duties.mjs';
 
 // rowsPieces: the cards as one packed (or plain) JSON array per site-day, put in the order one read of the week gives
 // (date, then card id), so the build is the same as from rowsJson.
@@ -65,6 +66,14 @@ export const otAnswerJson=({fields,...input})=>{
  const answer=otAnswerOf(input);
  return JSON.stringify(Array.isArray(fields)?Object.fromEntries(fields.filter(field=>field in answer).map(field=>[field,answer[field]])):answer);
 };
+// OT & Multiple Duties › Duties at another site (26 Dec 2026; shared/other-site-duties.mjs): the dates joined for every
+// site on the worker, then only the duties on a card of a site other than the person's own, cut to the login's sites
+// (sites: its list, or null for every site). The whole answer of every site never leaves the worker.
+export function otherSiteDutiesJson({days,filters,peopleJson,dayWorks=[],deputations=[],sites=null,generatedAt=new Date().toISOString()}){
+ const answer=otAnswerOf({days,filters,scope:{sites:null},generatedAt}),scope={sites};
+ const result=otherSiteDuties({lines:answer.otDuties,people:JSON.parse(peopleJson||'[]'),dayWorks,deputations,allowed:site=>siteAllowed(scope,site)});
+ return JSON.stringify({from:filters.from,to:filters.to,...result,generatedAt});
+}
 // The Manpower by Category counts of a month's card keys (JSON text of the joined weeks' details lines).
 export const manpowerCellsOf=detailsJson=>manpowerCategoryCells(typeof detailsJson==='string'?JSON.parse(detailsJson):detailsJson);
 // The four Manpower views kept a week at a time (Stage 2 of "every report ready at 4 a.m.", 4 Dec 2026): a week is built
