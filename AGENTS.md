@@ -1,3 +1,14 @@
+# ELB never saves a negative HMR; every field of a saved DLB is editable (26 December 2026)
+
+User (MIS), 26 December 2026, points 1 and 3 of four ("IN ELB Negative Entry is Taking in the HMR This Should Not Happen", "DLB Entry not editable - Need all features Editable"); told what was found, "Build 1 and 3 first ... leave points 2 and 4 open".
+
+- **ELB** (`normalizeLogBook` in `server/routes/log-book.mjs`, which every ELB save passes: ELB Manual, a scanned job card, an edit of a saved ELB, Request correction): an opening or closing HMR below 0 is refused, and so is a closing below the opening. Before, the server took a negative reading on every path, and closing below opening on every path but ELB Manual. A meter under an approved meter fault keeps its readings as written. No saved card is changed; a saved ELB that holds such a reading is refused when it is next saved, until the reading is corrected.
+- **DLB edit** (`PUT /api/drill-log-books/:id`, `src/drill-log-book.jsx`): the rig, operator, shift, Shift Hrs (Day / Night) and Work Order of a saved card can be changed; before, only the readings, job rows, drill card no. and breakdowns could. A field that changes passes the checks of a new card (a drill at the site on the card's date, an operator of the site, one person one site per shift, Day / Night of the batch, no second card of the rig, date and drill shift, an active Work Order). A field that stays is not judged again, so the card of a drill or operator that has since left can still be edited. The card keeps what it held before in `identityChanges` (who, when, from, to; the last 20).
+- **Still fixed on a DLB:** its batch, site and book date (the build's choice: another date is another batch). The opening readings are not compared with the new rig's previous card (a saved card saved again is not checked, as before).
+- Who may edit, the open batch and the day frozen by attendance approval are unchanged.
+- **Open, not built:** point 2 (ELB hours above the shift hours: refuse or cap) and point 4 (the "re-checking OTP" going to the site MIS team twice, Nitesh Tiwari twice, then Dhruv): the user has not said which.
+- `test/dlb-full-edit.test.mjs` checks it. Not pressed in a browser.
+
 # Pulse's breakdown list is read at Pulse's own pace (26 December 2026)
 
 User (MIS), 26 December 2026, with the Pulse sign-in page (`pulse.cmll.in/?login=mis`) answering 504 "The service behind this page isn't responding to Azure Front Door": "fix this issue so it does not repeat again".
