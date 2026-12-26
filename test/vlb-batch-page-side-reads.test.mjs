@@ -115,7 +115,10 @@ test('the waiting-cards check reads the day\'s scan entries first and answers as
  for(let i=0;i<30;i++)await cards(await entry('old '+i,{...day,bookDate:'2026-11-'+String(10+(i%18)).padStart(2,'0')},i),[['review'],['approved']]);
  const statements=[];
  const client={query:(sql,args)=>{statements.push(sql);return db.query(sql,args);}};
+ const page=await readWaitingScans(client,{site:'Sasti OC',date:'2026-12-18',shift:'S1'},{pageOnly:true});
+ assert.ok(statements.at(-1).includes('id=ANY($4::uuid[])'));
  const answer=await readWaitingScans(client,{site:'Sasti OC',date:'2026-12-18',shift:'S1'});
+ assert.deepEqual(page,answer);
  assert.deepEqual(answer,[
   {id:b,name:'B',book:'lmv',waiting:2,reading:0,failed:0},
   {id:a,name:'A',book:'vlb',waiting:4,reading:2,failed:1},

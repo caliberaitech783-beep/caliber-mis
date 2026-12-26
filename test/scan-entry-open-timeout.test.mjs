@@ -13,13 +13,14 @@ test('opening a scan entry waits longer than a progress poll',()=>{
  assert.match(page,/scanRefreshRequestOptions\(fresh,cancel\)/);
  assert.doesNotMatch(page,/const read=\{signal:AbortSignal\.timeout\(20000\)\}/);
  assert.match(page,/setNotice\('Opening scan entry…/,'the click shows that the entry is opening');
+ assert.doesNotMatch(page,/Opening scan entry….*server is busy/);
  assert.match(page,/setError\(scanEntryOpenError\(e\)\)/);
 });
 
 test('a timed-out open explains itself instead of "signal timed out"',()=>{
  const timeout=new DOMException('signal timed out','TimeoutError');
- assert.match(scanEntryOpenError(timeout),/server is busy.*Click the entry again/);
- assert.match(scanEntryOpenError(new DOMException('This operation was aborted','AbortError')),/server is busy/);
+ assert.match(scanEntryOpenError(timeout),/did not open in time.*Click the entry again/);
+ assert.match(scanEntryOpenError(new DOMException('This operation was aborted','AbortError')),/did not open in time/);
  assert.equal(scanEntryOpenError(Error('This scan entry belongs to a different log book.')),'This scan entry belongs to a different log book.');
 });
 
@@ -28,7 +29,7 @@ test('a single slow progress poll stays quiet; a second one explains itself',asy
  const timeout=new DOMException('signal timed out','TimeoutError');
  assert.equal(SCAN_PROGRESS_FAILURES_BEFORE_NOTICE,2);
  assert.equal(scanProgressPollError(timeout,1),null);
- assert.match(scanProgressPollError(timeout,2),/server is busy.*Nothing was lost/);
+ assert.match(scanProgressPollError(timeout,2),/has not refreshed.*Nothing was lost/);
  assert.doesNotMatch(scanProgressPollError(timeout,3),/signal timed out/);
  assert.equal(scanProgressPollError(Error('This scan entry belongs to another site, date or shift.'),1),'This scan entry belongs to another site, date or shift.');
  const page=readFileSync(new URL('../src/bulk-card-scanning.jsx',import.meta.url),'utf8');

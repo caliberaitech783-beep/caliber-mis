@@ -40,7 +40,7 @@ export function applyCaliberCheck(extracted,masters,location=extracted.draft.loc
 // Gauri Pauni, card of 3 Dec, after it left for Sasti and Majri on 12 Dec): a machine that was at the card's site on
 // the card's date is linked as that site's machine, as the door list offers it. Nothing else changes: a machine not
 // at the site on that date keeps the site the master holds.
-export function matchScanDraft(draft,raw,kind,masters,{histories=null}={}){
+export function matchScanDraft(draft,raw,kind,masters,{histories=null,linksOnly=false}={}){
  if(!draft.location)return draft;
  const changes={};
  if(!draft.assetId&&draft.doorText){
@@ -59,6 +59,7 @@ export function matchScanDraft(draft,raw,kind,masters,{histories=null}={}){
   const employee=matchScanEmployee(masters,raw,draft.location,kind==='vehicle'?draft.aFormNo:'',draft.bookDate);
   if(employee)changes.employeeId=String(employee.id);
  }
+ if(linksOnly)return {...draft,...changes};
  if(draft.bookDate){
   if(!draft.shiftId){
    const shift=selectedMasterShift(masters.filter(row=>row.master_name==='Shift Master').map(row=>({...row.record_data,id:String(row.id)})),draft.location,draft.cardShift,draft.bookDate);

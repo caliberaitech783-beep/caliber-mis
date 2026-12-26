@@ -18,6 +18,7 @@ import {registerScanCardGroupDeletion,SCAN_CARD_GROUP_DELETION_SCHEMA} from './s
 import {recordMeterCorrection} from '../../shared/scan-meter-history.mjs';
 import {requireOperationalDate,operationalScanSql} from '../../shared/operational-start.mjs';
 import {EXACT_DUPLICATE_NOTE,REMOVED_FROM_BATCH_NOTE,fingerprintForUpload,findExactDuplicate,findVisualDuplicate,insertDuplicateCard,listDuplicateCards,restoreDuplicateCard,findContentDuplicate,findEarlierImageDuplicate,preloadDuplicateChecks,ensureSavedCardNumberIndex,savedCardNumberIndexState,contentIdentityCertain,contentDuplicateMessage,continuationNote,applyContentDuplicate,backfillScanFingerprints,contentRejectEnabled} from '../services/scan-duplicates.mjs';
+import {ensureAssetIndex,assetIndexState} from '../services/log-book-asset-index.mjs';
 import {ensureLogBookPeople,logBookPeopleState} from '../services/log-book-people.mjs';
 import {scanFingerprintSettings} from '../services/scan-fingerprint.mjs';
 import {createKeyedSerializer,uploadDuplicateLockKey} from '../services/scan-upload-gate.mjs';
@@ -727,11 +728,13 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
     };
     const compute=async ask=>{
      const matched=await lap.measureFill('master-matching',async()=>{
+      // Only the two missing links are used below. Already linked cards need no matching.
+      if(row.draft?.employeeId&&(row.draft.assetId||!row.draft.doorText))return row.draft;
       matchingMasters??=scanMastersForBook((await readScanMasters(db,MASTER_NAMES)).rows,batch);
       // The door link follows the card's date with the transfer history the save check uses (readSaveEquipment).
       // A history that cannot be read links as before.
       doorHistories??=(async()=>{try{checkMasters??=readSaveEquipment(db);return new Map((await checkMasters).assets.filter(asset=>asset.transferHistory?.length).map(asset=>[String(asset.id),asset.transferHistory]));}catch{return null;}})();
-      return matchScanDraft(applyScanContext(batch.expected_context,row.draft),row.raw_fields,batch.kind,matchingMasters,{histories:await doorHistories});
+      return matchScanDraft(applyScanContext(batch.expected_context,row.draft),row.raw_fields,batch.kind,matchingMasters,{histories:await doorHistories,linksOnly:true});
      });
      const linked={...row.draft};for(const key of ['assetId','employeeId'])if(matched[key]&&!linked[key])linked[key]=matched[key];
      let draft=await fillScanTripEstimates(null,linked,row.raw_fields,{readRecords:(sql,args)=>ask.records({sql,args})});
@@ -1092,6 +1095,14 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   if(role==='app'&&fingerprintBackfill)void backfillScanFingerprints(pool,{imageStorage}).catch(error=>console.error('Scan fingerprint backfill stopped:',error?.message||String(error)));
   // Another server building the index answers 'busy'; this one looks again every 10 minutes for 2 hours.
   // The keys the card save checks look people and vehicles up by (server/services/log-book-people.mjs), the same way.
+  if(role==='app'){
+   const startIndex=async(tries=0)=>{
+    try{if(await ensureAssetIndex(pool)==='valid')return;}
+    catch(error){console.error('Log book asset index unavailable:',error.message);}
+    if(!stopped&&tries<12)setTimeout(()=>void startIndex(tries+1),600000).unref?.();
+   };
+   void startIndex();
+  }
   if(role==='app'){const ensurePeople=(tries=0)=>void ensureLogBookPeople(pool).then(result=>{if(result==='busy'&&tries<12&&!stopped){const retry=setTimeout(()=>ensurePeople(tries+1),600000);retry.unref?.();}}).catch(error=>console.error('Log book people keys not built:',error?.message||String(error)));ensurePeople();}
   if(role==='app'){const ensureIndex=(tries=0)=>void ensureSavedCardNumberIndex(pool).then(result=>{if(result==='busy'&&tries<12&&!stopped){const retry=setTimeout(()=>ensureIndex(tries+1),600000);retry.unref?.();}}).catch(error=>console.error('Saved card number index not built:',error?.message||String(error)));ensureIndex();}
  },pump,
@@ -1109,7 +1120,7 @@ export function registerBulkCardScanning(app,{trackJob=(name,task)=>task(),pool,
   // Whole and partial entry reads running now, waiting for a slot, and served since start.
   entryReadLane:readLane.stats(),
   // Where recent entry reads spent their time, step by step (names and milliseconds only).
-  entryReadSteps:entryReadSteps.stats(),savedCardNumberIndex:savedCardNumberIndexState(),logBookPeople:logBookPeopleState(),
+  assetIndex:assetIndexState(),entryReadSteps:entryReadSteps.stats(),savedCardNumberIndex:savedCardNumberIndexState(),logBookPeople:logBookPeopleState(),
   // The scan screen's progress polls: running, waiting, served, and how many shared another tab's read.
   progressReadLane:progressLane.stats(),
   // Reading held because the account failed: Pulse-II reports every reader's hold (from the database), an engine its own.

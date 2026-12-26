@@ -66,13 +66,13 @@ export function isTransientScanRefreshError(error) {
 // 24 Dec 2026 (Gauri Pauni, 170 cards in six entries): an open that timed out left a red line and waited for a
 // click. The screen now tries again by itself: the server keeps the checks it finished, so each try has less to do.
 export const SCAN_ENTRY_OPEN_TRIES = 3;
-export const scanEntryOpenRetryNotice = (attempt) => 'The server is busy, so the scan entry is still opening (try ' + (attempt + 1) + ' of ' + SCAN_ENTRY_OPEN_TRIES + '). Nothing was lost. It keeps trying on its own.';
+export const scanEntryOpenRetryNotice = (attempt) => 'The scan entry is still opening (try ' + (attempt + 1) + ' of ' + SCAN_ENTRY_OPEN_TRIES + '). Nothing was lost. It keeps trying on its own.';
 export const shouldRetryEntryOpen = (error, attempt) => attempt < SCAN_ENTRY_OPEN_TRIES && isReadTimeout(error);
 
 export function scanEntryOpenError(error) {
   const name = error?.name;
   if (name === 'TimeoutError' || name === 'AbortError' || /signal timed out|aborted/i.test(String(error?.message || '')))
-    return 'The scan entry is taking longer than usual to open because the server is busy. Nothing was lost. Click the entry again to retry.';
+    return 'The scan entry did not open in time. Click the entry again to retry.';
   return error?.message || 'The scan entry could not be opened.';
 }
 
@@ -87,7 +87,7 @@ function isReadTimeout(error) {
   return name === 'TimeoutError' || name === 'AbortError' || RAW_TIMEOUT_TEXT.test(String(error?.message || '').trim());
 }
 
-export const SCAN_BUSY_MESSAGE = 'The server is busy, so this screen is waiting longer than usual for an answer. Nothing was lost. It keeps trying on its own.';
+export const SCAN_BUSY_MESSAGE = 'This screen is waiting longer than usual for an answer. Nothing was lost. It keeps trying on its own.';
 
 /** What a red banner on the scan screen shows: the browser's raw timeout text becomes a plain explanation. */
 export function scanScreenErrorText(message) {
@@ -104,5 +104,5 @@ export const SCAN_PROGRESS_FAILURES_BEFORE_NOTICE = 2;
 export function scanProgressPollError(error, failures) {
   if (!isReadTimeout(error)) return error?.message || 'The card list could not refresh.';
   if (failures < SCAN_PROGRESS_FAILURES_BEFORE_NOTICE) return null;
-  return 'The card list has not refreshed for a while because the server is busy. Nothing was lost. It keeps retrying on its own.';
+  return 'The card list has not refreshed for a while. Nothing was lost. It keeps retrying on its own.';
 }

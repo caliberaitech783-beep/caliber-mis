@@ -20,16 +20,26 @@ export function scanEntryBook(kind,context){
 }
 
 // One row per scan entry with waiting cards, oldest entry first.
-export async function readWaitingScans(client,{site,date,shift}){
+export async function readWaitingScans(client,{site,date,shift},{pageOnly=false}={}){
  // The scan tables are created by the scanning routes. A server or test without scanning has none,
  // and then nothing can be waiting. (Checked first: a failed query would abort the transaction.)
  if(!(await client.query("SELECT to_regclass('mis_scan_cards') IS NOT NULL AND to_regclass('mis_scan_batches') IS NOT NULL AS ready")).rows[0]?.ready)return [];
  // The day's scan entries are found first (a few dozen), then only their cards are counted, through the
  // (batch_id,ordinal) key. Until 12 Dec 2026 the cards were picked by status first, so every unsaved card ever
  // scanned was read and joined before the date was checked; the batch page sends this on every refresh.
+ // The read-only board needs counts for one shift at one site. Use the same JS
+ // matching for aliases before visiting card JSON. Locks still use one snapshot.
+ const wanted=canonicalSiteName(site);
+ const matches=context=>canonicalSiteName(context?.location)===wanted&&bookShiftCode(context?.cardShift)===shift;
+ let ids;
+ if(pageOnly){
+  const entries=await client.query("SELECT id,expected_context FROM mis_scan_batches WHERE expected_context->>'bookDate'=$1",[date]);
+  ids=entries.rows.filter(row=>matches(row.expected_context)).map(row=>row.id);
+  if(!ids.length)return [];
+ }
  const {rows}=await client.query(`WITH b AS MATERIALIZED (
    SELECT id,name,kind,expected_context,created_at FROM mis_scan_batches
-   WHERE expected_context->>'bookDate'=$1
+   WHERE expected_context->>'bookDate'=$1 ${pageOnly?'AND id=ANY($4::uuid[])':''}
     AND COALESCE(expected_context->>'cancelled','false')<>'true'
     AND NOT(expected_context ?| ARRAY['deletedVlbBatch','deletedScanEntry'])),
   c AS (SELECT c.batch_id,
@@ -43,9 +53,8 @@ export async function readWaitingScans(client,{site,date,shift}){
     AND NOT(COALESCE(c.raw_fields,'{}'::jsonb) ? 'manualDeletion')
    GROUP BY c.batch_id)
   SELECT b.id,b.name,b.kind,b.expected_context AS context,c.waiting,c.reading,c.failed
-  FROM b JOIN c ON c.batch_id=b.id ORDER BY b.created_at,b.id`,[date,WAITING_SCAN_STATUSES,SKIPPED_NOTES]);
- const wanted=canonicalSiteName(site);
- return rows.filter(row=>canonicalSiteName(row.context?.location)===wanted&&bookShiftCode(row.context?.cardShift)===shift)
+  FROM b JOIN c ON c.batch_id=b.id ORDER BY b.created_at,b.id`,[date,WAITING_SCAN_STATUSES,SKIPPED_NOTES,...(pageOnly?[ids]:[])]);
+ return rows.filter(row=>matches(row.context))
   .map(row=>({id:row.id,name:row.name,book:scanEntryBook(row.kind,row.context),waiting:row.waiting,reading:row.reading,failed:row.failed}));
 }
 
