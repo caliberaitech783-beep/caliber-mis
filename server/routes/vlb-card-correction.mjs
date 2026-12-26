@@ -43,6 +43,7 @@ import {auditVlbBatch} from '../rules/vlb-batch-policy.mjs';
 import {twoStageEnabled} from '../rules/vlb-two-stage.mjs';
 import {assertMeterContinuity} from '../rules/vlb-meter-continuity.mjs';
 import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
+import {elbCountedHours} from '../../shared/site-shift-hours.mjs';
 import {requestCorrectionReviewAllowed} from '../../shared/request-correction.mjs';
 import {decodeScanRow} from '../rules/scan-text-storage.mjs';
 
@@ -87,7 +88,12 @@ function deriveCard(next,kind,touched){
  }
  const faulty=waivedMeters(next);
  const working=faulty.has('Hmr')?null:next.replacementHmr!=null?Number(next.replacementHmr):next.openingHmr==null||next.closingHmr==null?null:round(Number(next.closingHmr)-Number(next.openingHmr));
- Object.assign(next,{totalWorkingHmr:working,availabilityHours:working,runningHours:working,idleHours:working===null?null:round(Number(next.shiftHours)-working)});
+ // An ELB counts at most its shift hours, as its save does (26 Dec 2026; shared/site-shift-hours.mjs).
+ const counted=kind==='equipment'?elbCountedHours(working,next):{hours:working};
+ delete next.meterWorkingHmr;delete next.workingHmrCapped;
+ if(counted.meterHours!==undefined)Object.assign(next,{meterWorkingHmr:counted.meterHours,workingHmrCapped:true});
+ const hours=counted.hours;
+ Object.assign(next,{totalWorkingHmr:hours,availabilityHours:hours,runningHours:hours,idleHours:hours===null?null:round(Number(next.shiftHours)-hours)});
  if(kind!=='equipment')next.totalRunningKmr=faulty.has('Kmr')?null:next.replacementKmr!=null?Number(next.replacementKmr):round(Number(next.closingKmr)-Number(next.openingKmr));
 }
 
@@ -212,7 +218,8 @@ export function newCardProblems(before,after,kind='vehicle'){
  }
  const conflicts=card=>new Map(hasTrips(kind)?tripTimeConflicts(card).map(row=>[row.key,row.message]):[]);
  const meters=card=>{
-  const out=new Map(Object.entries(shiftMeterIssues(card,kind)));
+  // An ELB above its shift hours is not an issue: its hours are counted as the shift hours.
+  const out=new Map(kind==='equipment'?[]:Object.entries(shiftMeterIssues(card,kind)));
   // An ELB card has no rule of its own for a closing below the opening (it has no meter replacement).
   if(kind==='equipment'&&!waivedMeters(card).has('Hmr')&&card.openingHmr!=null&&card.closingHmr!=null&&Number(card.closingHmr)<Number(card.openingHmr))out.set('closingHmr',`Closing HMR ${card.closingHmr} is below opening HMR ${card.openingHmr}. Negative working hours cannot be saved. Check both readings on the original card.`);
   return out;

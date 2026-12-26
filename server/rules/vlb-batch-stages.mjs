@@ -375,7 +375,7 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
   const splitIssue=secondOperatorEntryIssue({secondOperatorId:input.secondOperatorId,handoverHmr:input.handoverHmr,additionalCard:additional,saved:savedSplit});
   if(splitIssue)fail(splitIssue,400);
   operatorSplit=savedSplit?.mode==='shared'
-   ? {mode:'shared',secondOperatorId:Number(input.secondOperatorId),totalHours:Math.round((Number(input.closingHmr)-Number(input.openingHmr))*1000)/1000}
+   ? {mode:'shared',secondOperatorId:Number(input.secondOperatorId),totalHours:Math.min(Math.round((Number(input.closingHmr)-Number(input.openingHmr))*1000)/1000,Number(input.shiftHours)||Infinity)}
    : splitEquipmentOperatorHmr(input);
   if(operatorSplit.error)fail(operatorSplit.error,400);
  }
@@ -411,7 +411,8 @@ export async function saveFleetEntry(client,batch,assetId,input,actor,ops){
  const gapRecordId=additional?(input.requestKey?(await activeBookReader(client).query('SELECT id FROM mis_log_books WHERE request_key=$1 AND deleted_at IS NULL',[input.requestKey])).rows[0]?.id??null:null):row.logbook_id||null;
  const data=await ops.resolve(client,'equipment',body,{transfers:ops.entryTransfers||transfers,...(operatorSplit?{operatorSplit,enforceEmployeeSite:true}:{}),manualEntry:true,savedManualShift,savedShift,gapRecordId});
  Object.assign(data,{shiftStatus:status,statusReason:body.statusReason,fleetTrips:elbTripCount(row),batchId:batch.id,bookShiftCode:batch.shift,entrySource:'batch-fleet'});
- if(workingHours!==null)data.totalWorkingHmr=workingHours;
+ // The card keeps the hours the save check counted: at most the shift hours (26 Dec 2026).
+ if(workingHours!==null)data.totalWorkingHmr=Math.min(workingHours,Number(scheduled));
  if(pulse){
   const remainingHours=idleShiftHours(data.scheduledHours??hours,data.totalWorkingHmr,pulse.breakdownHours);
   data.idleHours=remainingHours!==null&&remainingHours>=0?remainingHours:null;
