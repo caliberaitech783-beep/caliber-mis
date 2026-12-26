@@ -110,3 +110,10 @@ test('a corrected card stays under Needs attention until Save is pressed, then i
  assert.equal(cardReviewGroup(card('untouched'),'vehicle'),'orange');
  assert.equal(cardReviewGroup(card('saved',{status:'posted',raw_fields:pending}),'vehicle'),'orange');
 });
+
+test('Auto-saved cards excludes corrections, manual saves and pending reviews',()=>{
+ const saved=card('automatic',{status:'posted',draft:{...draft,scanSaveMode:'automatic-validation'}});
+ const rows=[saved,{...saved,id:'corrected',raw_fields:{correctionPending:true}},
+  {...saved,id:'manual',draft:{scanSaveMode:'manual'}},card('issue'),{...saved,id:'waiting',status:'review'}];
+ assert.deepEqual(rows.filter(row=>matchesCardGroup(row,'auto-saved','vehicle')).map(row=>row.id),['automatic']);
+});
