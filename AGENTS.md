@@ -1,3 +1,13 @@
+# Black-and-white scan PDFs were uploaded as blank cards, and every card after them as a duplicate (27 December 2026)
+
+User (MIS), 27 December 2026, with VLB Scan of Sasti OB (26 Dec, Shift C) reading "120 cards scanned. 120 duplicates of entries CMLL/LMV/2026-12-26/SASTI OB/S3/KULDEEP/B02, B03, B04 skipped": "All Entries are showing duplicate", "It is taking Fresh entry duplicate from 26th date and 3rd shift".
+
+- **Cause.** The scan screen draws each PDF page with pdf.js. Its decoders for fax-compressed (CCITT G3 / G4), JBIG2 and JPEG 2000 pictures are separate files, and the screen never told pdf.js where they are (`wasmUrl`). Such a picture was left out with only a console warning, so the page was drawn blank. Every blank page of one size is the same picture byte for byte: the first one was uploaded as a card, and every other page, of that PDF and of every later black-and-white PDF in any log book, was skipped as an exact duplicate of it. Colour and grey scans (JPEG) were never affected. Reproduced with a made-up fax PDF in Node and in a browser; the live cards were not read (the live site was not signed in).
+- **Fix.** The decoder files are served from `public/scan-pdf-wasm` (copied from `node_modules/pdfjs-dist/wasm`) and the screen names them (`scanPdfWasmUrl` in `shared/scan-pdf-render.mjs`). The server's reader of saved scanner PDFs (`renderSavedPdf` in `server/routes/local-document-scanning.mjs`) had the same gap and reads the package's own folder.
+- **Guard.** After a page is drawn, a picture pdf.js could not decode stops the upload with a message naming the file and page (`requireDecodedPdfPage`), in both readers. A page whose picture is missing is never uploaded again.
+- **After a pdfjs-dist upgrade** copy `node_modules/pdfjs-dist/wasm` (the five decoder files and their licences) into `public/scan-pdf-wasm` again; `test/scan-pdf-fax-decoder.test.mjs` fails until they are the same files.
+- **Not changed:** what counts as a duplicate. The blank cards already uploaded stay in their entries until the site deletes them; a fresh upload of the same PDF is then read, because its pages are no longer blank.
+
 # OT & Multiple Duties: duties at another site, under the own site (26 December 2026)
 
 User (MIS), 26 December 2026, with "Point 01 - Other Site OT Details in MIS" (a Dudhichua West driver's duty at Dudhichua East is seen by HR, not by the MIS of West; "view and verify Other Site OT Details under the respective employee's parent site"). Told the points to settle, "Yes, build it. OT & Multiple Duties: every other-site duty with shift, trips, hours, Allowed by".
