@@ -1,6 +1,7 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {AUTOMATIONS} from '../rules/automation-catalogue.mjs';
 import {automationForEventKey} from './automation-switches.mjs';
+import {siteOfChannelKey,siteChannelName} from '../../shared/shift-report-summary.mjs';
 
 // A Telegram channel per automation (16 Nov 2026, owner's request).
 //
@@ -17,6 +18,9 @@ export const AUTOMATION_CHANNELS_SETTING_KEY='automation_channels';
 export const AUTOMATION_CHANNELS_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_telegram_channel_pending(token_hash TEXT PRIMARY KEY,automation_key TEXT NOT NULL,login_name TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL,used_at TIMESTAMPTZ);`;
 export const CHANNEL_AUTOMATION_KEYS=new Set(AUTOMATIONS.filter(item=>item.channel===true).map(item=>item.key));
+// A37 Shift wise report summary has one channel per site (owner, 27 Dec 2026), kept here under the automation's key
+// and the site (shift-report-summary@<site>), beside the one channel of every other line.
+export const channelKeyAllowed=key=>CHANNEL_AUTOMATION_KEYS.has(key)||Boolean(siteOfChannelKey(key));
 export const CHANNEL_CODE_PATTERN=/\bpulse-link-([a-z0-9]{10})\b/i;
 const CODE_MINUTES=30;
 const CACHE_MS=15_000;
@@ -26,7 +30,7 @@ const text=(value,max=200)=>String(value??'').trim().slice(0,max);
 export function normalizeAutomationChannels(value){
  const result={};
  for(const [key,entry] of Object.entries(value&&typeof value==='object'?value:{})){
-  if(!CHANNEL_AUTOMATION_KEYS.has(key)||!entry||typeof entry!=='object'||!/^-100\d{5,16}$/.test(String(entry.chatId||'')))continue;
+  if(!channelKeyAllowed(key)||!entry||typeof entry!=='object'||!/^-100\d{5,16}$/.test(String(entry.chatId||'')))continue;
   result[key]={chatId:String(entry.chatId),title:text(entry.title),username:text(entry.username,64),inviteLink:/^https:\/\/t\.me\//.test(String(entry.inviteLink||''))?text(entry.inviteLink):'',
    linkedBy:text(entry.linkedBy,120),linkedAt:text(entry.linkedAt,40),lostAt:text(entry.lostAt,40)};
  }
@@ -47,7 +51,7 @@ async function writeAutomationChannels(db,channels){
  return value;
 }
 export async function automationChannelFor(db,key){
- if(!key||!CHANNEL_AUTOMATION_KEYS.has(key))return null;
+ if(!key||!channelKeyAllowed(key))return null;
  let cached=caches.get(db);
  if(!cached||Date.now()-cached.at>CACHE_MS){
   try{cached={value:await readAutomationChannels(db),at:Date.now()};}
@@ -75,7 +79,7 @@ export async function queueChannelCopy(db,{eventKey,login='',message,parseMode='
 }
 
 export async function createChannelCode(db,{key,login}){
- if(!CHANNEL_AUTOMATION_KEYS.has(key))throw Object.assign(Error('This automation cannot post to a channel.'),{status:400});
+ if(!channelKeyAllowed(key))throw Object.assign(Error('This automation cannot post to a channel.'),{status:400});
  await db.query(AUTOMATION_CHANNELS_SCHEMA);
  // Ten letters and digits; lower case so a phone keyboard cannot change it.
  const alphabet='abcdefghjkmnpqrstuvwxyz23456789',bytes=randomBytes(10);
@@ -86,7 +90,7 @@ export async function createChannelCode(db,{key,login}){
  return {code,expiresInMinutes:CODE_MINUTES};
 }
 
-const automationName=key=>{const item=AUTOMATIONS.find(entry=>entry.key===key);return item?item.code+' '+item.name:key;};
+const automationName=key=>{const site=siteOfChannelKey(key);if(site)return siteChannelName(site);const item=AUTOMATIONS.find(entry=>entry.key===key);return item?item.code+' '+item.name:key;};
 
 // A channel post with a code. call(method, body) is the MIS bot's Telegram API call.
 // Returns {linked:key} when a channel was linked, otherwise null. Never throws for a bad code.
@@ -96,7 +100,7 @@ export async function linkChannelFromPost(db,post,{call}){
  await db.query(AUTOMATION_CHANNELS_SCHEMA);
  const {rows}=await db.query('UPDATE mis_telegram_channel_pending SET used_at=NOW() WHERE token_hash=$1 AND used_at IS NULL AND expires_at>NOW() RETURNING automation_key,login_name',[digest(match[1])]);
  const pending=rows[0];
- if(!pending||!CHANNEL_AUTOMATION_KEYS.has(pending.automation_key))return null;
+ if(!pending||!channelKeyAllowed(pending.automation_key))return null;
  const chatId=String(chat.id),key=pending.automation_key;
  // The bot can post here (it saw the post as an administrator); the join link needs "Invite users via link".
  let inviteLink=chat.username?'https://t.me/'+chat.username:'';

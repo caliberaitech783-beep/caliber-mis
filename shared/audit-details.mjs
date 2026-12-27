@@ -78,7 +78,7 @@ export const AUDIT_DETAIL_RULES = Object.freeze({
   {labels: {approved: 'Days approved', refused: 'Days refused', error: 'Why', count: 'Approver lines', sent: 'Messages sent', realDay: 'A real day'}}),
  'Attendance from HR Pulse': rule(['hrUser', 'mark', 'reason', 'otpFrom']),
  // The people of the equipment list mismatch can be typed as mobile numbers: only how many is kept (people).
- 'Automation Centre': rule(['enabled', 'intervalHours', 'popup', 'telegram', 'whatsapp', 'people', 'batch', 'sent', 'verdict', 'channel'],
+ 'Automation Centre': rule(['enabled', 'intervalHours', 'popup', 'telegram', 'whatsapp', 'people', 'batch', 'sent', 'verdict', 'channel', 'siteHeads', 'hods', 'rowsNotTaken', 'site'],
   {never: ['logins'], labels: {enabled: 'Switched on', intervalHours: 'Every (hours)', popup: 'Pop-up', telegram: 'Telegram', whatsapp: 'WhatsApp', sent: 'Sent', channel: 'Telegram channel'}}),
  // A saved card corrected from its paper (server/routes/vlb-card-correction.mjs): which book, why, the source checked,
  // and each field with the value before and after (readings, trip times, machine numbers, trips).

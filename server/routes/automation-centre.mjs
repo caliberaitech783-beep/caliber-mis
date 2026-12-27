@@ -2,6 +2,8 @@ import {AUTOMATIONS,AUTOMATION_KEYS,automationRows} from '../rules/automation-ca
 import {readAutomationSwitches,writeAutomationSwitch} from '../services/automation-switches.mjs';
 import {readMismatchSettings,writeMismatchSettings} from './equipment-pulse-mismatch.mjs';
 import {readHealthReportPeople,writeHealthReportPeople,healthReportPeopleCheck} from '../services/health-report-people.mjs';
+import {parseShiftReportSheets,siteChannelKey,siteChannelName,shiftReportSites} from '../../shared/shift-report-summary.mjs';
+import {readShiftReportPeople,writeShiftReportPeople,shiftReportPeopleCheck,shiftReportChannels} from '../services/shift-report-summary.mjs';
 import {CHANNEL_AUTOMATION_KEYS,channelPostCounts,createChannelCode,readAutomationChannels,unlinkAutomationChannel} from '../services/automation-channels.mjs';
 
 // Telegram/WhatsApp Automation Centre: one list of every automatic message rule with its channels,
@@ -77,7 +79,7 @@ export function createAutomationCentre({pool,context,ensureSchema=async()=>{},lo
  return {overview,rollUp,counts,start,stop,ensure};
 }
 
-export function registerAutomationCentre(app,{pool,requireSession,requireAdministrator,centre,mismatchWorker=null,scanBatchReporter=null,healthReporter=null,misTelegram=null,exchangeFilingWatch=null}){
+export function registerAutomationCentre(app,{pool,requireSession,requireAdministrator,centre,mismatchWorker=null,scanBatchReporter=null,healthReporter=null,misTelegram=null,exchangeFilingWatch=null,shiftReporter=null}){
  const guard=[requireSession,requireAdministrator];
  const people=async settings=>mismatchWorker?.recipientCheck?mismatchWorker.recipientCheck(settings).catch(()=>null):null;
  app.get('/api/automation-centre',...guard,async(req,res,next)=>{try{req.audit=false;const settings=await readMismatchSettings(pool);res.set('Cache-Control','private, no-store').json({...await centre.overview(),mismatchSettings:settings,recipientCheck:await people(settings)});}catch(e){next(e);}});
@@ -158,6 +160,41 @@ export function registerAutomationCentre(app,{pool,requireSession,requireAdminis
   const item=channelItem(req),removed=await unlinkAutomationChannel(pool,item.key);
   req.audit={eventType:'Administration',module:'Automation Centre',action:'Unlink Telegram channel of '+item.code+' '+item.name,targetReference:item.key,details:{channel:removed?.title||''}};
   res.json(await channelView(item));
+ }));
+ // A37 Shift wise report summary (27 Dec 2026): the people list from the team's Excel, one Telegram channel per site,
+ // and a sample to the administrator's own Telegram. The Audit Trail keeps counts only, never a name or a number.
+ const shiftView=async(people,extra={})=>({check:await shiftReportPeopleCheck(pool,people),channels:await shiftReportChannels(pool),...extra});
+ const shiftSite=req=>{const site=String(req.body?.site??''),found=shiftReportSites().find(entry=>entry.site===site);
+  if(!found)throw Object.assign(Error('Choose a site from the list.'),{status:400});return found.site;};
+ app.get('/api/automation-centre/shift-report',...guard,channelRoute(async(req,res)=>{req.audit=false;res.json(await shiftView(await readShiftReportPeople(pool)));}));
+ app.put('/api/automation-centre/shift-report/people',...guard,channelRoute(async(req,res)=>{
+  const sheets=req.body?.sheets;
+  if(!sheets||typeof sheets!=='object'||Array.isArray(sheets)||Object.keys(sheets).length>20||Object.values(sheets).some(rows=>!Array.isArray(rows)||rows.length>2000))return res.status(400).json({error:'Choose the filled Excel file of the Shift wise report summary people.'});
+  const {people,problems}=parseShiftReportSheets(sheets);
+  if(!people.siteHeads.length&&!people.hods.length)return res.status(400).json({error:'No person was found in this file. '+(problems[0]||'Fill the Site heads and HOD sheets.'),problems});
+  const saved=await writeShiftReportPeople(pool,people,{login:req.session?.login||''});
+  req.audit={eventType:'Administration',module:'Automation Centre',action:'Import A37 Shift wise report summary people',targetReference:'shift-report-summary',details:{siteHeads:saved.siteHeads.length,hods:saved.hods.length,rowsNotTaken:problems.length}};
+  res.json(await shiftView(saved,{problems,imported:{siteHeads:saved.siteHeads.length,hods:saved.hods.length}}));
+ }));
+ app.post('/api/automation-centre/shift-report/channel/code',...guard,channelRoute(async(req,res)=>{
+  const site=shiftSite(req),bot=misTelegram?await misTelegram.botInfo():{ready:false,botUsername:''};
+  if(!bot.ready)return res.status(409).json({error:'The Pulse-II Telegram bot is not connected. Set it up on the Telegram Integration page first.'});
+  const {code,expiresInMinutes}=await createChannelCode(pool,{key:siteChannelKey(site),login:req.session?.login||''});
+  req.audit={eventType:'Administration',module:'Automation Centre',action:'Start Telegram channel link for A37 Shift wise report summary, '+site,targetReference:siteChannelKey(site),details:{site}};
+  res.json({channels:await shiftReportChannels(pool),site,linkCode:code,expiresInMinutes,botUsername:bot.botUsername,suggestedName:siteChannelName(site)});
+ }));
+ app.post('/api/automation-centre/shift-report/channel/unlink',...guard,channelRoute(async(req,res)=>{
+  const site=shiftSite(req),removed=await unlinkAutomationChannel(pool,siteChannelKey(site));
+  req.audit={eventType:'Administration',module:'Automation Centre',action:'Unlink Telegram channel of A37 Shift wise report summary, '+site,targetReference:siteChannelKey(site),details:{site,channel:removed?.title||''}};
+  res.json({channels:await shiftReportChannels(pool)});
+ }));
+ app.post('/api/automation-centre/shift-report/sample',...guard,channelRoute(async(req,res)=>{
+  if(!shiftReporter)return res.status(503).json({error:'The Shift wise report summary is not running on this server.'});
+  const result=await shiftReporter.sendSample(req.session?.login||'');
+  req.audit={eventType:'Administration',module:'Automation Centre',action:'Send sample A37 Shift wise report summary',targetReference:'shift-report-summary',details:{batch:result.batch||'',sent:result.sent}};
+  if(!result.connected)return res.status(409).json({error:'Your login has not connected Telegram. Press Connect my Telegram on the Telegram Integration page, then send the sample again.'});
+  if(!result.batch)return res.status(404).json({error:'No locked batch was found to make a sample from.'});
+  res.json(result);
  }));
  // The ON/OFF switch of one automation. A01 keeps its switch in its own settings.
  app.put('/api/automation-centre/switch',...guard,async(req,res,next)=>{try{

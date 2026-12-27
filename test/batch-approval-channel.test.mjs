@@ -16,7 +16,7 @@ const listen=async(app,t)=>{const server=app.listen(0,'127.0.0.1');await new Pro
 
 test('A36 can have a channel; it is not an approval code, and OFF stops only the channel copy',()=>{
  const item=AUTOMATIONS.find(entry=>entry.key==='batch-change-approval');
- assert.equal(item.code,'A36');assert.equal(AUTOMATIONS.at(-1),item,'new lines are added at the end');
+ assert.equal(item.code,'A36');assert.deepEqual(AUTOMATIONS.map(entry=>entry.code),AUTOMATIONS.map(entry=>entry.code).sort(),'new lines are added at the end');
  assert.equal(CHANNEL_AUTOMATION_KEYS.has('batch-change-approval'),true);
  assert.match(item.offWarning,/only the channel copy/);
  const row=automationRows({misTelegram:{enabled:true},pulseTelegram:{},pulseTelegramPurpose:()=>false,vlbAlerts:{pulseAdminLogins:[]},mismatch:{logins:[]},whatsappSettings:{},switches:{},
