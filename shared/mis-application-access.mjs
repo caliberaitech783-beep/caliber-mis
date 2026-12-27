@@ -106,6 +106,10 @@ export function misRequestAllowed(session,req){
  if(route==='/api/automation-centre/scan-batch-report/sample'||route==='/api/automation-centre/health-report/sample'||route==='/api/automation-centre/exchange-filing/sample')return req.method==='POST'&&isMisAdministrator(session);
  // "Create Telegram channel" on an automation line (16 Nov 2026: the owner's MIS login got
  // "This MIS menu is not assigned to your login" because PR 387 left these routes off the list).
+ // A37 Shift wise report summary (27 Dec 2026): the people list, the site channels and the sample.
+ if(route==='/api/automation-centre/shift-report')return read&&isMisAdministrator(session);
+ if(route==='/api/automation-centre/shift-report/people')return req.method==='PUT'&&isMisAdministrator(session);
+ if(['/api/automation-centre/shift-report/channel/code','/api/automation-centre/shift-report/channel/unlink','/api/automation-centre/shift-report/sample'].includes(route))return req.method==='POST'&&isMisAdministrator(session);
  if(route==='/api/automation-centre/channel')return (read||req.method==='DELETE')&&isMisAdministrator(session);
  if(route==='/api/automation-centre/channel/code'||route==='/api/automation-centre/channel/test')return req.method==='POST'&&isMisAdministrator(session);
  if(route==='/api/print-helper/certificate')return read;
