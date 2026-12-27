@@ -78,7 +78,49 @@ test('the browser is served the decoder files of the installed pdf.js, at an add
 test('every PDF reader of scanned cards names the decoder folder and checks the page before using it',()=>{
  const screen=readFileSync(new URL('src/bulk-card-scanning.jsx',root),'utf8'),server=readFileSync(new URL('server/routes/local-document-scanning.mjs',root),'utf8');
  assert.match(screen,/getDocument\(\{[^}]*wasmUrl:scanPdfWasmUrl\(\)/);
- assert.match(screen,/\.promise;if\(signal\?\.aborted\)throw aborted\(\);requireDecodedPdfPage\(page\);blob=await encodeScanCanvas/);
+ assert.match(screen,/\.promise;if\(signal\?\.aborted\)throw aborted\(\);requireDecodedPdfPage\(page\);blankRun\(pageLooksBlank\(canvas\)\);blob=await encodeScanCanvas/);
  assert.match(server,/getDocument\(\{[^}]*wasmUrl:path\.join\(import\.meta\.dirname,'\.\.\/\.\.\/node_modules\/pdfjs-dist\/wasm'\)/);
  assert.match(server,/viewport:vp\}\)\.promise;requireDecodedPdfPage\(p\);/);
+});
+
+// The nets that hold whatever the cause (28 Dec 2026: "This issue should not repeat again").
+import {pageLooksBlank,blankPageRun,BLANK_PDF_PAGES,BLANK_PAGES_IN_A_ROW,repeatedOriginal,SAME_ORIGINAL_PAGES} from '../shared/scan-pdf-render.mjs';
+const doc={createElement:()=>createCanvas(1,1)};
+function sheet(draw){const canvas=createCanvas(1700,2267),ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,1700,2267);draw?.(ctx);return canvas;}
+
+test('a white page is blank; a printed form, a few handwritten lines and a grey scan of an empty sheet are not',()=>{
+ assert.equal(pageLooksBlank(sheet(),doc),true);
+ assert.equal(pageLooksBlank(sheet(ctx=>{ctx.strokeStyle='black';ctx.lineWidth=3;for(let y=200;y<2200;y+=90){ctx.beginPath();ctx.moveTo(80,y);ctx.lineTo(1620,y);ctx.stroke();}}),doc),false,'a ruled form');
+ assert.equal(pageLooksBlank(sheet(ctx=>{ctx.fillStyle='black';ctx.font='60px sans-serif';ctx.fillText('V-746  05:07  11:39',300,900);}),doc),false,'one written line');
+ assert.equal(pageLooksBlank(sheet(ctx=>{ctx.fillStyle='rgb(236,236,232)';ctx.fillRect(0,0,1700,2267);}),doc),false,'paper tone of a grey scan');
+ assert.equal(pageLooksBlank({},{createElement:()=>({getContext:()=>({})})}),false,'a canvas that cannot be read is never called blank');
+});
+
+test('one or two blank pages pass, three in a row stop the upload, and a drawn page starts the count again',()=>{
+ assert.equal(BLANK_PAGES_IN_A_ROW,3);
+ const run=blankPageRun();
+ assert.doesNotThrow(()=>{run(true);run(false);run(true);run(true);run(false);run(true);run(true);});
+ assert.throws(()=>run(true),{message:BLANK_PDF_PAGES});
+ const backs=blankPageRun();assert.doesNotThrow(()=>{for(let i=0;i<120;i++)backs(i%2===1);},'blank backs of a two-sided scan');
+});
+
+test('several pages skipped as one single card are named; the same paper found once or twice is not',()=>{
+ assert.equal(SAME_ORIGINAL_PAGES,3);
+ const blank={cardId:'b',ordinal:1,entryName:'CMLL/LMV/2026-12-26/SASTI OB/S3/KULDEEP/B02'};
+ assert.deepEqual(repeatedOriginal(Array(119).fill(blank)),{pages:119,ordinal:1,entryName:blank.entryName});
+ assert.equal(repeatedOriginal([{cardId:'1'},{cardId:'2'},{cardId:'3'},{cardId:'1'}]),null,'a PDF uploaded twice: every page its own card');
+ assert.equal(repeatedOriginal([]),null);assert.equal(repeatedOriginal([null,{}]),null);
+});
+
+test('the upload notice says so in words, and is unchanged when nothing repeats',async()=>{
+ const source=readFileSync(new URL('src/scan-duplicate-list.jsx',root),'utf8');
+ const body=source.slice(source.indexOf('export function scanUploadNotice'),source.indexOf('\n}',source.indexOf('export function scanUploadNotice'))+2).replace('export function','function');
+ const scanUploadNotice=new Function(body+';return scanUploadNotice;')();
+ const plain=scanUploadNotice({count:120,duplicateCount:120,duplicateEntries:['B02']});
+ assert.equal(plain,'120 cards scanned. 120 duplicates of entry B02 skipped. No new cards. Create Batch collects all saved entries for the same date, location and shift.');
+ const warned=scanUploadNotice({count:120,duplicateCount:120,duplicateEntries:['B02'],repeated:{pages:119,ordinal:1,entryName:'B02'}});
+ assert.match(warned,/CHECK THIS: 119 pages were skipped as the same picture as one card \(card 1 of B02\)\. Different cards are never the same picture/);
+ const screen=readFileSync(new URL('src/bulk-card-scanning.jsx',root),'utf8');
+ assert.match(screen,/blankRun=blankPageRun\(\);try\{for\(let i=1;/,'one count per PDF');
+ assert.match(screen,/repeated:repeatedOriginal\(attempt\.originals\)/);
 });

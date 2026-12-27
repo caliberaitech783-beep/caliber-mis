@@ -3,10 +3,12 @@ import TableSmartPrint from './table-smart-print.jsx';
 
 // Upload summary: how many cards were scanned, how many were the same paper as
 // a card already in another entry (skipped before reading), how many are new.
-export function scanUploadNotice({addon=false,count=0,duplicateCount=0,duplicateEntries=[],entryTotal=1,timeTaken=''}){
+export function scanUploadNotice({addon=false,count=0,duplicateCount=0,duplicateEntries=[],entryTotal=1,timeTaken='',repeated=null}){
  const fresh=count-duplicateCount,plural=(n,word)=>n+' '+word+(n===1?'':'s');
  const parts=[plural(count,'card')+' scanned.'];
  if(duplicateCount)parts.push(plural(duplicateCount,'duplicate')+(duplicateEntries.length?' of '+(duplicateEntries.length===1?'entry ':'entries ')+duplicateEntries.join(', '):'')+' skipped.');
+ // Several pages skipped as ONE card are not cards scanned before: say so, the count alone hid it (28 Dec 2026).
+ if(repeated)parts.push('CHECK THIS: '+repeated.pages+' pages were skipped as the same picture as one card'+(repeated.ordinal||repeated.entryName?' (card '+(repeated.ordinal??'?')+(repeated.entryName?' of '+repeated.entryName:'')+')':'')+'. Different cards are never the same picture, so those pages are blank or were not drawn. Open Duplicates below and compare before going on.');
  parts.push(fresh?plural(fresh,'new card')+' queued for reading'+(entryTotal>1?' across '+entryTotal+' scan entries':'')+'.':'No new cards.');
  parts.push((addon?'Addon complete. ':'')+'Create Batch collects all saved entries for the same date, location and shift.'+(timeTaken?' '+timeTaken:''));
  return parts.join(' ');
