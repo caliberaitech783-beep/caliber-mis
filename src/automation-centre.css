@@ -79,3 +79,10 @@
 :root[data-theme="dark"] .automation-dialog{background:#221a33;color:#f1edf7}
 :root[data-theme="dark"] .automation-steps code{background:#33284a}
 :root[data-theme="dark"] .automation-table small.automation-channel-line{color:#7fd3ae}
+
+/* A37 Shift wise report summary people (27 Dec 2026) */
+.shift-report-people h3{margin:14px 0 0;font-size:16px}
+.shift-report-people table{width:100%;border-collapse:collapse;font-size:14px}
+.shift-report-people th,.shift-report-people td{padding:6px 8px;border-bottom:1px solid #e6e3f0;text-align:left;vertical-align:top}
+.shift-people-ready{color:#0b6b4c}
+.shift-people-waiting{color:#a32445}

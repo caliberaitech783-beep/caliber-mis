@@ -36,6 +36,7 @@ import {createReleaseOtpDelivery,createReleaseApprovalDelivery,createReleaseAppr
 import {registerReleaseReport} from './server/routes/release-report.mjs';
 import {createScanBatchReporter,scanBatchReportEnabled} from './server/services/scan-batch-report.mjs';
 import {createHealthReporter,healthReportEnabled,isLiveSlot} from './server/services/health-report.mjs';
+import {createShiftReporter,shiftReportEnabled} from './server/services/shift-report-summary.mjs';
 import {createSpeedAlarm,speedAlarmEnabled} from './server/services/speed-alarm.mjs';
 import {createSpeedHistory} from './server/services/speed-history.mjs';
 import {pageStepStats,sideReadStatus} from './server/services/vlb-page-steps.mjs';
@@ -8477,7 +8478,7 @@ const automationCentre=createAutomationCentre({pool,ensureSchema:()=>logBooks.in
  const [whatsappSettings,whatsappEnv,misBot,vlbAlerts,deletion]=await Promise.all([storedWhatsAppReportSettings(),metaWhatsAppRuntimeEnv(),integrationSecrets.read('mis-telegram').catch(()=>null),readAlertSettings(pool),
   pool.query('SELECT setting_value FROM app_settings WHERE setting_key=$1',['mis_deletion_whatsapp']).then(result=>result.rows[0]?.setting_value,()=>null)]);
  return {whatsappSettings,whatsappConfigured:metaWhatsAppConfiguration(whatsappEnv).configured,misTelegram:{enabled:Boolean(misBot?.enabled&&misBot?.webhookReady)},
-  pulseTelegram:telegramConfiguration(),pulseTelegramPurpose:purpose=>telegramPurposeEnabled(whatsappSettings,purpose),vlbAlerts,vlbAlertsRunning:process.env.VLB_BATCH_ALERTS!=='0',scanBatchReportRunning:scanBatchReportEnabled(),healthReportRunning:healthReportEnabled()&&isLiveSlot(),
+  pulseTelegram:telegramConfiguration(),pulseTelegramPurpose:purpose=>telegramPurposeEnabled(whatsappSettings,purpose),vlbAlerts,vlbAlertsRunning:process.env.VLB_BATCH_ALERTS!=='0',scanBatchReportRunning:scanBatchReportEnabled(),shiftReportRunning:shiftReportEnabled()&&isLiveSlot(),healthReportRunning:healthReportEnabled()&&isLiveSlot(),
   driveSpace:driveSpaceAlert.status(),exchangeFilings:exchangeFilingWatch.status(),shiftRuleReminder:shiftRuleReminder.status(),hrDayWatch:hrDayWatch.last(),salaryNotices:{running:isLiveSlot()},scheduledJobs:scheduledJobsEnabled,emailConfigured:ticketEmailConfiguration().configured,deletionWhatsApp:deletion?.enabled===true};
 }});
 // Site-wise batch completion report on Telegram to the owner: one message per VLB batch when it is closed (MIS_SCAN_BATCH_REPORT=off stops it).
@@ -8497,12 +8498,16 @@ app.get('/api/diagnostics/speed-test',requireSession,requireMisAdministrator,asy
   res.set('Cache-Control','no-store').json({...await healthReporter.preview(),speedRule:speedAlarm.status(),vlbPageSteps:pageStepStats(),readLane:readLane.status(),workPriority:workPriorityQueue?.status(),vlbSideReads:sideReadStatus(),vlbPageReuse:pageReuseStatus(),handoverPartners:handoverPartnerCacheStats(),autoSaveSteps:autoSaveStepStats()});
  }catch(error){next(error);}
 });
-registerAutomationCentre(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram,exchangeFilingWatch});
+// Shift wise report summary (A37): the moment a batch is locked, its summary goes to the site's Telegram channel and to the
+// people of the site and its region (server/services/shift-report-summary.mjs). Live server only; MIS_SHIFT_REPORT=off stops it.
+const shiftReporter=createShiftReporter({pool,drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
+registerAutomationCentre(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram,exchangeFilingWatch,shiftReporter});
 scheduleBackgroundStart(()=>automationCentre.start(),180000);
 // Equipment alias OTP rule (EQUIPMENT_ALIAS_OTP): aliases saved on a reviewer's choice alone go back to pending once the rule is on; weekly mapping summary to the approver and the MIS managers.
 if(aliasOtpEnabled())scheduleBackgroundStart(()=>demoteUnapprovedAliases(pool).catch(e=>console.error('Alias demotion failed:',e?.message||e)),60000);
 if(process.env.VLB_BATCH_ALERTS!=='0')scheduleBackgroundStart(()=>{const tick=()=>sendAliasWeeklySummary(pool,{telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),recipients:aliasAlertLogins}).catch(e=>console.error('Alias weekly summary failed:',e?.message||e));void tick();const timer=setInterval(tick,30*60000);timer.unref?.();},120000);
 if(scanBatchReportEnabled())scheduleBackgroundStart(()=>scanBatchReporter.start(),90000);
+if(shiftReportEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>shiftReporter.start(),95000);
 if(healthReportEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>healthReporter.start(),100000);
 if(speedAlarmEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>speedAlarm.start(),110000);
 if(isLiveSlot())speedHistory.start();

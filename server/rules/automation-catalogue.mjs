@@ -208,12 +208,21 @@ export const AUTOMATIONS=[
   telegram:context=>state(misBot(context)),whatsapp:()=>null,popup:()=>null,count:{shared:'Not counted: sent at once with its buttons, not through the message queue'},
   why:context=>[misBotWhy(context)],
   offWarning:'OFF stops only the channel copy. Mr Mohit Chadda, Mr Dhruv, Mr Stupal and Mr Anoop still get every request in their own Telegram, or no batch change could go live.'},
+ {code:'A37',key:'shift-report-summary',name:'Shift wise report summary',category:'Log books',
+  rule:'A batch is locked: its trip cards, trips, OT drivers, trips and gaps above 30 minutes and how late it was locked, each beside the same shift of the previous day, with a remark (red = worse, green = better)',
+  trigger:'Checked every minute, once per locking of a batch; a batch reopened and locked again is told again, marked RE-LOCKED',
+  people:'The site\'s Telegram channel, e.g. JAYANT (SHIFT WISE REPORT SUMMARY); the site\'s heads and the heads of department of its region from the imported list (Shift report people tab); the owner',
+  format:'One picture: site, batch, lock time, late or on time, the figures with the previous day and a coloured remark; then a PDF of the names (OT drivers, trips above 30 minutes)',
+  controlledIn:'This page; app setting MIS_SHIFT_REPORT (on unless off); live server only',
+  channelNote:'One channel per site: create them on the Shift report people tab.',
+  telegram:context=>state(context.shiftReportRunning!==false&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['shift-report']},
+  why:context=>[need(context.shiftReportRunning!==false,'app setting MIS_SHIFT_REPORT is off, or this is not the live server'),misBotWhy(context)]},
 ];
 export const AUTOMATION_KEYS=new Set(AUTOMATIONS.map(item=>item.key));
 
 const resolve=(value,context)=>typeof value==='function'?value(context):value;
 // Why a line has no channel button.
-const channelNote=item=>item.channel?'':item.offWarning===CODE_WARNING||/otp$/.test(item.key)?'Approval codes are personal and are never posted in a channel.'
+const channelNote=item=>item.channel?'':item.channelNote?item.channelNote:item.offWarning===CODE_WARNING||/otp$/.test(item.key)?'Approval codes are personal and are never posted in a channel.'
  :item.telegram({misTelegram:{},pulseTelegram:{},pulseTelegramPurpose:()=>false,vlbAlerts:{},mismatch:{},whatsappSettings:{}})===null?'This automation does not use Telegram.'
  :'Sent by the Pulse bot: a channel is not available for it yet.';
 const sentence=text=>text.charAt(0).toUpperCase()+text.slice(1)+'.';

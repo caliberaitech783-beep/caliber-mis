@@ -2,10 +2,11 @@ import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import TableSmartPrint from './table-smart-print.jsx';
 import ActionsTable from './actions-table.jsx';
 import AutomationChannelDialog from './automation-channel-dialog.jsx';
+import ShiftReportPeople from './shift-report-people.jsx';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 import './automation-centre.css';
 
-const TABS=['Overview','Rules','Messages sent','Equipment mismatch settings','Speed report people'];
+const TABS=['Overview','Rules','Messages sent','Equipment mismatch settings','Speed report people','Shift report people'];
 const stamp=value=>value?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(value)).replace(/\//g,'-').replace(',',''):'';
 const number=value=>value===null||value===undefined?'—':Number(value).toLocaleString('en-IN');
 // The Telegram channel of a line: its name and posts, or the button to create one (16 Nov 2026).
@@ -89,14 +90,14 @@ export default function AutomationCentre({session,onOpenPage}){
     <div><dt>WhatsApp ON</dt><dd>{totals.whatsappOn}</dd></div>
     <div><dt>Messages sent to date</dt><dd>{number(totals.sentToDate)}</dd></div>
    </dl>
-   {!['Equipment mismatch settings','Speed report people'].includes(tab)&&<label className="automation-filter">Category<select value={category} onChange={event=>setCategory(event.target.value)}>{categories.map(name=><option key={name}>{name}</option>)}</select></label>}
+   {!['Equipment mismatch settings','Speed report people','Shift report people'].includes(tab)&&<label className="automation-filter">Category<select value={category} onChange={event=>setCategory(event.target.value)}>{categories.map(name=><option key={name}>{name}</option>)}</select></label>}
    {tab==='Overview'&&<><div className="automation-table"><ActionsTable exportTitle={'Automation Centre · Overview'+printScope} printTitle={'Automation Centre · Overview'+printScope} preserveColumnOrder recordDateFilter={false}>
     <thead><tr><SortableHeader label="#" labelText="automation code" sortKey="code" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="Automation" sortKey="name" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="Category" sortKey="category" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><th>Switch</th>
      <SortableHeader label="Telegram" sortKey="telegram" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="WhatsApp" sortKey="whatsapp" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="Pop-up" sortKey="popup" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="Email" sortKey="email" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/>
      <SortableHeader label="Sent to date" sortKey="sent" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/><SortableHeader label="People" sortKey="people" sort={overviewSort} onSort={changeOverviewSort} filterIcon={false}/></tr></thead>
     <tbody>{sortRows(rows,overviewSort,automationValue,false).map(row=><tr key={row.code}>
      <td>{row.number}</td>
-     <td><span className="automation-code">{row.code}</span> <b>{row.name}</b><small>{row.rule}</small>{row.editable&&<button type="button" className="automation-link" data-print-hide="" onClick={()=>setTab('Equipment mismatch settings')}>Change settings</button>}{row.key==='scan-batch-report'&&<button type="button" className="automation-link" data-print-hide="" disabled={busy} onClick={()=>void sendSample(row)}>Send sample to Telegram</button>}{row.key==='exchange-filing'&&<button type="button" className="automation-link" data-print-hide="" disabled={busy} onClick={()=>void sendFilingSample(row)}>Send sample to Telegram</button>}{row.key==='health-report'&&<><button type="button" className="automation-link" data-print-hide="" disabled={busy} onClick={()=>void sendHealthSample(row)}>Send sample to Telegram</button><button type="button" className="automation-link" data-print-hide="" onClick={()=>setTab('Speed report people')}>Change people</button></>}
+     <td><span className="automation-code">{row.code}</span> <b>{row.name}</b><small>{row.rule}</small>{row.editable&&<button type="button" className="automation-link" data-print-hide="" onClick={()=>setTab('Equipment mismatch settings')}>Change settings</button>}{row.key==='shift-report-summary'&&<button type="button" className="automation-link" data-print-hide="" onClick={()=>setTab('Shift report people')}>People and site channels</button>}{row.key==='scan-batch-report'&&<button type="button" className="automation-link" data-print-hide="" disabled={busy} onClick={()=>void sendSample(row)}>Send sample to Telegram</button>}{row.key==='exchange-filing'&&<button type="button" className="automation-link" data-print-hide="" disabled={busy} onClick={()=>void sendFilingSample(row)}>Send sample to Telegram</button>}{row.key==='health-report'&&<><button type="button" className="automation-link" data-print-hide="" disabled={busy} onClick={()=>void sendHealthSample(row)}>Send sample to Telegram</button><button type="button" className="automation-link" data-print-hide="" onClick={()=>setTab('Speed report people')}>Change people</button></>}
       <ChannelLine row={row} onOpen={()=>setChannelRow(row)}/></td>
      <td>{row.category}</td><td><button type="button" role="switch" aria-checked={row.switchedOn} aria-label={'Switch '+row.code+' '+(row.switchedOn?'off':'on')} disabled={busy} className={'automation-switch '+(row.switchedOn?'is-on':'is-off')} onClick={()=>void toggle(row)}><span aria-hidden="true"></span>{row.switchedOn?'ON':'OFF'}</button>
       {row.notSendingReason&&<small className="automation-why">{row.notSendingReason}</small>}
@@ -148,6 +149,7 @@ export default function AutomationCentre({session,onOpenPage}){
     <p className="automation-note">A mobile number is matched with the mobile number in the person's Users &amp; employees record. Telegram cannot write to a phone number by itself: each person must once press Connect my Telegram on the Telegram Integration page, signed in with their own login.</p>
     <div className="automation-actions"><button type="submit" disabled={busy||!people}>{busy?'Saving…':'Save'}</button><button type="button" onClick={()=>onOpenPage?.('Telegram Integration')}>Open Telegram Integration</button></div>
    </form>}
+   {tab==='Shift report people'&&<ShiftReportPeople request={request} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} onOpenPage={onOpenPage}/>}
   </>}
   {channelRow&&<AutomationChannelDialog row={channelRow} request={request} onClose={()=>setChannelRow(null)} onChanged={()=>void load()}/>}
  </section>;
