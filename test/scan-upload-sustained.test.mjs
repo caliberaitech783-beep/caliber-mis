@@ -8,11 +8,12 @@ import {transformWithOxc} from 'vite';
 import {canAutoSaveScanCard} from '../shared/scan-auto-save.mjs';
 import {SCAN_UPLOAD_MAX_WIDTH,SCAN_UPLOAD_MAX_HEIGHT} from '../src/scan-upload-image.mjs';
 
+import {requireDecodedPdfPage} from '../shared/scan-pdf-render.mjs';
 const source=readFileSync(new URL('../src/bulk-card-scanning.jsx',import.meta.url),'utf8');
 const pageSource=source.slice(source.indexOf('async function* pages('),source.indexOf('\nconst uploadPageCount='));
 function pageHarness({renderError=false,encodeError=false}={}){
  const canvases=[],cleaned=[],destroyed=[];
- const scope={SCAN_UPLOAD_MAX_WIDTH,SCAN_UPLOAD_MAX_HEIGHT,aborted:()=>new DOMException('Upload aborted.','AbortError'),scanUploadType:()=> 'application/pdf',
+ const scope={SCAN_UPLOAD_MAX_WIDTH,SCAN_UPLOAD_MAX_HEIGHT,aborted:()=>new DOMException('Upload aborted.','AbortError'),requireDecodedPdfPage,scanUploadType:()=> 'application/pdf',
   document:{createElement:()=>{const canvas={width:0,height:0,getContext:()=>({})};canvases.push(canvas);return canvas;}},
   encodeScanCanvas:async canvas=>{assert.equal(canvas.width,1500);assert.equal(canvas.height,2000);if(encodeError)throw Error('encode failed');return new Blob(['encoded']);}};
  const pages=new Function(...Object.keys(scope),pageSource+';return pages;')(...Object.values(scope));
