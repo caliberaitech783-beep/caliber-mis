@@ -5,6 +5,7 @@ import {scanValidationClient} from '../server/rules/scan-validation-cache.mjs';
 import {activeBookReader} from '../shared/active-log-books.mjs';
 import {METER_NEIGHBOUR_SQL} from '../server/rules/vlb-meter-continuity.mjs';
 import {readFileSync} from 'node:fs';
+import {repeatedOriginal} from '../shared/scan-pdf-render.mjs';
 
 test('entry checks share vehicle history without mixing vehicles, dates, exclusions or visibility',async t=>{
  const db=new PGlite();t.after(()=>db.close());
@@ -39,7 +40,7 @@ test('a successful upload is acknowledged without waiting for entry validation, 
  const source=readFileSync(new URL('../src/bulk-card-scanning.jsx',import.meta.url),'utf8');
  const tail=source.slice(source.indexOf('transferred=true;'),source.indexOf('}catch(e){setUploadStopped'));
  let transferred=false,notice='',connectionError='',resolveRead;
- const scope={load:()=>new Promise(resolve=>resolveRead=resolve),list:async()=>{throw Error('refresh offline')},id:'entry',setConnectionError:v=>connectionError=v,setNotice:v=>notice=v,scanUploadNotice:()=> 'Upload complete',addon:false,count:40,duplicateCount:0,duplicateEntries:new Set(),entryTotal:1,formatExtractionTime:()=> '1s',uploadStarted:{current:0},performance:{now:()=>1000}};
+ const scope={repeatedOriginal,attempt:{originals:[]},load:()=>new Promise(resolve=>resolveRead=resolve),list:async()=>{throw Error('refresh offline')},id:'entry',setConnectionError:v=>connectionError=v,setNotice:v=>notice=v,scanUploadNotice:()=> 'Upload complete',addon:false,count:40,duplicateCount:0,duplicateEntries:new Set(),entryTotal:1,formatExtractionTime:()=> '1s',uploadStarted:{current:0},performance:{now:()=>1000}};
  const run=new Function(...Object.keys(scope),'return async()=>{let transferred=false;'+tail+';return transferred}')(...Object.values(scope));
  let timer;try{transferred=await Promise.race([run(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('upload waited for card validation')),100)})]);}finally{clearTimeout(timer);}
  assert.equal(transferred,true);assert.equal(notice,'Upload complete');assert.equal(connectionError,'');

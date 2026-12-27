@@ -2,6 +2,7 @@ import {MAX_SCAN_ENTRY_CARDS} from '../public/scan-entry-limit.mjs';
 import {createPdfUploadSession,transferScanGroups} from '../src/scan-upload-pipeline.mjs';
 import {uploadWithRetry} from '../src/scan-upload-retry.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+import {repeatedOriginal} from '../shared/scan-pdf-render.mjs';
 test('each file selection creates its own batch instead of appending to the previously viewed batch',async()=>{
  const src=readFileSync(new URL('../src/bulk-card-scanning.jsx',import.meta.url),'utf8');
  const start=src.indexOf('const upload=async event=>'),end=src.indexOf('\n const update=',start);assert.ok(start>=0&&end>start);
@@ -10,7 +11,7 @@ test('each file selection creates its own batch instead of appending to the prev
   window:{location:{href:'https://pulse-ll.cmll.in/?page=trip-scan&batch=earlier-batch&card=old-card'},history:{replaceState:(a,b,url)=>urls.push(url)}},
   api:async(url,config)=>{if(url==='/api/scan-batches'){const id='new-batch-'+(created.length+1);created.push(id);memberships.set(id,[]);return {id};}const id=url.split('/')[3];assert.ok(config.body instanceof Blob);assert.equal(config.headers['Content-Type'],'image/png');memberships.get(id).push(JSON.parse(decodeURIComponent(config.headers['X-Scan-Metadata'])));return {};},
   uploadPageCount:async()=>fixtureCards,pages:async function*(){for(let p=0;p<fixtureCards/2;p++){yield {blob:new Blob(['1'],{type:'image/png'}),name:'page 1',rendered:true};yield {blob:new Blob(['2'],{type:'image/png'}),name:'page 2',rendered:true};}},prepareScanImages:async()=>{throw Error('Rendered PDF pages must not be re-encoded');},load:async()=>{loads++;},list:async()=>{},
-  setExpectedContext:noop,setWorkflowTab:noop,setBusy:noop,setUploading:noop,setUploadElapsed:noop,setUploadedCount:noop,setUploadTotal:noop,setUploadStopped:noop,setUploadExtraction:noop,setError:noop,setNotice:noop,setCards:noop,setSelected:noop,setBatch:noop,setGroupFilter:noop,setFilter:noop,setArchiveResult:noop,setResults:noop,setProgress:noop,setDuplicates:noop,scanUploadNotice:()=>'',formatExtractionTime:()=>''};
+  setExpectedContext:noop,repeatedOriginal,setWorkflowTab:noop,setBusy:noop,setUploading:noop,setUploadElapsed:noop,setUploadedCount:noop,setUploadTotal:noop,setUploadStopped:noop,setUploadExtraction:noop,setError:noop,setNotice:noop,setCards:noop,setSelected:noop,setBatch:noop,setGroupFilter:noop,setFilter:noop,setArchiveResult:noop,setResults:noop,setProgress:noop,setDuplicates:noop,scanUploadNotice:()=>'',formatExtractionTime:()=>''};
  const upload=new Function(...Object.keys(scope),src.slice(start,end)+';return upload;')(...Object.values(scope));
  for(let i=0;i<2;i++)await upload({target:{files:[{name:'Trip cards.pdf',size:1000}],value:'Trip cards.pdf'}});
  assert.equal(loads,2,'one final batch refresh per upload instead of one for every page');
