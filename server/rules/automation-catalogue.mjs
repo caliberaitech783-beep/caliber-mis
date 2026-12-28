@@ -225,6 +225,15 @@ export const AUTOMATIONS=[
   controlledIn:'This page; app setting MIS_SHIFT_REPORT (on unless off); live server only',
   telegram:context=>state(context.shiftReportRunning!==false&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['shift-daily']},
   why:context=>[need(context.shiftReportRunning!==false,'app setting MIS_SHIFT_REPORT is off, or this is not the live server'),misBotWhy(context)]},
+ {code:'A39',key:'shift-lock-deadline',name:'4-hour lock deadline and negative mark',category:'Log books',
+  rule:'A shift dated from 1 January 2027 whose batch is not locked within 4 hours of the shift end in the Shift Master, or that has no batch: one negative mark against the site\'s MIS Head and one message that the shift report has not arrived. A batch locked in time and reopened later is not marked',
+  trigger:'Checked every minute; once per site, date and shift',
+  people:'The site\'s Telegram channel (the channels of the Shift report people tab); the site\'s MIS Head from the imported list; the owner',
+  format:'Text: site, date and shift, when the 4-hour deadline completed, whether a batch exists, and whose negative mark it is. The marks of a month are on the Shift report people tab',
+  controlledIn:'This page; app setting MIS_SHIFT_REPORT (on unless off); live server only',
+  channelNote:'It uses the site channels of A37: create them on the Shift report people tab.',
+  telegram:context=>state(context.shiftReportRunning!==false&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['shift-deadline']},
+  why:context=>[need(context.shiftReportRunning!==false,'app setting MIS_SHIFT_REPORT is off, or this is not the live server'),misBotWhy(context)]},
 ];
 export const AUTOMATION_KEYS=new Set(AUTOMATIONS.map(item=>item.key));
 

@@ -38,6 +38,7 @@ import {registerReleaseReport} from './server/routes/release-report.mjs';
 import {createScanBatchReporter,scanBatchReportEnabled} from './server/services/scan-batch-report.mjs';
 import {createHealthReporter,healthReportEnabled,isLiveSlot} from './server/services/health-report.mjs';
 import {createShiftReporter,shiftReportEnabled} from './server/services/shift-report-summary.mjs';
+import {createLockDeadline} from './server/services/shift-lock-deadline.mjs';
 import {createSpeedAlarm,speedAlarmEnabled} from './server/services/speed-alarm.mjs';
 import {createSpeedHistory} from './server/services/speed-history.mjs';
 import {pageStepStats,sideReadStatus} from './server/services/vlb-page-steps.mjs';
@@ -8504,13 +8505,16 @@ app.get('/api/diagnostics/speed-test',requireSession,requireMisAdministrator,asy
 // Shift wise report summary (A37): the moment a batch is locked, its summary goes to the site's Telegram channel and to the
 // people of the site and its region (server/services/shift-report-summary.mjs). Live server only; MIS_SHIFT_REPORT=off stops it.
 const shiftReporter=createShiftReporter({pool,drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
-registerAutomationCentre(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram,exchangeFilingWatch,shiftReporter});
+const lockDeadline=createLockDeadline({pool,drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
+registerAutomationCentre(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram,exchangeFilingWatch,shiftReporter,lockDeadline,ownerLogins:()=>ownerTelegramLogins(pool)});
 scheduleBackgroundStart(()=>automationCentre.start(),180000);
 // Equipment alias OTP rule (EQUIPMENT_ALIAS_OTP): aliases saved on a reviewer's choice alone go back to pending once the rule is on; weekly mapping summary to the approver and the MIS managers.
 if(aliasOtpEnabled())scheduleBackgroundStart(()=>demoteUnapprovedAliases(pool).catch(e=>console.error('Alias demotion failed:',e?.message||e)),60000);
 if(process.env.VLB_BATCH_ALERTS!=='0')scheduleBackgroundStart(()=>{const tick=()=>sendAliasWeeklySummary(pool,{telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),recipients:aliasAlertLogins}).catch(e=>console.error('Alias weekly summary failed:',e?.message||e));void tick();const timer=setInterval(tick,30*60000);timer.unref?.();},120000);
 if(scanBatchReportEnabled())scheduleBackgroundStart(()=>scanBatchReporter.start(),90000);
 if(shiftReportEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>shiftReporter.start(),95000);
+// A39: the 4-hour lock deadline (marks nothing before 1 January 2027).
+if(shiftReportEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>lockDeadline.start(),105000);
 if(healthReportEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>healthReporter.start(),100000);
 if(speedAlarmEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>speedAlarm.start(),110000);
 if(isLiveSlot())speedHistory.start();

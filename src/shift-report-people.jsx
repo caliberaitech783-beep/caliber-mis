@@ -1,4 +1,5 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
+import ShiftLockMarks from './shift-lock-marks.jsx';
 
 // A37 Shift wise report summary (owner, 27 Dec 2026): the people who get a site's message, imported from the team's
 // filled Excel, and one Telegram channel per site. The Excel is read in the browser (its sheets go to the server as
@@ -79,5 +80,6 @@ export default function ShiftReportPeople({request,busy,setBusy,setError,setNoti
    <li><b>Post this code in the channel:</b> <code className="automation-link-code">{setup.linkCode}</code> <button type="button" className="automation-inline" onClick={()=>void copyText(setup.linkCode,'Code')}>Copy code</button><br/>The code works once, for {setup.expiresInMinutes} minutes. It can be sent to the person who creates the channel.</li>
    <li role="status" className="automation-waiting">Waiting for the code to be posted in the channel…</li>
   </ol>}
+  <ShiftLockMarks request={request} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice}/>
  </div>;
 }

@@ -45,7 +45,7 @@ export function shiftEndTime(shifts,site,code,date){
 }
 
 // Shifts a site is expected to enter on a date. A site configured for both three shifts and day / night follows the pattern its batches use.
-function dueShifts(shifts,site,date,used){
+export function dueShifts(shifts,site,date,used){
  const configured=SHIFT_CODES.filter(code=>selectedMasterShift(shifts,site,code,date));
  const three=configured.filter(code=>code.startsWith('S')),dayNight=configured.filter(code=>!code.startsWith('S'));
  const usesDayNight=[...used].some(code=>!code.startsWith('S')),usesThree=[...used].some(code=>code.startsWith('S'));

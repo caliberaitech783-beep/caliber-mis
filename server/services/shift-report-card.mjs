@@ -121,6 +121,6 @@ export async function shiftDailyCard(daily){
  y+=R;ctx.textAlign='left';ctx.fillStyle=C.muted;ctx.font=`22px ${REG}`;
  let fy=y+34;
  if(daily.noBatch?.length){ctx.fillStyle=C.bad;ctx.font=`22px ${BOLD}`;const text='No batch locked: '+daily.noBatch.join(', ');fit(ctx,text,W-2*PAD,22,14,BOLD);ctx.fillText(text,PAD,fy);fy+=40;ctx.fillStyle=C.muted;ctx.font=`22px ${REG}`;}
- ctx.fillText('Locked after = hours after the shift ended (green within 24 h, red late). Names are in the PDF.',PAD,fy);
+ ctx.fillText('Locked after = hours after the shift ended (green in time, red late). Names are in the PDF.',PAD,fy);
  return canvas.encode('png');
 }
