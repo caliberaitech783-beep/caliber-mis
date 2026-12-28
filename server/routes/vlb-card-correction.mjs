@@ -21,7 +21,8 @@ import {activeBookReader} from '../../shared/active-log-books.mjs';
 //   leaves them different is refused;
 //   GET /api/log-books/card-corrections/cards  the saved cards a review may correct: the earlier cards of the machine
 //   and the cards its warnings name.
-// Not changed: MIS only, no OTP, the batch stays closed, and a day frozen by attendance approval still refuses the
+// Request correction asks an OTP from 28 Dec 2026 (server/rules/card-correction-otp.mjs); the closed-batch correction
+// of R7 still asks none. Not changed: MIS only, the batch stays closed, and a day frozen by attendance approval still refuses the
 // change (the database guard, 423).
 import {cardOnShiftClock,tripTimeConflicts} from '../../shared/shift-clock.mjs';
 import {shiftMeterIssues,interTripGap,machineSummary,machineDiscrepancies,tripEquipmentRequired} from '../../shared/trip-card-rules.mjs';
@@ -46,6 +47,18 @@ import {isMisAdministrator} from '../../shared/mis-admin-access.mjs';
 import {elbCountedHours} from '../../shared/site-shift-hours.mjs';
 import {requestCorrectionReviewAllowed} from '../../shared/request-correction.mjs';
 import {decodeScanRow} from '../rules/scan-text-storage.mjs';
+import {createHash,randomUUID} from 'node:crypto';
+import {generateOtp,hashOtp,otpExpiresAt,checkOtpAttempt,resendTooSoon,OTP_TTL_MINUTES} from '../../shared/otp-approval.mjs';
+import {correctionOtpLevel,correctionOtpMessage,siteTeamMobiles,CORRECTION_OTP_HEAD,CORRECTION_OTP_FINAL,CORRECTION_OTP_LEVELS} from '../rules/card-correction-otp.mjs';
+import {correctionCardShift} from '../../shared/request-correction.mjs';
+
+// Request correction OTP (owner, 28 Dec 2026; server/rules/card-correction-otp.mjs). One row per OTP asked.
+export const CARD_CORRECTION_OTP_SCHEMA=`CREATE TABLE IF NOT EXISTS mis_card_correction_otps(id UUID PRIMARY KEY,logbook_id BIGINT NOT NULL,
+ book_no TEXT NOT NULL,site TEXT NOT NULL,correction_no INTEGER NOT NULL,level INTEGER NOT NULL,payload_hash TEXT NOT NULL,reason TEXT NOT NULL,
+ requested_by TEXT NOT NULL,sent_to TEXT[] NOT NULL DEFAULT '{}',sent_level INTEGER NOT NULL,otp_hash TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL,
+ attempts INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'sent',requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),used_at TIMESTAMPTZ);
+ CREATE INDEX IF NOT EXISTS mis_card_correction_otps_card ON mis_card_correction_otps(logbook_id,requested_at DESC);`;
+const payloadHash=body=>createHash('sha256').update(JSON.stringify([String(body.logbookId),Number(body.revision),body.changes??null])).digest('hex');
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const clean=(value,max=500)=>String(value??'').trim().slice(0,max);
@@ -266,7 +279,88 @@ async function cardBatch(client,row){
 
 const cardView=row=>{const {manualAttachments,...data}=row.data||{};return {id:String(row.id),book_no:row.book_no,book_type:row.book_type,site:row.site,data,revision:row.revision};};
 
-export function registerCardCorrection(app,{pool,protect}){
+export function registerCardCorrection(app,{pool,protect,deliverOtp=null}){
+ let otpReady=null;const ensureOtp=()=>otpReady??=pool.query(CARD_CORRECTION_OTP_SCHEMA).catch(error=>{otpReady=null;throw error;});
+ // Everything a correction is checked for before it is written. Runs inside the caller's transaction.
+ async function prepare(client,req,body,{lock=true}={}){
+  const id=clean(body.logbookId,20),reason=clean(body.reason,1000),evidence=clean(body.evidence,1000),requestKey=clean(body.requestKey,64);
+  if(!/^\d+$/.test(id))fail('Choose the saved card to correct.');
+  if(reason.length<10)fail('Write why the card is being corrected (at least 10 characters).');
+  if(evidence.length<5)fail('Name the source checked: the original paper, its photo, or both.');
+  if(!/^[0-9a-f-]{36}$/i.test(requestKey))fail('Reload the page and try again.');
+  const actor=await vlbBatchActor(client,req.session);
+  if(!actor.mis&&!isMisAdministrator(req.session))fail('Only MIS corrects a card in a closed batch.',403);
+  await client.query('BEGIN');
+  if(body.source==='request-correction'){
+   let reviewDate=body.reviewDate;
+   if(body.scanCardId){
+    const current=decodeScanRow((await client.query('SELECT draft FROM mis_scan_cards WHERE id=$1',[body.scanCardId])).rows[0]);
+    if(!current)fail('The card under review was not found.',404);
+    requireLogBookSite(req.logBookScope,current.draft?.location);
+    reviewDate=current.draft?.bookDate;
+   }
+   if(!requestCorrectionReviewAllowed(reviewDate))fail('Request correction is available for current cards dated 2 December 2026 onward.');
+  }
+  const row=(await activeBookReader(client).query("SELECT id,book_no,book_type,site,data,revision,to_regclass('data_revisions') IS NOT NULL AS has_revisions FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL"+(lock?' FOR UPDATE':''),[id])).rows[0];
+  if(!row||!CORRECTION_METERS[row.book_type])fail('That saved log book card was not found.',404);
+  const kind=row.book_type;
+  requireLogBookSite(req.logBookScope,row.site);
+  const history=Array.isArray(row.data?.correctionHistory)?row.data.correctionHistory:[];
+  if(history.some(entry=>entry.requestKey===requestKey))return {row,kind,repeated:true};
+  if(Number(body.revision)!==Number(row.revision))fail(`${row.book_no} changed since it was opened (revision ${row.revision}). Reload it and correct again.`,409);
+  const {next,done,touched}=applyCardCorrection(row.data,body.changes,kind);
+  if(touched.machines.length||touched.summaryMachines.length){await resolveMachines(client,kind,next,touched);if(touched.rows)next.machineSummary=machineSummary(next.trips);}
+  const problems=[...newCardProblems(row.data,next,kind),...summaryProblems(next,touched)];
+  if(problems.length)fail(problems.join(' '));
+  if(kind==='vehicle'&&newRulesApply(next)&&done.some(change=>METERS.includes(change.field))){
+   await assertMeterContinuity(client,next,{recordId:row.id,requestCorrection:body.source==='request-correction'});
+  }
+  return {row,kind,history,next,done,touched,actor,reason,evidence,requestKey};
+ }
+ const otpNeeded=body=>Boolean(deliverOtp)&&body?.source==='request-correction';
+ const loginsOfMobiles=async mobiles=>mobiles.length?(await pool.query(`SELECT DISTINCT lower(trim(record_data->>'login')) AS login FROM master_records
+  WHERE master_name='Users & employees' AND coalesce(trim(record_data->>'login'),'')<>''
+   AND EXISTS(SELECT 1 FROM unnest(ARRAY['whatsapp','mobile','phone','contact']) AS field
+    WHERE right(regexp_replace(coalesce(record_data->>field,''),'[^0-9]','','g'),10)=ANY($1::text[])) ORDER BY 1`,[mobiles])).rows.map(row=>row.login):[];
+ const levelLogins=async(level,site)=>level===1?loginsOfMobiles(siteTeamMobiles(site)):[level===2?CORRECTION_OTP_HEAD:CORRECTION_OTP_FINAL];
+ // Step 1 of a Request correction: the correction is checked as the save checks it, then the OTP goes to the level
+ // its number on the card names. A level nobody of which can be reached hands the OTP to the next level.
+ app.post('/api/log-books/card-corrections/otp',...protect,async(req,res,next)=>{
+  const client=await pool.connect();
+  try{
+   const body={...(req.body||{}),source:'request-correction'};
+   if(!deliverOtp)fail('The OTP cannot be sent from this server.',503);
+   await ensureOtp();
+   const checked=await prepare(client,req,body,{lock:false});
+   await client.query('ROLLBACK');
+   if(checked.repeated)return res.json({repeated:true});
+   const {row,kind,history,done,actor,reason,evidence}=checked,{number,level}=correctionOtpLevel(history);
+   const last=(await pool.query("SELECT requested_at FROM mis_card_correction_otps WHERE logbook_id=$1 AND requested_by=$2 AND status='sent' ORDER BY requested_at DESC LIMIT 1",[row.id,actor.login])).rows[0];
+   if(last&&resendTooSoon(last.requested_at))fail('An OTP was sent less than a minute ago. Wait before asking again.',429);
+   const id=randomUUID(),otp=generateOtp(),expiresAt=otpExpiresAt(),data=row.data||{};
+   const message=correctionOtpMessage({otp,minutes:OTP_TTL_MINUTES,bookNo:row.book_no,book:CORRECTION_BOOKS[kind],site:row.site,date:clean(data.bookDate,10),shift:correctionCardShift(data),door:clean(data.door,40),
+    number,changes:done,reason,evidence,requestedBy:clean(req.session?.name,80)||actor.login});
+   // The row is written first, so the OTP kept is always the OTP sent; an earlier OTP of this card and person stops.
+   await pool.query("UPDATE mis_card_correction_otps SET status='cancelled' WHERE logbook_id=$1 AND requested_by=$2 AND status='sent'",[row.id,actor.login]);
+   await pool.query('INSERT INTO mis_card_correction_otps(id,logbook_id,book_no,site,correction_no,level,payload_hash,reason,requested_by,sent_level,otp_hash,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$6,$10,$11)',
+    [id,row.id,row.book_no,row.site,number,level,payloadHash(body),reason,actor.login,hashOtp(id,otp),expiresAt]);
+   let sentTo=[],sentLevel=level;
+   for(;sentLevel<=CORRECTION_OTP_LEVELS.length;sentLevel++){
+    const logins=await levelLogins(sentLevel,row.site);
+    if(!logins.length)continue;
+    const delivery=await deliverOtp({logins,message,otp,eventKey:`card-correction-otp:${id}:${sentLevel}`});
+    if(delivery?.sentTo?.length){sentTo=delivery.sentTo;break;}
+   }
+   if(!sentTo.length){
+    await pool.query("UPDATE mis_card_correction_otps SET status='cancelled' WHERE id=$1",[id]);
+    fail('The OTP could not be sent: nobody who approves this correction has Telegram or a mobile number registered in the MIS. Ask the MIS administrator.',409);
+   }
+   await pool.query('UPDATE mis_card_correction_otps SET sent_to=$2,sent_level=$3 WHERE id=$1',[id,sentTo,sentLevel]);
+   const label=CORRECTION_OTP_LEVELS[sentLevel-1].label;
+   req.audit={eventType:'Approval',module:'Card correction',action:'Ask the OTP to correct a saved card',targetType:'Log book',targetReference:row.book_no,details:{book:CORRECTION_BOOKS[kind],site:row.site,reason,correctionNo:number,sentTo:label}};
+   res.json({requestId:id,expiresAt,number,level:sentLevel,sentTo:label,message:`OTP sent to ${label}. This is correction no. ${number} of ${row.book_no}.`});
+  }catch(error){await client.query('ROLLBACK').catch(()=>{});next(error);}finally{client.release();}
+ });
  // The saved cards the review of a card may correct: the cards its warnings name (books), then the machine's earlier
  // cards, latest first (shared/previous-readings.mjs). Each comes whole, with its revision and the pages of its scan.
  app.get('/api/log-books/card-corrections/cards',...protect,async(req,res,next)=>{
@@ -299,40 +393,29 @@ export function registerCardCorrection(app,{pool,protect}){
  app.post('/api/log-books/card-corrections',...protect,async(req,res,next)=>{
   const client=await pool.connect();
   try{
-   const body=req.body||{},id=clean(body.logbookId,20),reason=clean(body.reason,1000),evidence=clean(body.evidence,1000),requestKey=clean(body.requestKey,64);
-   if(!/^\d+$/.test(id))fail('Choose the saved card to correct.');
-   if(reason.length<10)fail('Write why the card is being corrected (at least 10 characters).');
-   if(evidence.length<5)fail('Name the source checked: the original paper, its photo, or both.');
-   if(!/^[0-9a-f-]{36}$/i.test(requestKey))fail('Reload the page and try again.');
-   const actor=await vlbBatchActor(client,req.session);
-   if(!actor.mis&&!isMisAdministrator(req.session))fail('Only MIS corrects a card in a closed batch.',403);
-   await client.query('BEGIN');
-   if(body.source==='request-correction'){
-    let reviewDate=body.reviewDate;
-    if(body.scanCardId){
-     const current=decodeScanRow((await client.query('SELECT draft FROM mis_scan_cards WHERE id=$1',[body.scanCardId])).rows[0]);
-     if(!current)fail('The card under review was not found.',404);
-     requireLogBookSite(req.logBookScope,current.draft?.location);
-     reviewDate=current.draft?.bookDate;
+   const body=req.body||{};
+   if(otpNeeded(body))await ensureOtp();
+   const checked=await prepare(client,req,body);
+   if(checked.repeated){await client.query('COMMIT');const {row,kind}=checked;return res.json({id:row.id,book_no:row.book_no,book_type:kind,data:row.data,revision:row.revision,repeated:true});}
+   const {row,kind,history,next,done,touched,actor,reason,evidence,requestKey}=checked;
+   // Request correction is saved only with the OTP asked for exactly this correction (owner, 28 Dec 2026).
+   let otpUsed=null;
+   if(otpNeeded(body)){
+    const requestId=clean(body.otpRequestId,64);
+    if(!/^[0-9a-f-]{36}$/i.test(requestId))fail('Ask for the OTP first.');
+    const asked=(await pool.query('SELECT * FROM mis_card_correction_otps WHERE id=$1 AND logbook_id=$2 AND requested_by=$3',[requestId,row.id,actor.login])).rows[0];
+    if(asked&&asked.status==='sent'&&asked.payload_hash!==payloadHash(body))fail('The correction was changed after the OTP was sent. Ask for a new OTP.',409);
+    const check=checkOtpAttempt(asked,body.otp);
+    if(!check.ok){
+     // A wrong try is counted on its own connection: this transaction is rolled back.
+     if(asked&&asked.status==='sent')await pool.query("UPDATE mis_card_correction_otps SET status=$2,attempts=$3 WHERE id=$1 AND status='sent'",[requestId,check.status,check.attempts??asked.attempts]);
+     fail(check.message,409);
     }
-    if(!requestCorrectionReviewAllowed(reviewDate))fail('Request correction is available for current cards dated 2 December 2026 onward.');
-   }
-   const row=(await activeBookReader(client).query("SELECT id,book_no,book_type,site,data,revision,to_regclass('data_revisions') IS NOT NULL AS has_revisions FROM mis_log_books WHERE id=$1 AND deleted_at IS NULL FOR UPDATE",[id])).rows[0];
-   if(!row||!CORRECTION_METERS[row.book_type])fail('That saved log book card was not found.',404);
-   const kind=row.book_type;
-   requireLogBookSite(req.logBookScope,row.site);
-   const history=Array.isArray(row.data?.correctionHistory)?row.data.correctionHistory:[];
-   if(history.some(entry=>entry.requestKey===requestKey)){await client.query('COMMIT');return res.json({id:row.id,book_no:row.book_no,book_type:kind,data:row.data,revision:row.revision,repeated:true});}
-   if(Number(body.revision)!==Number(row.revision))fail(`${row.book_no} changed since it was opened (revision ${row.revision}). Reload it and correct again.`,409);
-   const {next,done,touched}=applyCardCorrection(row.data,body.changes,kind);
-   if(touched.machines.length||touched.summaryMachines.length){await resolveMachines(client,kind,next,touched);if(touched.rows)next.machineSummary=machineSummary(next.trips);}
-   const problems=[...newCardProblems(row.data,next,kind),...summaryProblems(next,touched)];
-   if(problems.length)fail(problems.join(' '));
-   if(kind==='vehicle'&&newRulesApply(next)&&done.some(change=>METERS.includes(change.field))){
-    await assertMeterContinuity(client,next,{recordId:row.id,requestCorrection:body.source==='request-correction'});
+    if(!(await client.query("UPDATE mis_card_correction_otps SET status='used',used_at=NOW() WHERE id=$1 AND status='sent'",[requestId])).rowCount)fail('This OTP was already used.',409);
+    otpUsed={id:asked.id,number:asked.correction_no,level:asked.sent_level,approver:CORRECTION_OTP_LEVELS[asked.sent_level-1]?.label||'',sentTo:asked.sent_to};
    }
    const at=new Date().toISOString(),by=actor.login;
-   next.correctionHistory=[...history,{requestKey,at,by,reason,evidence,changes:done,revisionBefore:row.revision}];
+   next.correctionHistory=[...history,{requestKey,at,by,reason,evidence,changes:done,revisionBefore:row.revision,...(otpUsed?{otp:otpUsed}:{})}];
    const saved=(await client.query('UPDATE mis_log_books SET data=$1::jsonb,updated_at=NOW(),revision=revision+1 WHERE id=$2 AND revision=$3 RETURNING id,book_no,book_type,data,revision,created_at,updated_at',[JSON.stringify(next),row.id,row.revision])).rows[0];
    if(!saved)fail(`${row.book_no} changed while it was being corrected. Reload it and correct again.`,409);
    const batch=await cardBatch(client,row);
@@ -350,7 +433,7 @@ export function registerCardCorrection(app,{pool,protect}){
    // Scan cards waiting for review are checked again on their next read (scanCheckWorld in bulk-card-scanning.mjs).
    if(row.has_revisions)await client.query("INSERT INTO data_revisions(revision_key,revision) VALUES('saved-card-corrections',2) ON CONFLICT(revision_key) DO UPDATE SET revision=data_revisions.revision+1");
    await client.query('COMMIT');
-   req.audit={eventType:'Log book',module:'Card correction',action:'Correct a saved card',targetType:'Log book',targetReference:row.book_no,details:{book:CORRECTION_BOOKS[kind],site:row.site,date:clean(next.bookDate,10),reason,source:evidence,changes:done.map(change=>({field:change.field,before:change.before,after:change.after}))}};
+   req.audit={eventType:'Log book',module:'Card correction',action:'Correct a saved card',targetType:'Log book',targetReference:row.book_no,details:{book:CORRECTION_BOOKS[kind],site:row.site,date:clean(next.bookDate,10),reason,source:evidence,correctionNo:otpUsed?.number,otpFrom:otpUsed?.approver,changes:done.map(change=>({field:change.field,before:change.before,after:change.after}))}};
    res.json(saved);
   }catch(error){await client.query('ROLLBACK').catch(()=>{});if(error?.code==='CA423')error.status=423;next(error);}finally{client.release();}
  });

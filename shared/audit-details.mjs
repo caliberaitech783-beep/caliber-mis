@@ -45,7 +45,7 @@ export function auditDetailNever(name = '') {
 // The names most screens use, in the words the Audit Trail shows. A name with no label is shown as its words
 // (linesLeftOut: "Lines left out").
 const LABELS = Object.freeze({
- reason: 'Reason', remark: 'Remark', sentTo: 'Sent to', channels: 'Sent by', askedBy: 'Asked by', otpFrom: 'OTP given by',
+ reason: 'Reason', remark: 'Remark', sentTo: 'Sent to', channels: 'Sent by', askedBy: 'Asked by', otpFrom: 'OTP given by', correctionNo: 'Correction no.',
  directors: 'Directors', approvedBy: 'Approved by', requestedBy: 'Asked by', employee: 'Employee', employeeId: 'EMP. ID',
  name: 'Name', site: 'Site', sites: 'Sites', date: 'Date', dates: 'Dates', from: 'From', to: 'To', fromDate: 'From date',
  days: 'Days', people: 'People', lines: 'Lines', added: 'Added', changed: 'Changed', removed: 'Removed', updated: 'Updated',
@@ -82,7 +82,7 @@ export const AUDIT_DETAIL_RULES = Object.freeze({
   {never: ['logins'], labels: {enabled: 'Switched on', intervalHours: 'Every (hours)', popup: 'Pop-up', telegram: 'Telegram', whatsapp: 'WhatsApp', sent: 'Sent', channel: 'Telegram channel'}}),
  // A saved card corrected from its paper (server/routes/vlb-card-correction.mjs): which book, why, the source checked,
  // and each field with the value before and after (readings, trip times, machine numbers, trips).
- 'Card correction': rule(['book', 'site', 'date', 'reason', 'source', 'changes', 'field', 'before', 'after']),
+ 'Card correction': rule(['book', 'site', 'date', 'reason', 'source', 'changes', 'field', 'before', 'after', 'correctionNo', 'sentTo', 'otpFrom']),
  'Caliber ID re-check': rule(['driver', 'name', 'site', 'date', 'formA', 'formANames', 'from', 'fromName', 'to', 'toName', 'correction', 'applied', 'refused', 'cards', 'bookNo'],
   {labels: {driver: 'Driver', formA: 'Form A no.', formANames: 'Names on Form A', fromName: 'From (name)', toName: 'To (name)', correction: 'Correction no.', applied: 'Applied', refused: 'Refused', cards: 'Cards'}}),
  'Employee master': rule(['reason', 'sent', 'from', 'to', 'fromDate', 'date', 'mode', 'siteChanged', 'sentTo', 'channels', 'card', 'batchId', 'cardId', 'door', 'cardNo', 'book',

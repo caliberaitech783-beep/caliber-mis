@@ -32,3 +32,6 @@
 /* The button itself: on the card review header and on the Drill Log Book form. */
 .scan-request-correction-button{background:#5b2d8e;color:#fff;border-color:#5b2d8e;font-weight:600}
 .scan-correction-table-scroll{max-width:100%;overflow-x:auto}.scan-correction-table-scroll .scan-correction-table{min-width:560px}
+.scan-request-correction .scan-correction-otp{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;padding:10px;border:1px solid #5b2d8e;border-radius:6px;background:#f6f0fc;color:#1d1d1f}
+.scan-request-correction .scan-correction-otp p{flex:1 1 100%;margin:0;font-weight:600}
+.scan-request-correction .scan-correction-otp input{width:9ch;font-size:18px;letter-spacing:2px}

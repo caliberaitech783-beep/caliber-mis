@@ -487,7 +487,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  registerMeterFault(app,{pool,protect,pmLogins:approvalOtp.pmLogins,deliver:approvalOtp.deliver});
  registerTripExceptions(app,{pool,protect,deliver:tripExceptionOtp.deliver});
  // One-card correction in a closed batch by MIS (owner, 1 Dec 2026, R7).
- registerCardCorrection(app,{pool,protect});
+ registerCardCorrection(app,{pool,protect,deliverOtp:approvalOtp.deliver||null});
  // Check and resolve for OT REVIEW rows (owner, 1 Dec 2026, R6); its routes sit under /api/reports, which Reports access opens.
  const otReview=registerOtReview(app,{pool,protect});
  const batchEditAccess=(req,res,next)=>req.query?.siteBatchEdit==='1'?next():requireAdministrator(req,res,next);
