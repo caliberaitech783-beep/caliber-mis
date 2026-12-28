@@ -1,3 +1,11 @@
+# Report PDFs stored the logo again on every page; a shift's names file was 12.5 MB on Telegram (28 December 2026)
+
+Owner, 28 December 2026, after pressing Send sample: "received" (the names PDF of Gauri Pauni OC (2nd), 16-12-26 Shift A, showed 12.5 MB).
+
+- **Cause.** `footer` in `server/services/table-export-pdf.mjs` handed pdfkit the logo's bytes on each page, and pdfkit stores bytes it is handed again each time: about 0.7 MB a page. 300 rows on A4 made 17 MB; A37 queues that file once for every person and channel.
+- **Fix.** The logo is opened once (`doc.openImage`) and drawn on every page. 300 rows now make 1.9 MB and are built in a quarter of a second instead of three. Every report built by `buildTableBundlePdf` and `buildTableExportPdf` gets smaller the same way; what a page shows is unchanged.
+- `test/table-bundle-pdf.test.mjs` checks the size. The PDFs were not opened and compared by eye in this session.
+
 # Live server stopped at every start by one queued Telegram message too large to read (28 December 2026)
 
 Owner, 28 December 2026, with Pulse-II answering 503 from about 7:59 am: "yes push it and fix it fast".

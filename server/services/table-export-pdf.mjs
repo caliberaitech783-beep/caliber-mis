@@ -78,10 +78,11 @@ function drawTablePage(doc,drawHeading,columns,widths,fontSize){
 }
 
 function footer(doc,generatedAt){
-  const pages=doc.bufferedPageRange();
+  // The logo is put into the file once and drawn on every page (28 Dec 2026: it was stored again on each page, about 0.7 MB a page).
+  const pages=doc.bufferedPageRange(),logo=doc.openImage(pulseReportLogo);
   for(let index=0;index<pages.count;index++){
     doc.switchToPage(index);
-    doc.image(pulseReportLogo,doc.page.margins.left,doc.page.height-62,{fit:[72,28]});
+    doc.image(logo,doc.page.margins.left,doc.page.height-62,{fit:[72,28]});
     doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7.5).text(`Caliber Pulse | Generated ${formatDisplayDateTime(generatedAt??new Date())} | Page ${index+1} of ${pages.count}`,doc.page.margins.left,doc.page.height-47,{width:doc.page.width-doc.page.margins.left-doc.page.margins.right,align:'center',lineBreak:false});
   }
 }
