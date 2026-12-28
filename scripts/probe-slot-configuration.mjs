@@ -134,3 +134,26 @@ await attempt('staging: the newest start-up logs of the app (masked, last lines)
     for (const line of tailLines(await response.text(), 45, 260)) console.log('  ' + line);
   }
 });
+
+// The same for production (28 Dec 2026: the live app restarted in a loop and its own log was needed to see why).
+await attempt('production: the newest logs of the app (masked, last lines)', async () => {
+  const token = az(['account', 'get-access-token', '--resource', 'https://management.azure.com/', '--query', 'accessToken', '-o', 'tsv']);
+  const hosts = json(['webapp', 'show', ...where('production'), '--query', 'enabledHostNames']);
+  const host = (hosts || []).find(value => value.startsWith(app) && /^[a-z0-9-]+\.scm\.(?:[a-z0-9-]+\.)?azurewebsites\.net$/.test(value));
+  if (!host) throw Error('Azure did not return a recognized deployment hostname.');
+  const headers = {Authorization: 'Bearer ' + token, 'Accept-Encoding': 'identity'};
+  const get = route => fetch('https://' + host + route, {headers, redirect: 'error', signal: AbortSignal.timeout(45000)});
+  const listing = await get('/api/vfs/LogFiles/');
+  if (!listing.ok) throw Error('log folder: HTTP ' + listing.status);
+  const files = (await listing.json()).filter(file => /docker\.log$/i.test(file.name)).sort((a, b) => String(b.mtime).localeCompare(String(a.mtime)));
+  console.log('container log files: ' + files.length);
+  const app_ = files.find(file => /_default_docker\.log$/i.test(file.name));
+  const platform = files.find(file => !/_default_docker\.log$/i.test(file.name));
+  for (const [what, file] of [['the platform, starting the container', platform], ['the app itself', app_]]) {
+    if (!file) { console.log(`\n${what}: no log file`); continue; }
+    console.log(`\n${what}: ${safeName(file.name)}, ${file.size} bytes, changed ${safeName(file.mtime)}`);
+    const response = await fetch('https://' + host + '/api/vfs/LogFiles/' + encodeURIComponent(file.name), {headers: {...headers, Range: 'bytes=' + Math.max(0, file.size - 400000) + '-'}, redirect: 'error', signal: AbortSignal.timeout(45000)});
+    if (!response.ok) { console.log('  HTTP ' + response.status); continue; }
+    for (const line of tailLines(await response.text(), 260, 300)) console.log('  ' + line);
+  }
+});
