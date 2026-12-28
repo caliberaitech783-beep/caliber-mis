@@ -64,7 +64,7 @@ export async function writeShiftReportPeople(pool,people,{login=''}={}){
  return saved;
 }
 // The Pulse-II logins as Users & employees holds them, and the logins of each mobile number.
-async function userIndex(pool){
+export async function userIndex(pool){
  const {rows}=await pool.query("SELECT record_data FROM master_records WHERE master_name='Users & employees'");
  const logins=new Map(),byMobile=new Map();
  for(const {record_data:user} of rows){

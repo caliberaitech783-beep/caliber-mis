@@ -108,6 +108,8 @@ export function misRequestAllowed(session,req){
  // "This MIS menu is not assigned to your login" because PR 387 left these routes off the list).
  // A37 Shift wise report summary (27 Dec 2026): the people list, the site channels and the sample.
  if(route==='/api/automation-centre/shift-report')return read&&isMisAdministrator(session);
+ if(route==='/api/automation-centre/shift-report/marks')return read&&isMisAdministrator(session);
+ if(route==='/api/automation-centre/shift-report/marks/cancel')return req.method==='POST'&&isMisAdministrator(session);
  if(route==='/api/automation-centre/shift-report/people')return req.method==='PUT'&&isMisAdministrator(session);
  if(['/api/automation-centre/shift-report/channel/code','/api/automation-centre/shift-report/channel/unlink','/api/automation-centre/shift-report/sample'].includes(route))return req.method==='POST'&&isMisAdministrator(session);
  if(route==='/api/automation-centre/channel')return (read||req.method==='DELETE')&&isMisAdministrator(session);

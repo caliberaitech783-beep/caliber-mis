@@ -7,6 +7,7 @@
 // lines with their remarks. No name or mobile number lives in this code: the list is kept in app_settings.
 import {canonicalSiteName} from './site-location.mjs';
 import {REGION_DATA,displaySiteName} from './region-scope.mjs';
+import {lateTargetHours} from './shift-lock-deadline.mjs';
 
 export const SHIFT_REPORT_KEY='shift-report-summary';
 export const SHIFT_REPORT_EVENT='shift-report';
@@ -15,6 +16,7 @@ export const SHIFT_DAILY_EVENT='shift-daily';
 export const SHIFT_DAILY_TITLE='DAILY LOCK SUMMARY · ALL SITES';
 export const SHIFT_REPORT_TITLE='SHIFT WISE REPORT SUMMARY';
 export const SHIFT_REPORT_PEOPLE_KEY='shift_report_people';
+// The late target of a locking: 24 hours, and 4 hours for a shift dated from 1 January 2027 (shift-lock-deadline.mjs).
 export const LATE_HOURS=24;
 export const SHIFT_REPORT_REGIONS=['WCL','NCL','Both'];
 const MAX_PEOPLE=400;
@@ -140,9 +142,9 @@ export function buildShiftSummary({batch,current,previous=null,previousLabel=''}
   return {key:line.key,label:line.label,now:shown(a,line.unit),before:before?shown(b,line.unit):'—',remark:remarkOf(line,a,b)};});
  const ot=current?.ot||{},split=o=>o?`${o.red||0} · ${o.orange||0} · ${o.review||0}`:'—';
  lines.splice(lines.findIndex(l=>l.key==='otDrivers')+1,0,{key:'otSplit',label:'Red · Orange · To check',now:split(ot),before:previous?split(previous.ot||{}):'—',remark:{text:'',tone:''},sub:true});
- const hours=numberOf(batch.lockHours),late=hours!==null&&hours>LATE_HOURS;
+ const target=lateTargetHours(batch.date),hours=numberOf(batch.lockHours),late=hours!==null&&hours>target;
  return {site:displaySiteName(batch.site),date:batch.date,shiftLabel:batch.shiftLabel,batchName:batch.name||'',lockedAt:batch.lockedAt||'',lockedBy:batch.lockedBy||'',relocked:Boolean(batch.relocked),
-  lock:{hours,late,text:hours===null?'Lock time against the shift end is not known':`LOCKED ${Math.round(hours)} h AFTER SHIFT END · ${late?'LATE':'ON TIME'} (target ${LATE_HOURS} h)`},
+  lock:{hours,late,text:hours===null?'Lock time against the shift end is not known':`LOCKED ${Math.round(hours)} h AFTER SHIFT END · ${late?'LATE':'ON TIME'} (target ${target} h)`},
   previousLabel:previous?previousLabel:'',lines,sample:Boolean(batch.sample)};
 }
 

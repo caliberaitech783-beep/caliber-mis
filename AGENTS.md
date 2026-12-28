@@ -1,3 +1,19 @@
+# 4-hour lock deadline, negative mark for the site's MIS Head and a message that the shift report has not arrived: A39 (28 December 2026)
+
+Owner, 28 December 2026: "also add one more report to be implemented from 1st of jan-27, a batch has to be closed within 4 hrs of shift closure, otherwise negative marking to be given to the mis head of the site, post 4 hrs, one message has to come to the channel that the shift report has not arrived and 4 hr deadline has completed"; after the plan and its eight questions, "Plz build it". The eight answers below are the plan's suggestions, taken as accepted; the owner did not answer them one by one.
+
+- **Rule** (`shared/shift-lock-deadline.mjs`, `missedLockDeadlines`): a shift is due 4 hours after its end in the Shift Master (`shiftEndTime`; the shifts a site owes are `dueShifts`, as the Batch Status report counts them). Not locked by then, or no batch at all: one negative mark and one message. Shifts dated before **1 January 2027** are never marked (`LOCK_DEADLINE_FROM`). A site is looked at while it has a batch dated in the last 14 days; the look goes back 3 days.
+- **Locked in time, reopened later: no mark.** The first locking counts (`saved_and_locked` in `mis_vlb_batch_audit`).
+- **A shift with no work still needs its batch locked**, or it is marked.
+- **The mark** (`server/services/shift-lock-deadline.mjs`, table `mis_shift_lock_marks`, one row per site, date and shift, which is also the claim: one mark and one message whatever happens after): against the person written as **MIS Head** for the site in the imported people list (`misHeadsOf`; none listed: the mark stands with the name empty). One mark per shift, with the hours late beside it; no extra marks for a longer delay. When the shift is locked at last, the time is written on the mark.
+- **The message** (`lockDeadlineMessage`, text): to the site's Telegram channel (the channels of A37), to the MIS Head's own Telegram and to the owner; a person in the channel gets no second copy.
+- **Cancelling**: only the owner (`ownerTelegramLogins`), with a reason of 5 letters or more; the mark stays in the list as cancelled, with who and why, and is not counted. The Audit Trail keeps the site, date, shift and reason.
+- **Scorecard**: Automation Centre, tab Shift report people, part 3: the marks of a month, a total per MIS Head, **Download for Excel** (a CSV file). `GET /api/automation-centre/shift-report/marks`, `POST .../marks/cancel`. It feeds nothing else: no salary or appraisal in HR Pulse.
+- **Late target of the messages**: the lock message (A37) and the daily summary (A38) say LATE against 4 hours for a shift dated from 1 January 2027 and against 24 hours before (`lateTargetHours`). The Batch Status dashboard keeps 24 hours.
+- **Switches**: the A39 switch; `MIS_SHIFT_REPORT=off`; live server only. While A39 is OFF nothing is marked.
+- **Not checked against the older alerts** "batch not created" and "batch not closed" (`vlbBatchAlerts`): they still send their own messages, so a late shift can get one of those and this one.
+- `test/shift-lock-deadline.test.mjs` checks it (the rule, the checker on PGlite, the scorecard). The page was built (`vite build`) and not pressed in a browser; no message went through Telegram from this session.
+
 # Request correction asks an OTP: site MIS team, then Nitesh Tiwari, then Dhruv Chachra (28 December 2026)
 
 User (MIS), 26 December 2026, point 4 of four: "Re-Checking OTP for the same trip card or job card shall first 2 times go to site mis team then another 2 times it should go to Nitesh Tiwari then for the 5th time it should go to Dhruv Chachra." Asked which action: "Request correction". Told that it replaces the 9 December rule (one-card saves without OTP) and needs the owner's word: "Owner agreed. Build the OTP with the three assumptions as written, then release it".
