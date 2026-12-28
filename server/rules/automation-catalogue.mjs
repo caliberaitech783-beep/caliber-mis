@@ -217,6 +217,14 @@ export const AUTOMATIONS=[
   channelNote:'One channel per site: create them on the Shift report people tab.',
   telegram:context=>state(context.shiftReportRunning!==false&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['shift-report']},
   why:context=>[need(context.shiftReportRunning!==false,'app setting MIS_SHIFT_REPORT is off, or this is not the live server'),misBotWhy(context)]},
+ {code:'A38',key:'shift-report-daily',name:'Daily lock summary of all sites',category:'Log books',
+  rule:'Every batch locked in the India day that just ended (12 am to 12 am), one line each: site, shift, hours after the shift it was locked (late in red), trip cards, trips, OT drivers, trips and gaps above 30 minutes; the day\'s totals; the sites that locked no batch',
+  trigger:'Once a day at 12:15 am IST; when the server was down at that time, at its next start that day',
+  people:'The owner',
+  format:'One picture of all sites, then a PDF: the batches, the OT drivers and the trips above 30 minutes by name',
+  controlledIn:'This page; app setting MIS_SHIFT_REPORT (on unless off); live server only',
+  telegram:context=>state(context.shiftReportRunning!==false&&misBot(context)),whatsapp:()=>null,popup:()=>null,count:{outbox:['shift-daily']},
+  why:context=>[need(context.shiftReportRunning!==false,'app setting MIS_SHIFT_REPORT is off, or this is not the live server'),misBotWhy(context)]},
 ];
 export const AUTOMATION_KEYS=new Set(AUTOMATIONS.map(item=>item.key));
 

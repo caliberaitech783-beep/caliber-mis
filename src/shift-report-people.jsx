@@ -39,6 +39,8 @@ export default function ShiftReportPeople({request,busy,setBusy,setError,setNoti
   void run(()=>request('/shift-report/channel/unlink','POST',{site:channel.site}),result=>{setView(v=>({...v,channels:result.channels}));setNotice('Channel unlinked.');});};
  const sample=()=>{if(!window.confirm('Send a sample to your own Telegram?\n\nThe summary of the most recently locked batch, marked SAMPLE, goes only to you.'))return;
   void run(()=>request('/shift-report/sample','POST',{}),result=>setNotice(`Sample sent to your Telegram: ${result.site}, ${result.batch}.`));};
+ const dailySample=()=>{if(!window.confirm('Send the daily sample to your own Telegram?\n\nYesterday\'s summary of all sites (A38), marked SAMPLE, goes only to you. It can take a minute.'))return;
+  void run(()=>request('/shift-report/sample','POST',{kind:'daily'}),result=>setNotice(`Daily sample sent to your Telegram: ${result.batches} batch${result.batches===1?'':'es'} locked on ${result.day}.`));};
  const copyText=async(value,label)=>setNotice(await copy(value)?label+' copied.':'Copy did not work here: select the text and copy it by hand.');
  if(!view)return <p role="status">Loading people…</p>;
  const {check,channels}=view;
@@ -51,6 +53,7 @@ export default function ShiftReportPeople({request,busy,setBusy,setError,setNoti
    <input ref={fileInput} type="file" accept=".xlsx" hidden onChange={importFile} aria-label="Filled Excel of the people"/>
    <button type="button" disabled={busy} onClick={()=>fileInput.current?.click()}>{busy?'Working…':'Import the filled Excel'}</button>
    <button type="button" disabled={busy} onClick={sample}>Send sample to my Telegram</button>
+   <button type="button" disabled={busy} onClick={dailySample}>Send daily sample (all sites) to my Telegram</button>
    <button type="button" onClick={()=>onOpenPage?.('Telegram Integration')}>Open Telegram Integration</button>
   </div>
   <p className="automation-note">The file is the one given to the team: sheets &quot;Site heads&quot; and &quot;HOD&quot;, with Full name, Pulse-II User ID and Mobile number. Importing replaces the whole list. A User ID written differently from the Pulse-II login is found by the mobile number in the person&apos;s Users &amp; employees record.</p>

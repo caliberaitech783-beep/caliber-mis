@@ -190,6 +190,12 @@ export function registerAutomationCentre(app,{pool,requireSession,requireAdminis
  }));
  app.post('/api/automation-centre/shift-report/sample',...guard,channelRoute(async(req,res)=>{
   if(!shiftReporter)return res.status(503).json({error:'The Shift wise report summary is not running on this server.'});
+  if(req.body?.kind==='daily'){
+   const daily=await shiftReporter.sendDailySample(req.session?.login||'');
+   req.audit={eventType:'Administration',module:'Automation Centre',action:'Send sample A38 Daily lock summary of all sites',targetReference:'shift-report-daily',details:{sent:daily.sent}};
+   if(!daily.connected)return res.status(409).json({error:'Your login has not connected Telegram. Press Connect my Telegram on the Telegram Integration page, then send the sample again.'});
+   return res.json(daily);
+  }
   const result=await shiftReporter.sendSample(req.session?.login||'');
   req.audit={eventType:'Administration',module:'Automation Centre',action:'Send sample A37 Shift wise report summary',targetReference:'shift-report-summary',details:{batch:result.batch||'',sent:result.sent}};
   if(!result.connected)return res.status(409).json({error:'Your login has not connected Telegram. Press Connect my Telegram on the Telegram Integration page, then send the sample again.'});
