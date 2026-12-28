@@ -114,7 +114,7 @@ export async function shiftReportPdf(summary,figures){
  const ot=figures.ot?.list||[],late=figures.late?.list||[];
  if(!ot.length&&!late.length)return null;
  const column=label=>({label}),colour={red:'Red',orange:'Orange',review:'To check'};
- return buildTableBundlePdf({title:`${summary.site} · ${SHIFT_REPORT_TITLE}`,subtitle:`${shiftReportDate(summary.date)} · ${summary.shiftLabel} · locked ${summary.lockedAt}${summary.sample?' · SAMPLE':''}`,pageSize:'A4',tables:[
+ return buildTableBundlePdf({title:`${summary.site} · ${SHIFT_REPORT_TITLE}`,subtitle:`${shiftReportDate(summary.date)} · ${summary.shiftLabel} · locked ${summary.lockedAt}${summary.sample?' · SAMPLE':''}`,pageSize:'A4',light:true,tables:[
   {title:`OT drivers (${ot.length}) · a pattern on the cards, not a payroll approval`,columns:['Colour','Driver','ID','Door no.','Trips','Hours','Other shift','Why'].map(column),
    rows:ot.map(l=>[colour[l.flag]||l.flag,l.name,l.id,l.doors,l.trips,l.hours,l.others,l.why])},
   {title:`Trips and gaps above 30 minutes (${late.length}) · approved exception time taken out`,columns:['Kind','Driver','ID','Door no.','Loading machine','Card','Sr','From','To','Minutes'].map(column),
@@ -127,7 +127,7 @@ const VLB_ROWS=`SELECT l.id::text AS id,l.book_no,l.book_type,l.book_date::text 
 // The names of a day: the batches, the OT drivers and the trips above 30 minutes of every batch locked in it.
 export async function shiftDailyPdf(daily,names){
  const column=label=>({label}),colour={red:'Red',orange:'Orange',review:'To check'},cell=value=>value===null||value===undefined?'':value;
- return buildTableBundlePdf({title:SHIFT_DAILY_TITLE,subtitle:`Batches locked on ${shiftReportDate(daily.day)} (12 am to 12 am IST)${daily.sample?' · SAMPLE':''}`,pageSize:'A4',tables:[
+ return buildTableBundlePdf({title:SHIFT_DAILY_TITLE,subtitle:`Batches locked on ${shiftReportDate(daily.day)} (12 am to 12 am IST)${daily.sample?' · SAMPLE':''}`,pageSize:'A4',light:true,tables:[
   {title:`Batches locked (${daily.rows.length})`,columns:['Site','Date','Shift','Locked at','Locked by','Hours after shift','Late','Trip cards','Trips','OT drivers','30+ min trips','30+ min gaps','Longest trip (min)'].map(column),
    rows:daily.rows.map(r=>[r.site,shiftReportDate(r.date),r.shiftLabel+(r.relocked?' (re-locked)':''),r.lockedAt,r.lockedBy,r.lockHours===null?'':Math.round(r.lockHours),r.late?'LATE':'',cell(r.cards),cell(r.trips),cell(r.ot),cell(r.late30),cell(r.gap30),cell(r.longest)])},
   {title:'OT drivers · a pattern on the cards, not a payroll approval',columns:['Site','Shift','Colour','Driver','ID','Door no.','Trips','Hours','Other shift'].map(column),

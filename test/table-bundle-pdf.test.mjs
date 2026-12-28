@@ -112,3 +112,21 @@ test('bundled report and complete update appendix use the selected paper size',a
   const text=pageStreams(pdf).map(fragments).join(' ');
   assert.match(text,/Report.*2 updates.*Daily Updates.*Removed.*Fitted/);
 });
+
+// 28 Dec 2026: the logo was stored again on every page, about 0.7 MB a page; a 12.5 MB file of names reached Telegram.
+test('a long table PDF stores the logo once, not once a page',async()=>{
+ const {buildTableBundlePdf}=await import('../server/services/table-export-pdf.mjs');
+ const pdf=rows=>buildTableBundlePdf({title:'Names',pageSize:'A4',tables:[{title:'Trips',columns:[{label:'Kind'},{label:'Driver'}],rows:Array.from({length:rows},(_,index)=>['Loading to Unloading','Driver '+index])}]});
+ const short=await pdf(5),long=await pdf(300);
+ assert.ok(long.length<short.length+1500000,`300 rows took ${long.length} bytes against ${short.length} for 5`);
+});
+
+// Owner, 28 Dec 2026: "remove the logo also and other unnecessary things ... make the data light".
+test('a light table PDF has no logo and stays small; an ordinary one keeps its logo',async()=>{
+ const {buildTableBundlePdf}=await import('../server/services/table-export-pdf.mjs');
+ const tables=[{title:'Trips',columns:[{label:'Kind'},{label:'Driver'}],rows:Array.from({length:300},(_,index)=>['Loading to Unloading','Driver '+index])}];
+ const light=await buildTableBundlePdf({title:'Names',pageSize:'A4',light:true,tables}),ordinary=await buildTableBundlePdf({title:'Names',pageSize:'A4',tables});
+ assert.ok(light.length<300000,`light file took ${light.length} bytes`);
+ assert.ok(ordinary.length>light.length+300000);
+ assert.equal(Buffer.from(light).subarray(0,5).toString(),'%PDF-');
+});

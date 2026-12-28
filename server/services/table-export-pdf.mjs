@@ -77,11 +77,12 @@ function drawTablePage(doc,drawHeading,columns,widths,fontSize){
   return doc.y;
 }
 
-function footer(doc,generatedAt){
-  const pages=doc.bufferedPageRange();
+function footer(doc,generatedAt,light=false){
+  // The logo is put into the file once and drawn on every page (28 Dec 2026: it was stored again on each page, about 0.7 MB a page).
+  const pages=doc.bufferedPageRange(),logo=light?null:doc.openImage(pulseReportLogo);
   for(let index=0;index<pages.count;index++){
     doc.switchToPage(index);
-    doc.image(pulseReportLogo,doc.page.margins.left,doc.page.height-62,{fit:[72,28]});
+    if(logo)doc.image(logo,doc.page.margins.left,doc.page.height-62,{fit:[72,28]});
     doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7.5).text(`Caliber Pulse | Generated ${formatDisplayDateTime(generatedAt??new Date())} | Page ${index+1} of ${pages.count}`,doc.page.margins.left,doc.page.height-47,{width:doc.page.width-doc.page.margins.left-doc.page.margins.right,align:'center',lineBreak:false});
   }
 }
@@ -124,11 +125,11 @@ function drawTable(doc,{title,columns=[],rows=[],highlights=[],fontScale=1},draw
   });
 }
 
-function createTableDocument(title,generatedAt,pageSize){
+function createTableDocument(title,generatedAt,pageSize,light=false){
   const info={Title:clean(title),Author:'Caliber Pulse'};
   if(generatedAt!==undefined)info.CreationDate=new Date(generatedAt);
   // A3 stays the default; Smart Print exports may ask for A4 and the columns are fitted to that width.
-  const doc=new PDFDocument({size:'A3',layout:'landscape',margin:28,bufferPages:true,compress:false,info,...(String(pageSize).toUpperCase()==='A4'?{size:'A4'}:{})});
+  const doc=new PDFDocument({size:'A3',layout:'landscape',margin:28,bufferPages:true,compress:light,info,...(String(pageSize).toUpperCase()==='A4'?{size:'A4'}:{})});
   registerReportPdfFonts(doc);
   return doc;
 }
@@ -140,13 +141,16 @@ export async function buildTableExportPdf({title='Caliber Pulse report',columns=
 }
 
 /** One site PDF: title identifies the site; subtitle carries its reporting window. */
-export async function buildTableBundlePdf({title='Caliber Pulse report',subtitle='',tables=[],generatedAt=new Date(),pageSize='A3',fontScale=1}={}){
+// light (owner, 28 Dec 2026: "remove the logo also and other unnecessary things ... make the data light"): a daily file sent on
+// Telegram has no logo and no coloured title band, and is stored compressed. Other reports are unchanged.
+export async function buildTableBundlePdf({title='Caliber Pulse report',subtitle='',tables=[],generatedAt=new Date(),pageSize='A3',fontScale=1,light=false}={}){
   const sections=tables.length?tables.filter((table,index)=>index===0||table.rows?.length):[{title:'Report',columns:[],rows:[]}];
-  const doc=createTableDocument(title,generatedAt,pageSize),result=collect(doc);
+  const doc=createTableDocument(title,generatedAt,pageSize,light),result=collect(doc);
   sections.forEach((table,index)=>{
     if(index)doc.addPage();
     drawTable(doc,{...table,fontScale},()=>{
-      drawReportHeading(doc,title,table.rows?.length||0);
+      if(light){doc.fillColor(COLORS.navy).font(fontFor(title,true)).fontSize(13).text(clean(title),doc.page.margins.left,doc.y,{width:doc.page.width-doc.page.margins.left-doc.page.margins.right});doc.y+=4;}
+      else drawReportHeading(doc,title,table.rows?.length||0);
       const left=doc.page.margins.left,width=doc.page.width-left-doc.page.margins.right;
       if(clean(subtitle,'')){
         doc.fillColor(COLORS.muted).font(fontFor(subtitle)).fontSize(9).text(clean(subtitle),left,doc.y,{width});
@@ -157,5 +161,5 @@ export async function buildTableBundlePdf({title='Caliber Pulse report',subtitle
       doc.y+=9;
     });
   });
-  footer(doc,generatedAt);doc.end();return result;
+  footer(doc,generatedAt,light);doc.end();return result;
 }
