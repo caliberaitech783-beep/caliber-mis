@@ -22,6 +22,17 @@ Owner, 28 December 2026, after pressing Send sample: "received" (the names PDF o
 - **Fix.** The logo is opened once (`doc.openImage`) and drawn on every page. 300 rows now make 1.9 MB and are built in a quarter of a second instead of three. Every report built by `buildTableBundlePdf` and `buildTableExportPdf` gets smaller the same way; what a page shows is unchanged.
 - **Light files for the Telegram names** (owner, 28 Dec 2026: "you can remove the logo also and other unnecessary things because it is a daily report, so it doesn't require marketing, and make the data light"): `buildTableBundlePdf({light:true})` leaves out the logo and the coloured title band and stores the file compressed; the PDFs of A37 and A38 ask for it. 300 rows: 85 KB. Other reports keep their logo.
 - `test/table-bundle-pdf.test.mjs` checks the sizes. One light PDF was drawn and looked at in this session; the ordinary reports were not compared by eye.
+# Request correction: the first two corrections of a card ask no OTP (28 December 2026)
+
+User (MIS), 28 December 2026, hours after the OTP of the section below went live: "OTP Should not ask for first 2 times For Request correction - then 3rd time it should ask to first nitesh tiwari and Dhruve"; asked who gets it from the 3rd, "Nitesh, then Dhruv"; asked whether the owner agreed to drop the OTP of the first two, "Owner agreed"; then "same rule for previous card connection".
+
+- **The rule now** (`correctionOtpLevel`, `CORRECTION_OTP_FREE` in `server/rules/card-correction-otp.mjs`): the 1st and 2nd correction of a card from Request correction are saved with no OTP; the 3rd and 4th need the OTP of Nitesh Tiwari (login `nitish`), the 5th and every later one that of Dhruv Chachra (login `dhruv`). This replaces "the 1st and 2nd go to the site MIS team" of the section below; everything else there stands.
+- **Count:** per card, the corrections made from Request correction since 28 Dec 2026: each history entry carries `requestCorrection` (its number), and an entry saved with an OTP before this change counts too. Corrections made before 28 Dec count as zero, with no reset.
+- **Every card the screen corrects:** Request correction corrects the machine's previous saved card or the card a warning names (scan review, and the DLB screen's button); each such card has its own count.
+- **Flow:** the screen's button is "Save N corrections"; `POST …/card-corrections/otp` answers `{free:true}` for the first two and the screen saves at once; from the third it sends the OTP as before. The save itself decides from the card's history, so a request sent without an OTP for a 3rd correction is refused.
+- A Nitesh Tiwari who cannot be reached (no Telegram, no mobile) hands the OTP to Dhruv Chachra, as before.
+- `test/request-correction-otp.test.mjs` checks it. Not pressed in a browser and no OTP sent through Telegram from this session.
+
 # Request correction asks an OTP: site MIS team, then Nitesh Tiwari, then Dhruv Chachra (28 December 2026)
 
 User (MIS), 26 December 2026, point 4 of four: "Re-Checking OTP for the same trip card or job card shall first 2 times go to site mis team then another 2 times it should go to Nitesh Tiwari then for the 5th time it should go to Dhruv Chachra." Asked which action: "Request correction". Told that it replaces the 9 December rule (one-card saves without OTP) and needs the owner's word: "Owner agreed. Build the OTP with the three assumptions as written, then release it".

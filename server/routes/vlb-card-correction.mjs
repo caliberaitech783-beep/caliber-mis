@@ -323,8 +323,9 @@ export function registerCardCorrection(app,{pool,protect,deliverOtp=null}){
    AND EXISTS(SELECT 1 FROM unnest(ARRAY['whatsapp','mobile','phone','contact']) AS field
     WHERE right(regexp_replace(coalesce(record_data->>field,''),'[^0-9]','','g'),10)=ANY($1::text[])) ORDER BY 1`,[mobiles])).rows.map(row=>row.login):[];
  const levelLogins=async(level,site)=>level===1?loginsOfMobiles(siteTeamMobiles(site)):[level===2?CORRECTION_OTP_HEAD:CORRECTION_OTP_FINAL];
- // Step 1 of a Request correction: the correction is checked as the save checks it, then the OTP goes to the level
- // its number on the card names. A level nobody of which can be reached hands the OTP to the next level.
+ // Step 1 of a Request correction: the correction is checked as the save checks it. The 1st and 2nd correction of a
+ // card need no OTP; from the 3rd the OTP goes to the level its number on the card names. A level nobody of which
+ // can be reached hands the OTP to the next level.
  app.post('/api/log-books/card-corrections/otp',...protect,async(req,res,next)=>{
   const client=await pool.connect();
   try{
@@ -334,7 +335,9 @@ export function registerCardCorrection(app,{pool,protect,deliverOtp=null}){
    const checked=await prepare(client,req,body,{lock:false});
    await client.query('ROLLBACK');
    if(checked.repeated)return res.json({repeated:true});
-   const {row,kind,history,done,actor,reason,evidence}=checked,{number,level}=correctionOtpLevel(history);
+   const {row,kind,history,done,actor,reason,evidence}=checked,{number,level,free}=correctionOtpLevel(history);
+   // The first two corrections of a card ask no OTP (owner, 28 Dec 2026): the screen saves at once.
+   if(free)return res.json({free:true,number,message:`Correction no. ${number} of ${row.book_no}: no OTP is needed.`});
    const last=(await pool.query("SELECT requested_at FROM mis_card_correction_otps WHERE logbook_id=$1 AND requested_by=$2 AND status='sent' ORDER BY requested_at DESC LIMIT 1",[row.id,actor.login])).rows[0];
    if(last&&resendTooSoon(last.requested_at))fail('An OTP was sent less than a minute ago. Wait before asking again.',429);
    const id=randomUUID(),otp=generateOtp(),expiresAt=otpExpiresAt(),data=row.data||{};
@@ -400,7 +403,8 @@ export function registerCardCorrection(app,{pool,protect,deliverOtp=null}){
    const {row,kind,history,next,done,touched,actor,reason,evidence,requestKey}=checked;
    // Request correction is saved only with the OTP asked for exactly this correction (owner, 28 Dec 2026).
    let otpUsed=null;
-   if(otpNeeded(body)){
+   const turn=body.source==='request-correction'?correctionOtpLevel(history):null;
+   if(otpNeeded(body)&&!turn.free){
     const requestId=clean(body.otpRequestId,64);
     if(!/^[0-9a-f-]{36}$/i.test(requestId))fail('Ask for the OTP first.');
     const asked=(await pool.query('SELECT * FROM mis_card_correction_otps WHERE id=$1 AND logbook_id=$2 AND requested_by=$3',[requestId,row.id,actor.login])).rows[0];
@@ -415,7 +419,7 @@ export function registerCardCorrection(app,{pool,protect,deliverOtp=null}){
     otpUsed={id:asked.id,number:asked.correction_no,level:asked.sent_level,approver:CORRECTION_OTP_LEVELS[asked.sent_level-1]?.label||'',sentTo:asked.sent_to};
    }
    const at=new Date().toISOString(),by=actor.login;
-   next.correctionHistory=[...history,{requestKey,at,by,reason,evidence,changes:done,revisionBefore:row.revision,...(otpUsed?{otp:otpUsed}:{})}];
+   next.correctionHistory=[...history,{requestKey,at,by,reason,evidence,changes:done,revisionBefore:row.revision,...(turn?{requestCorrection:turn.number}:{}),...(otpUsed?{otp:otpUsed}:{})}];
    const saved=(await client.query('UPDATE mis_log_books SET data=$1::jsonb,updated_at=NOW(),revision=revision+1 WHERE id=$2 AND revision=$3 RETURNING id,book_no,book_type,data,revision,created_at,updated_at',[JSON.stringify(next),row.id,row.revision])).rows[0];
    if(!saved)fail(`${row.book_no} changed while it was being corrected. Reload it and correct again.`,409);
    const batch=await cardBatch(client,row);
@@ -433,7 +437,7 @@ export function registerCardCorrection(app,{pool,protect,deliverOtp=null}){
    // Scan cards waiting for review are checked again on their next read (scanCheckWorld in bulk-card-scanning.mjs).
    if(row.has_revisions)await client.query("INSERT INTO data_revisions(revision_key,revision) VALUES('saved-card-corrections',2) ON CONFLICT(revision_key) DO UPDATE SET revision=data_revisions.revision+1");
    await client.query('COMMIT');
-   req.audit={eventType:'Log book',module:'Card correction',action:'Correct a saved card',targetType:'Log book',targetReference:row.book_no,details:{book:CORRECTION_BOOKS[kind],site:row.site,date:clean(next.bookDate,10),reason,source:evidence,correctionNo:otpUsed?.number,otpFrom:otpUsed?.approver,changes:done.map(change=>({field:change.field,before:change.before,after:change.after}))}};
+   req.audit={eventType:'Log book',module:'Card correction',action:'Correct a saved card',targetType:'Log book',targetReference:row.book_no,details:{book:CORRECTION_BOOKS[kind],site:row.site,date:clean(next.bookDate,10),reason,source:evidence,correctionNo:otpUsed?.number??turn?.number,otpFrom:otpUsed?.approver,changes:done.map(change=>({field:change.field,before:change.before,after:change.after}))}};
    res.json(saved);
   }catch(error){await client.query('ROLLBACK').catch(()=>{});if(error?.code==='CA423')error.status=423;next(error);}finally{client.release();}
  });
