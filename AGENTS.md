@@ -5,6 +5,17 @@ Owner, 28 December 2026, after pressing Send sample: "received" (the names PDF o
 - **Cause.** `footer` in `server/services/table-export-pdf.mjs` handed pdfkit the logo's bytes on each page, and pdfkit stores bytes it is handed again each time: about 0.7 MB a page. 300 rows on A4 made 17 MB; A37 queues that file once for every person and channel.
 - **Fix.** The logo is opened once (`doc.openImage`) and drawn on every page. 300 rows now make 1.9 MB and are built in a quarter of a second instead of three. Every report built by `buildTableBundlePdf` and `buildTableExportPdf` gets smaller the same way; what a page shows is unchanged.
 - `test/table-bundle-pdf.test.mjs` checks the size. The PDFs were not opened and compared by eye in this session.
+# Request correction asks an OTP: site MIS team, then Nitesh Tiwari, then Dhruv Chachra (28 December 2026)
+
+User (MIS), 26 December 2026, point 4 of four: "Re-Checking OTP for the same trip card or job card shall first 2 times go to site mis team then another 2 times it should go to Nitesh Tiwari then for the 5th time it should go to Dhruv Chachra." Asked which action: "Request correction". Told that it replaces the 9 December rule (one-card saves without OTP) and needs the owner's word: "Owner agreed. Build the OTP with the three assumptions as written, then release it".
+
+- **The rule** (`server/rules/card-correction-otp.mjs`): a correction saved from Request correction (`source:'request-correction'`) needs an OTP. The 1st and 2nd correction of a card go to the site MIS team, the 3rd and 4th to Nitesh Tiwari (login `nitish`), the 5th and every later one to Dhruv Chachra (login `dhruv`). The card is never refused for its count.
+- **The three assumptions the user confirmed:** the site MIS team is the MIS logins registered with the site's card deletion OTP number (`deletion-otp-routing.mjs`); the count is every correction of the card saved with an OTP, with no reset, so corrections made before this rule count as zero; from the 6th time it stays with Dhruv Chachra.
+- **Flow** (`server/routes/vlb-card-correction.mjs`, `src/scan-request-correction.jsx`): `POST /api/log-books/card-corrections/otp` checks the correction as the save checks it and sends the OTP; the save then needs `otpRequestId` and `otp`. Six digits, 10 minutes, single use, five wrong attempts, one request a minute for a card and login; Telegram, WhatsApp when Telegram is not connected (`approvalOtp.deliver`). The OTP is tied to the card, its revision and the exact changes: a changed correction needs a new OTP. Nothing changes before the OTP.
+- **Kept:** `mis_card_correction_otps` (the OTP only as a hash); the card's `correctionHistory` entry carries `otp` {id, number, level, approver, sentTo}; the Audit Trail has "Ask the OTP to correct a saved card" and the correction with its number and whose OTP.
+- **The build's choices, told to the user:** a level nobody of which can be reached (no login with the site number, no Telegram or mobile) hands the OTP to the next level, so a site is never stuck; the screen names who the OTP went to; the person who asks enters the OTP.
+- **Not changed:** the closed-batch correction of 1 Dec 2026 (R7, `src/card-correction-dialog.jsx`: the batch page and the OT review) still asks no OTP. A request sent without `source:'request-correction'` takes that door. Closing it needs the owner's word.
+- `test/request-correction-otp.test.mjs` checks it. Not pressed in a browser and no OTP sent through Telegram from this session.
 
 # Live server stopped at every start by one queued Telegram message too large to read (28 December 2026)
 
@@ -88,7 +99,7 @@ User (MIS), 26 December 2026, points 1 and 3 of four ("IN ELB Negative Entry is 
 - **DLB edit** (`PUT /api/drill-log-books/:id`, `src/drill-log-book.jsx`): the rig, operator, shift, Shift Hrs (Day / Night) and Work Order of a saved card can be changed; before, only the readings, job rows, drill card no. and breakdowns could. A field that changes passes the checks of a new card (a drill at the site on the card's date, an operator of the site, one person one site per shift, Day / Night of the batch, no second card of the rig, date and drill shift, an active Work Order). A field that stays is not judged again, so the card of a drill or operator that has since left can still be edited. The card keeps what it held before in `identityChanges` (who, when, from, to; the last 20).
 - **Still fixed on a DLB:** its batch, site and book date (the build's choice: another date is another batch). The opening readings are not compared with the new rig's previous card (a saved card saved again is not checked, as before).
 - Who may edit, the open batch and the day frozen by attendance approval are unchanged.
-- **Open, not built:** point 4 (the "re-checking OTP" going to the site MIS team twice, Nitesh Tiwari twice, then Dhruv): the user has not said which action it is. Point 2 is built: section above.
+- Point 4 is built as the Request correction OTP (28 Dec 2026, section at the top). Point 2 is built: section above.
 - `test/dlb-full-edit.test.mjs` checks it. Not pressed in a browser.
 
 # Pulse's breakdown list is read at Pulse's own pace (26 December 2026)

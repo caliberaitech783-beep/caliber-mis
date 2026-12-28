@@ -3,7 +3,8 @@
 // card a warning names) with its own original scan, and the fields MIS may correct on it. The right half keeps the
 // original scan of the card under review, so the two cards are compared side by side. The saved card is the one
 // edited, and the panel says so by book number, date and shift; the card under review is not changed here.
-// Saving is the one-card correction of server/routes/vlb-card-correction.mjs: MIS only, no OTP, the batch stays
+// Saving is the one-card correction of server/routes/vlb-card-correction.mjs: MIS only, with an OTP from 28 Dec 2026
+// (site MIS team, then Nitesh Tiwari, then Dhruv Chachra, by the card's correction number), the batch stays
 // closed, and who, when, why, the source checked and the old and new values are kept.
 import React,{useRef,useEffect,useState} from 'react';
 import {loadSourceScanPages,revokeSourceScanPages} from './source-scan-pages.mjs';
@@ -20,6 +21,8 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
  const [form,setForm]=useState(null);
  const [scan,setScan]=useState({id:'',pages:[],error:'',loading:false});
  const [reason,setReason]=useState(''),[evidence,setEvidence]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[requestKey,setRequestKey]=useState(newKey);
+ // The OTP asked for this correction (owner, 28 Dec 2026): {requestId, sentTo, number, expiresAt}, and the digits typed.
+ const [otp,setOtp]=useState(null),[code,setCode]=useState(''),[sentNote,setSentNote]=useState('');
  const shift=bookShiftCode(draft?.bookShiftCode)||bookShiftCode(draft?.cardShift)||bookShiftCode(draft?.manualShift)||'';
  const books=mentionedBooks(messages).join(',');
  const query=new URLSearchParams({kind,assetId:String(draft?.assetId||''),bookDate:String(draft?.bookDate||''),shift,location:String(draft?.location||''),books}).toString();
@@ -38,7 +41,7 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
  const record=found.cards.find(card=>card.id===chosen)||null;
  const recordKey=record?record.id+':'+record.revision:'';
  useEffect(()=>{
-  setForm(record?correctionForm(record):null);setError('');setRequestKey(newKey());
+  setForm(record?correctionForm(record):null);setError('');setRequestKey(newKey());setOtp(null);setCode('');setSentNote('');
   if(!record||!record.scanPages?.length){setScan({id:record?.id||'',pages:[],error:'',loading:false});return undefined;}
   const controller=new AbortController();let loaded=[];
   setScan({id:record.id,pages:[],error:'',loading:true});
@@ -63,7 +66,9 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
  const reasonInput=useRef(null),sourceInput=useRef(null);
  const missing=reason.trim().length<10?'Enter a correction reason of at least 10 characters.':
   evidence.trim().length<5?'Enter the source checked (at least 5 characters).':'';
- const save=async()=>{
+ const payload=()=>({logbookId:record.id,revision:record.revision,changes,reason,evidence,requestKey,source:'request-correction',reviewDate:draft.bookDate,scanCardId});
+ // Step 1: the correction is checked and the OTP is sent. Asking again sends a new OTP; the earlier one stops working.
+ const askOtp=async()=>{
   if(busy||!changes.length)return;
   if(missing){
    const input=reason.trim().length<10?reasonInput.current:sourceInput.current;
@@ -73,7 +78,19 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
   }
   setBusy(true);setError('');
   try{
-   const saved=await api('/api/log-books/card-corrections',{method:'POST',body:JSON.stringify({logbookId:record.id,revision:record.revision,changes,reason,evidence,requestKey,source:'request-correction',reviewDate:draft.bookDate,scanCardId})});
+   const asked=await api('/api/log-books/card-corrections/otp',{method:'POST',body:JSON.stringify(payload())});
+   setOtp(asked);setCode('');setSentNote(asked.message||'OTP sent.');
+  }catch(e){setError(e.message||'The OTP could not be sent.');}
+  finally{setBusy(false);}
+ };
+ // Step 2: the OTP saves the correction exactly as it was sent for approval.
+ const save=async()=>{
+  if(busy||!otp)return;
+  if(!/^\d{6}$/.test(code.trim())){setError('Enter the six-digit OTP.');return;}
+  setBusy(true);setError('');
+  try{
+   const saved=await api('/api/log-books/card-corrections',{method:'POST',body:JSON.stringify({...payload(),otpRequestId:otp.requestId,otp:code.trim()})});
+   setOtp(null);setCode('');
    onSaved?.(saved);
   }catch(e){setError(e.message||'The correction could not be saved.');}
   finally{setBusy(false);}
@@ -96,7 +113,7 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
     {!scan.loading&&!scan.error&&!scan.pages.length&&<p className="scan-correction-noscan">This saved card has no scan (it was entered by hand). Correct it from its paper card.</p>}
     {scan.pages.filter(page=>page.url).map(page=><a key={page.page} href={page.url} target="_blank" rel="noopener noreferrer" title="Open full size"><img src={page.url} alt={'Original scan of saved card '+record.book_no+(scan.pages.length>1?' · '+page.label:'')}/></a>)}
    </section>
-   <fieldset onChange={()=>setError('')} disabled={busy} className="scan-correction-fields">
+   <fieldset onChange={()=>setError('')} disabled={busy||Boolean(otp)} className="scan-correction-fields">
     <div className="scan-correction-identity"><label>Caliber ID<input readOnly value={data.caliberId||''}/></label><label>Name<input readOnly value={data.employeeName||data.operatorName||''}/></label></div>
     <h3>Readings</h3>
     <div className="scan-fields">{(CORRECTION_METER_FIELDS[bookKind]||[]).map(([key,label])=><label key={key}>{label}<input type="number" step="0.001" inputMode="decimal" value={form.meters[key]} onChange={setMeter(key)}/>{form.meters[key]!==original(key)&&<small>was {original(key)||'blank'}</small>}</label>)}</div>
@@ -130,8 +147,16 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
    <div className="scan-actions scan-entry-footer">
     {changes.length>0&&missing?<div className="scan-save-refusal" role="status">{missing}</div>:
      error&&<div className="scan-error scan-save-refusal" role="alert">{error}</div>}
-    <button type="button" className="scan-correction-save" disabled={busy||!changes.length} onClick={save}>{busy?'Saving…':'Save '+(changes.length||'')+' correction'+(changes.length===1?'':'s')+' to '+record.book_no}</button><button type="button" disabled={busy} onClick={onClose}>Cancel</button></div>
-   <p className="scan-correction-note">No OTP is asked. Your login, the date and time, the reason, the source and the old and new values are recorded. A day already approved by HR stays locked and refuses the change.</p>
+    {!otp&&<button type="button" className="scan-correction-save" disabled={busy||!changes.length} onClick={askOtp}>{busy?'Sending the OTP…':'Send OTP for '+(changes.length||'')+' correction'+(changes.length===1?'':'s')+' to '+record.book_no}</button>}
+    {otp&&<div className="scan-correction-otp" role="group" aria-label="OTP for this correction">
+     <p role="status">{sentNote} It is valid 10 minutes. Nothing is changed until the OTP is entered.</p>
+     <label>OTP<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} disabled={busy} onChange={event=>{setCode(event.target.value.replace(/\D/g,''));setError('');}} onKeyDown={event=>{if(event.key==='Enter')save();}}/></label>
+     <button type="button" className="scan-correction-save" disabled={busy||code.length!==6} onClick={save}>{busy?'Saving…':'Enter OTP and save to '+record.book_no}</button>
+     <button type="button" disabled={busy} onClick={askOtp}>Send the OTP again</button>
+     <button type="button" disabled={busy} onClick={()=>{setOtp(null);setCode('');setError('');}}>Change the correction</button>
+    </div>}
+    <button type="button" disabled={busy} onClick={onClose}>Cancel</button></div>
+   <p className="scan-correction-note">An OTP is asked for every correction: the first two corrections of a card go to the site MIS team, the third and fourth to Nitesh Tiwari, the fifth and later to Dhruv Chachra. Your login, the date and time, the reason, the source, the old and new values and whose OTP it was are recorded. A day already approved by HR stays locked and refuses the change.</p>
   </>}
  </div></div>;
 }
