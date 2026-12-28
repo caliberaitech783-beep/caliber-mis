@@ -15,7 +15,7 @@ for(const match of source.matchAll(/^import \{([^}]+)\} from '([^']+)';$/gm)){
 scope.useStepBackTarget=()=>({current:null});
 for(const name of ['WorkOrderJobSelect','MeterFaultApproval','ScanMeterGap','ScanRequestCorrection','ScanCardAbortDialog','ScanBatchMismatchDialog','ScanEquipmentReviewDialog','ScanExtractionStatus','ScanExtractionLine','ScanCorrectionStatus','BreakdownHoursField','ScanBatchReport','SmartSelect','GroqScanSettings','EmployeeIdLookup','LocalScannerPanel','ScanLine','Upload','Check','Save','Plus','Trash2','RefreshCw','ZoomIn','ZoomOut'])scope[name]=()=>null;
 scope.ApplicationErrorBoundary=({children})=>children;
-const {code}=await transformWithOxc(source.replace('const fleetCards=cards.filter','testCapture.setCards=setCards; testCapture.setSelected=setSelected; testCapture.setOptions=setOptions; testCapture.setDirty=setDirty;testCapture.setDraft=setDraft;testCapture.setBatch=setBatch; testCapture.activeRef=activeRef; testCapture.setAliasCheckedBatches=setAliasCheckedBatches; testCapture.setBatches=setBatches; testCapture.setBatchCardSummary=setBatchCardSummary; testCapture.autoSaveFailures=autoSaveFailures; testCapture.setFailureTick=setFailureTick; const fleetCards=cards.filter').replace('const mismatchPromptedCards=useRef', 'testCapture.setContextGate=setContextGate; testCapture.setExpectedContext=setExpectedContext; const mismatchPromptedCards=useRef').replace(/^import .*;\r?\n/gm,'').replace('export default function','function'),'bulk-card-scanning.jsx',{jsx:{runtime:'classic'}});
+const {code}=await transformWithOxc(source.replace('const fleetCards=cards.filter','testCapture.setCards=setCards; testCapture.setSelected=setSelected; testCapture.setOptions=setOptions; testCapture.setDirty=setDirty;testCapture.setDraft=setDraft;testCapture.setPulseHours=setPulseHours;testCapture.setBatch=setBatch; testCapture.activeRef=activeRef; testCapture.setAliasCheckedBatches=setAliasCheckedBatches; testCapture.setBatches=setBatches; testCapture.setBatchCardSummary=setBatchCardSummary; testCapture.autoSaveFailures=autoSaveFailures; testCapture.setFailureTick=setFailureTick; const fleetCards=cards.filter').replace('const mismatchPromptedCards=useRef', 'testCapture.setContextGate=setContextGate; testCapture.setExpectedContext=setExpectedContext; const mismatchPromptedCards=useRef').replace(/^import .*;\r?\n/gm,'').replace('export default function','function'),'bulk-card-scanning.jsx',{jsx:{runtime:'classic'}});
 const nodes=(tree,predicate)=>{const rows=[];const visit=n=>{if(Array.isArray(n))return n.forEach(visit);if(!React.isValidElement(n))return;if(predicate(n))rows.push(n);visit(n.props.children)};visit(tree);return rows};
 function harness(search='',kind='vehicle'){
  const testCapture={},slots=[],refs=[],effects=[],listeners=new Map();let cursor=0,refCursor=0;
@@ -508,4 +508,20 @@ test('a refused card can navigate Next in review without restarting background p
 test('scan card review shows all values by default and narrows only on the user\'s click',()=>{
  assert.match(source,/const \[showAll,setShowAll\]=useState\(true\);/);
  assert.equal((source.match(/setShowAll\(/g)||[]).length,1,'only the toggle button changes the all-values view');
+});
+
+test('a late zero-hour preview cannot hide manual entry after a BD save refusal',()=>{
+ const app=harness('&scanView=review&scanGroup=all');app.render();
+ const draft={location:'Sasti OC',assetId:'1',shiftId:'2',bookDate:'2026-12-27',shiftHours:8,trips:[],scanMachineSummary:[]};
+ const card={id:'bd',batch_id:'b',ordinal:1,revision:1,status:'review',draft,raw_fields:{},checks:{errors:[],warnings:[]}};
+ const ui=app.testCapture;
+ ui.setCards([card]);ui.setSelected(card.id);ui.setDraft(draft);ui.setOptions({assets:[],employees:[],shifts:[],workOrders:[],sites:[draft.location]});
+ ui.autoSaveFailures.current.set('bd:1','Pulse BD hours unavailable. Enter BD hours manually to finish automatic saving.');
+ ui.setFailureTick(n=>n+1);
+ ui.setPulseHours({breakdownHours:0});
+ const tree=app.render();
+ const field=nodes(tree,n=>n.type===scope.BreakdownHoursField)[0].props;
+ assert.equal(field.ready,true);assert.equal(field.pulse,null);assert.ok(field.error);assert.equal(field.loading,false);
+ nodes(tree,n=>n.type==='button'&&n.props.children==='Retry Pulse lookup')[0].props.onClick();
+ assert.equal(ui.autoSaveFailures.current.has('bd:1'),false);
 });

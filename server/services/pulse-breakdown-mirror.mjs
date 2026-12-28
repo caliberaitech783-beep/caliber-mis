@@ -1,3 +1,4 @@
+import {readSaveBreakdownRequests} from '../../shared/log-book-save-deadline.mjs';
 import {createHash} from 'node:crypto';
 
 // Pulse-II's own copy of Pulse's breakdown list (15 Nov 2026).
@@ -137,11 +138,13 @@ export function createPulseBreakdownMirror({pool,readFeed,readFeedRaw=null,now=D
  * Breakdown rows for BD hours: the copy when it is fresh, else Pulse live, else the last good copy
  * up to a day old. `readLive` is the old per-user live read.
  */
-export async function readBreakdownRowsWithMirror(mirror,readLive){
+export async function readBreakdownRowsWithMirror(mirror,readLive,{liveTimeoutMs}={}){
  if(!mirror)return readLive();
  const fresh=await mirror.read();
  if(fresh)return fresh;
- try{return await readLive();}
+ // Leave room inside the five-second save deadline for the existing last-good-copy
+ // fallback. Preview and report reads keep their normal live request timeout.
+ try{return liveTimeoutMs==null?await readLive():await readSaveBreakdownRequests(readLive,{timeoutMs:liveTimeoutMs});}
  catch(error){
   const old=await mirror.read({maxAgeMs:PULSE_MIRROR_MAX_AGE_MS});
   if(old)return old;

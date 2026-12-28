@@ -656,7 +656,7 @@ export function registerLogBooks(app,{pool,requireSession,requireAdministrator,p
  // the caller's transaction connection, so a save holds no second pool connection while locked.
  // BD hours read Pulse-II's stored copy of Pulse's breakdown list first (pulse-breakdown-mirror.mjs),
  // so a slow Pulse or an old Pulse sign-in no longer holds cards; the live per-user read is the fallback.
- const readBreakdownRows=async actor=>{if(!pulseMasterSync)throw new Error('Pulse breakdown connection unavailable.');return readBreakdownRowsWithMirror(breakdownMirror,()=>pulseMasterSync.readBreakdownRequests({actor}))};
+ const readBreakdownRows=async (actor,{forSave=false}={})=>{if(!pulseMasterSync)throw new Error('Pulse breakdown connection unavailable.');return readBreakdownRowsWithMirror(breakdownMirror,()=>pulseMasterSync.readBreakdownRequests({actor}),{liveTimeoutMs:forSave?4500:undefined})};
  // Owner, 12 Dec 2026: a machine whose transfer history does not place it at the site still gets its BD hours (it read
  // as "Pulse could not provide them"): the save holds that card anyway. With no transfer history nothing changes.
  const readHours=async(input,scanSnapshot=null)=>{requireOperationalDate(input.bookDate);if(!pulseMasterSync)throw new Error('Pulse breakdown connection unavailable.');const db=input.client||pool;const assetId=number(input.assetId,'Door number',{integer:true}),shiftId=number(input.shiftId,'Shift',{integer:true});

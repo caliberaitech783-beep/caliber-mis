@@ -69,7 +69,7 @@ test('an old copy says when Pulse was last read only when part of the shift may 
 
 test('BD hours, the server start and health use the copy; Pulse gives the whole list only to Pulse Master Sync',()=>{
  const logBook=readFileSync(new URL('../server/routes/log-book.mjs',import.meta.url),'utf8');
- assert.match(logBook,/readBreakdownRowsWithMirror\(breakdownMirror,\(\)=>pulseMasterSync\.readBreakdownRequests\(\{actor\}\)\)/);
+ assert.match(logBook,/readBreakdownRowsWithMirror\(breakdownMirror,\(\)=>pulseMasterSync\.readBreakdownRequests\(\{actor\}\),\{liveTimeoutMs:forSave\?4500:undefined\}\)/);
  assert.match(logBook,/copyAt=mirrorReadAt\(breakdownRows\)/);
  assert.match(logBook,/return copyAt\?withPulseCopyTime\(summary,copyAt\):summary/);
  const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
@@ -194,4 +194,28 @@ test('a slow or failing Pulse is asked less often by the running copy, and a rec
 test('the copy never reads Pulse on a fixed interval',()=>{
  const source=readFileSync(new URL('../server/services/pulse-breakdown-mirror.mjs',import.meta.url),'utf8');
  assert.doesNotMatch(source,/setInterval\(/);
+});
+
+test('a slow live save uses the dated copy before the outer deadline, never an expired copy',async()=>{
+ const {prefetchBreakdownRows,lockedReadHours,applyBreakdownHours}=await import('../shared/breakdown-hours-source.mjs');
+ const at=Date.parse('2026-12-28T11:09:00+05:30');
+ let time=at;
+ const mirror=createPulseBreakdownMirror({pool:fakePool(),readFeed:async()=>[{ref:'BD1'}],now:()=>time});
+ await mirror.refresh();
+ time+=53*60000;
+ const read=async(actor,{forSave})=>{
+  assert.equal(forSave,true);
+  return readBreakdownRowsWithMirror(mirror,()=>new Promise(()=>{}),{liveTimeoutMs:10});
+ };
+ const result=await prefetchBreakdownRows(read,'operator');
+ assert.equal(mirrorReadAt(result.rows),at);
+ const data={shiftHours:8,totalWorkingHmr:7};
+ await applyBreakdownHours(data,{readHours:lockedReadHours(({breakdownRows})=>{
+  assert.equal(breakdownRows[0].ref,'BD1');
+  return {breakdownHours:0};
+ },result)});
+ assert.equal(data.breakdownHours,0);assert.equal(data.breakdownHoursSource,'pulse');assert.equal(data.idleHours,1);
+ time=at+PULSE_MIRROR_MAX_AGE_MS+1;
+ const expired=await prefetchBreakdownRows(read,'operator');
+ assert.ok(expired.error);assert.equal(expired.rows,undefined);
 });
