@@ -5,9 +5,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
-import {parseShiftReportSheets,shiftReportPeopleFor,remarkOf,SUMMARY_LINES,buildShiftSummary,shiftSummaryMessage,siteChannelName,siteChannelKey,siteOfChannelKey,shiftReportSites} from '../shared/shift-report-summary.mjs';
+import {parseShiftReportSheets,shiftReportPeopleFor,remarkOf,SUMMARY_LINES,buildShiftSummary,shiftSummaryMessage,buildDailySummary,dailySummaryMessage,siteChannelName,siteChannelKey,siteOfChannelKey,shiftReportSites} from '../shared/shift-report-summary.mjs';
 import {shiftReportFigures} from '../server/rules/shift-report-figures.mjs';
-import {shiftReportCard} from '../server/services/shift-report-card.mjs';
+import {shiftReportCard,shiftDailyCard} from '../server/services/shift-report-card.mjs';
 import {createShiftReporter,shiftReportPeopleCheck,writeShiftReportPeople,shiftReportPdf,shiftReportEnabled} from '../server/services/shift-report-summary.mjs';
 import {AUTOMATIONS} from '../server/rules/automation-catalogue.mjs';
 import {automationForEventKey} from '../server/services/automation-switches.mjs';
@@ -175,7 +175,7 @@ test('a locked batch is told once: to the site channel, and to the listed people
  await linkChannelFromPost(pool,{chat:{id:-1001234567890,type:'channel',title:'SASTI (SHIFT WISE REPORT SUMMARY)'},message_id:7,text:code},{call:async()=>({})});
  assert.equal((await automationChannelFor(pool,siteChannelKey(site))).chatId,'-1001234567890');
  let on=true;
- const reporter=createShiftReporter({pool,figures,owners:async()=>['owner'],switchOn:async()=>on,inChannel:async(channel,chat)=>chat==='503',log:{error(){}}});
+ const reporter=createShiftReporter({pool,figures,owners:async()=>['owner'],switchOn:async()=>on,dailyOn:async()=>false,inChannel:async(channel,chat)=>chat==='503',log:{error(){}}});
  // A batch locked before the feature started is never reported.
  await reporter.tick();
  await batch(db,'2026-12-19',[],{closed:"NOW()-INTERVAL '2 hours'"});
@@ -220,7 +220,7 @@ test('a locked batch is told once: to the site channel, and to the listed people
 test('the figures are worked out on a thread of their own',async t=>{
  const {db,pool}=await database(t);
  await db.query("INSERT INTO mis_telegram_links VALUES('owner','500')");
- const reporter=createShiftReporter({pool,owners:async()=>['owner'],switchOn:async()=>true,log:{error(){}}});
+ const reporter=createShiftReporter({pool,owners:async()=>['owner'],switchOn:async()=>true,dailyOn:async()=>false,log:{error(){}}});
  await reporter.tick();
  await batch(db,'2026-12-21',[5,6]);
  assert.deepEqual(await reporter.tick(),{reported:1});
@@ -228,4 +228,56 @@ test('the figures are worked out on a thread of their own',async t=>{
  assert.equal(row.photo.shiftCard.lines.find(l=>l.key==='late30').now,'1');
  assert.equal(row.photo.shiftCard.lines.find(l=>l.key==='otDrivers').now,'1');
  assert.equal(row.photo.shiftCard.previousLabel,'');
+});
+
+// A38: the 12:15 am message of all sites for the India day that just ended.
+test('the daily message lists every batch locked in the day, the totals and the sites that locked nothing',async()=>{
+ const {current,previous}=shiftReportFigures(figuresInput());
+ const one=(siteName,lockHours)=>buildShiftSummary({batch:{site:siteName,date:'2026-12-21',shiftLabel:'Shift B',lockedAt:'4:10 PM, 22-12-26',lockedBy:'Asha Rao',lockHours},current,previous,previousLabel:'20-12-26 Shift B'});
+ const daily=buildDailySummary({day:'2026-12-22',batches:[{summary:one('Jayant OC',30)},{summary:one('Sasti OC',5)},{summary:null,site:'Majri OC',date:'2026-12-21',shiftLabel:'Shift A'}]});
+ assert.deepEqual(daily.rows.map(r=>[r.site,r.late,r.trips,r.ot,r.late30]),[['Sasti OC',false,5,1,1],['Majri OC',false,null,null,null],['Jayant OC',true,5,1,1]],'in the order of the sites');
+ assert.deepEqual(daily.totals,{batches:3,late:1,cards:4,trips:10,ot:2,late30:2,gap30:2});
+ assert.equal(daily.noBatch.length,5);assert.ok(daily.noBatch.includes('Lalpeth OC'));
+ const message=dailySummaryMessage(daily);
+ assert.match(message,/Batches locked on 22-12-26: <b>3<\/b> · 🔴 1 locked late/);assert.match(message,/🔴 <b>Jayant OC<\/b> · 21-12-26 Shift B: 30 h after shift · trips 5 · OT 1 · 30\+ min 1/);assert.match(message,/No batch locked: /);
+ const png=await shiftDailyCard(daily);assert.deepEqual([...png.subarray(0,4)],[0x89,0x50,0x4e,0x47]);
+ const empty=buildDailySummary({day:'2026-12-22',batches:[]});
+ assert.match(dailySummaryMessage(empty),/No batch was locked on this day/);assert.ok((await shiftDailyCard(empty)).length>5000);
+});
+test('the daily message goes once, after 12:15 am, to the owner, for the batches locked the day before',async t=>{
+ const {db,pool}=await database(t);
+ await db.query("INSERT INTO mis_telegram_links VALUES('owner','500'),('asharao','501')");
+ await writeShiftReportPeople(pool,parseShiftReportSheets(SHEETS).people);
+ // India time: 22 Dec 2026 12:05 am, then 12:20 am.
+ let clock=Date.parse('2026-12-21T18:35:00Z'),on=true;
+ const reporter=createShiftReporter({pool,figures,owners:async()=>['owner'],switchOn:async()=>false,dailyOn:async()=>on,now:()=>clock,log:{error(){}}});
+ // Locked on 21 Dec (India): one at 10 am, one at 11:50 pm. Locked on 20 Dec and at 12:10 am on the 22nd: not of this day.
+ await batch(db,'2026-12-20',[2,3],{closed:"'2026-12-21T04:30:00Z'"});
+ const night=await batch(db,'2026-12-21',[5,6],{closed:"'2026-12-21T18:20:00Z'"});
+ await batch(db,'2026-12-19',[],{closed:"'2026-12-20T10:00:00Z'"});
+ await batch(db,'2026-12-18',[],{closed:"'2026-12-21T18:40:00Z'"});
+ assert.deepEqual(await reporter.tick(),{reported:0},'12:05 am: not yet');
+ clock=Date.parse('2026-12-21T18:50:00Z');
+ const first=await reporter.tick();assert.equal(first.daily,1);
+ const rows=(await db.query("SELECT event_key,chat_id,photo,document IS NOT NULL AS has_file,document_name FROM mis_telegram_outbox WHERE event_key LIKE 'shift-daily:%' ORDER BY id")).rows;
+ assert.deepEqual(rows.map(r=>r.chat_id),['500','500'],'the owner only: the picture, then the PDF');
+ const daily=rows[0].photo.shiftDaily;
+ assert.equal(daily.day,'2026-12-21');assert.equal(daily.totals.batches,2);
+ assert.deepEqual(daily.rows.map(r=>[r.date,r.trips,r.late30]),[['2026-12-20',4,0],['2026-12-21',5,1]]);
+ assert.equal(daily.noBatch.includes('Sasti OC'),false);assert.equal(daily.noBatch.length,7);
+ assert.equal(rows[1].has_file,true);assert.equal(rows[1].document_name,'Daily lock summary 21-12-26.pdf');
+ // The figures worked out for it are kept with the locking.
+ assert.equal((await db.query('SELECT summary FROM mis_shift_report_summaries WHERE batch_id=$1',[night])).rows[0].summary.summary.site,'Sasti OC');
+ // Not again that day; the next day's goes only after 12:15 am of the day after.
+ assert.deepEqual(await reporter.tick(),{reported:0});
+ clock=Date.parse('2026-12-22T12:00:00Z');assert.deepEqual(await reporter.tick(),{reported:0});
+ // Switched OFF: the day is noted and nothing is sent.
+ on=false;clock=Date.parse('2026-12-22T19:00:00Z');await reporter.tick();
+ assert.equal((await db.query("SELECT count(*)::int AS n FROM mis_telegram_outbox WHERE event_key LIKE 'shift-daily:%'")).rows[0].n,2);
+ assert.match((await db.query("SELECT note FROM mis_shift_report_daily WHERE day='2026-12-22'")).rows[0].note,/A38 is switched OFF/);
+ // The sample goes to the administrator who asked.
+ const sample=await reporter.sendDailySample('asharao');
+ assert.deepEqual([sample.connected,sample.sent,sample.day],[true,1,'2026-12-22']);
+ assert.equal((await db.query("SELECT photo FROM mis_telegram_outbox WHERE chat_id='501' AND photo IS NOT NULL")).rows[0].photo.shiftDaily.sample,true);
+ assert.equal(AUTOMATIONS.find(a=>a.code==='A38').key,'shift-report-daily');assert.equal(automationForEventKey('shift-daily:2026-12-21:500'),'shift-report-daily');
 });

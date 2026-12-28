@@ -10,6 +10,9 @@ import {REGION_DATA,displaySiteName} from './region-scope.mjs';
 
 export const SHIFT_REPORT_KEY='shift-report-summary';
 export const SHIFT_REPORT_EVENT='shift-report';
+export const SHIFT_DAILY_KEY='shift-report-daily';
+export const SHIFT_DAILY_EVENT='shift-daily';
+export const SHIFT_DAILY_TITLE='DAILY LOCK SUMMARY · ALL SITES';
 export const SHIFT_REPORT_TITLE='SHIFT WISE REPORT SUMMARY';
 export const SHIFT_REPORT_PEOPLE_KEY='shift_report_people';
 export const LATE_HOURS=24;
@@ -153,5 +156,31 @@ export function shiftSummaryMessage(s){
  return [shiftSummaryCaption(s),`🔒 ${escapeHtml(s.lockedAt)}${s.lockedBy?' · by '+escapeHtml(s.lockedBy):''}`,`${s.lock.late?'🔴':'🟢'} ${escapeHtml(s.lock.text)}`,'',
   ...s.lines.map(l=>l.sub?`     ${escapeHtml(l.label)}: ${escapeHtml(l.now)}`:`${dot(l.remark.tone)} ${escapeHtml(l.label)}: <b>${escapeHtml(l.now)}</b>${s.previousLabel?` (was ${escapeHtml(l.before)}) ${escapeHtml(l.remark.text)}`:''}`),
   '',s.previousLabel?`Compared with ${escapeHtml(s.previousLabel)}. 🔴 worse · 🟢 better.`:'No locked batch of the previous day\'s same shift to compare with.'].join('\n').slice(0,3900);
+}
+
+// The 12:15 am message of all sites (owner, 27 Dec 2026: "daily the number of batches have been completed ... 12 AM to
+// 12 AM ... batch wise OT details summary, 30 plus minutes summary ... after 12 AM every day I should get"): every batch
+// locked in the India day that just ended, one line each, with the day's totals and the sites that locked nothing.
+// batches: [{summary}] (buildShiftSummary's answer, or null when the figures could not be made, with site/date/shiftLabel).
+const lineNumber=(summary,key)=>{const value=parseFloat(summary?.lines?.find(l=>l.key===key)?.now);return Number.isFinite(value)?value:null;};
+export function buildDailySummary({day,batches=[],sample=false}){
+ const order=new Map(SITES.map((s,index)=>[s.key,index]));
+ const rows=batches.map(({summary,site,date,shiftLabel})=>{const s=summary||{};
+  return {site:displaySiteName(s.site||site),siteKey:canonicalSiteName(s.site||site),date:s.date||date,shiftLabel:s.shiftLabel||shiftLabel||'',lockedAt:s.lockedAt||'',lockedBy:s.lockedBy||'',relocked:Boolean(s.relocked),
+   lockHours:summary?s.lock?.hours??null:null,late:Boolean(s.lock?.late),known:Boolean(summary),
+   cards:lineNumber(summary,'cards'),trips:lineNumber(summary,'trips'),ot:lineNumber(summary,'otDrivers'),late30:lineNumber(summary,'late30'),gap30:lineNumber(summary,'gap30'),longest:lineNumber(summary,'longest')};})
+  .sort((a,b)=>(order.get(a.siteKey)??99)-(order.get(b.siteKey)??99)||String(a.date).localeCompare(String(b.date))||a.shiftLabel.localeCompare(b.shiftLabel));
+ const sum=key=>rows.reduce((total,row)=>total+(row[key]||0),0);
+ const locked=new Set(rows.map(row=>row.siteKey));
+ return {day,sample:Boolean(sample),rows,noBatch:SITES.filter(s=>!locked.has(s.key)).map(s=>displaySiteName(s.site)),
+  totals:{batches:rows.length,late:rows.filter(row=>row.late).length,cards:sum('cards'),trips:sum('trips'),ot:sum('ot'),late30:sum('late30'),gap30:sum('gap30')}};
+}
+export const dailySummaryCaption=d=>`<b>${SHIFT_DAILY_TITLE}${d.sample?' (SAMPLE)':''}</b>\n📅 Batches locked on ${escapeHtml(ddmmyy(d.day))}: <b>${d.totals.batches}</b>${d.totals.late?` · 🔴 ${d.totals.late} locked late`:''}`;
+const cell=value=>value===null||value===undefined?'—':String(value);
+export function dailySummaryMessage(d){
+ return [dailySummaryCaption(d),'',
+  ...d.rows.map(r=>`${r.late?'🔴':'🟢'} <b>${escapeHtml(r.site)}</b> · ${escapeHtml(ddmmyy(r.date)+' '+r.shiftLabel)}${r.relocked?' · re-locked':''}: ${r.lockHours===null?'lock time not known':Math.round(r.lockHours)+' h after shift'} · trips ${cell(r.trips)} · OT ${cell(r.ot)} · 30+ min ${cell(r.late30)}`),
+  d.rows.length?`\nTotal: trips ${d.totals.trips} · OT drivers ${d.totals.ot} · 30+ min trips ${d.totals.late30} · 30+ min gaps ${d.totals.gap30}`:'No batch was locked on this day.',
+  d.noBatch.length&&d.rows.length?`No batch locked: ${escapeHtml(d.noBatch.join(', '))}`:''].filter(line=>line!=='').join('\n').slice(0,3900);
 }
 export {ddmmyy as shiftReportDate};

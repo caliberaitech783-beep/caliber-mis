@@ -6,7 +6,8 @@ import {bookShiftCode} from '../../shared/trip-card-rules.mjs';
 import {SHIFT_LABELS,shiftEndTime} from '../../shared/batch-status-report.mjs';
 import {OPERATIONAL_START} from '../../shared/operational-start.mjs';
 import {SHIFT_REPORT_KEY,SHIFT_REPORT_EVENT,SHIFT_REPORT_TITLE,SHIFT_REPORT_PEOPLE_KEY,normalizeShiftReportPeople,shiftReportPeopleFor,shiftReportSites,siteChannelKey,siteChannelName,
- buildShiftSummary,shiftSummaryCaption,shiftSummaryMessage,shiftReportDate} from '../../shared/shift-report-summary.mjs';
+ buildShiftSummary,shiftSummaryCaption,shiftSummaryMessage,shiftReportDate,
+ SHIFT_DAILY_KEY,SHIFT_DAILY_EVENT,SHIFT_DAILY_TITLE,buildDailySummary,dailySummaryCaption,dailySummaryMessage} from '../../shared/shift-report-summary.mjs';
 import {ACTIVE_VLB_ENTRY_FROM,ACTIVE_VLB_ENTRY_FILTER} from '../rules/vlb-card-counts.mjs';
 import {manpowerFilters} from '../rules/manpower-report.mjs';
 import {slimCards,reportMastersText} from '../routes/manpower-report-api.mjs';
@@ -34,7 +35,14 @@ export const SHIFT_REPORT_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_shift_report_summaries(batch_id UUID NOT NULL,revision INTEGER NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   sent INTEGER NOT NULL DEFAULT 0,note TEXT NOT NULL DEFAULT '',PRIMARY KEY(batch_id,revision));
  CREATE TABLE IF NOT EXISTS mis_shift_report_start(id INTEGER PRIMARY KEY CHECK(id=1),started_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
- INSERT INTO mis_shift_report_start(id) VALUES(1) ON CONFLICT DO NOTHING;`;
+ INSERT INTO mis_shift_report_start(id) VALUES(1) ON CONFLICT DO NOTHING;
+ ALTER TABLE mis_shift_report_summaries ADD COLUMN IF NOT EXISTS summary JSONB;
+ CREATE TABLE IF NOT EXISTS mis_shift_report_daily(day DATE PRIMARY KEY,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),batches INTEGER NOT NULL DEFAULT 0,sent INTEGER NOT NULL DEFAULT 0,note TEXT NOT NULL DEFAULT '');`;
+// The daily message of all sites (A38) goes at 12:15 am India time for the day that just ended. At most this many
+// batches have their figures worked out then (a batch told when it was locked keeps its figures; the others are worked out).
+const DAILY_AFTER_MINUTES=15,DAILY_WORK_LIMIT=40,IST_MS=5.5*3600000;
+const indiaDay=ms=>new Date(ms+IST_MS).toISOString().slice(0,10);
+const indiaMinutes=ms=>{const d=new Date(ms+IST_MS);return d.getUTCHours()*60+d.getUTCMinutes();};
 const LOOKBACK_DAYS=3,PER_TICK=3,FIGURES_TIMEOUT_MS=120000;
 const WORKER_URL=new URL('./shift-report-worker.mjs',import.meta.url);
 export const shiftReportEnabled=(env=process.env)=>!['off','0','false','no'].includes(String(env.MIS_SHIFT_REPORT??'').trim().toLowerCase());
@@ -116,7 +124,19 @@ export async function shiftReportPdf(summary,figures){
 const BATCH_COLUMNS="v.id,v.name,v.site,v.book_date::text AS date,v.shift,v.closed_at,v.closure_revision AS revision";
 const VLB_ROWS=`SELECT l.id::text AS id,l.book_no,l.book_type,l.book_date::text AS book_date,l.site,l.asset_id::text AS asset_id,l.data FROM ${ACTIVE_VLB_ENTRY_FROM} WHERE e.batch_id=$1 AND ${ACTIVE_VLB_ENTRY_FILTER} ORDER BY l.id`;
 
-export function createShiftReporter({pool,drain=()=>{},inChannel=async()=>false,figures=figuresInWorker,owners=()=>ownerTelegramLogins(pool),switchOn=()=>automationOn(SHIFT_REPORT_KEY),now=()=>Date.now(),log=console}){
+// The names of a day: the batches, the OT drivers and the trips above 30 minutes of every batch locked in it.
+export async function shiftDailyPdf(daily,names){
+ const column=label=>({label}),colour={red:'Red',orange:'Orange',review:'To check'},cell=value=>value===null||value===undefined?'':value;
+ return buildTableBundlePdf({title:SHIFT_DAILY_TITLE,subtitle:`Batches locked on ${shiftReportDate(daily.day)} (12 am to 12 am IST)${daily.sample?' · SAMPLE':''}`,pageSize:'A4',tables:[
+  {title:`Batches locked (${daily.rows.length})`,columns:['Site','Date','Shift','Locked at','Locked by','Hours after shift','Late','Trip cards','Trips','OT drivers','30+ min trips','30+ min gaps','Longest trip (min)'].map(column),
+   rows:daily.rows.map(r=>[r.site,shiftReportDate(r.date),r.shiftLabel+(r.relocked?' (re-locked)':''),r.lockedAt,r.lockedBy,r.lockHours===null?'':Math.round(r.lockHours),r.late?'LATE':'',cell(r.cards),cell(r.trips),cell(r.ot),cell(r.late30),cell(r.gap30),cell(r.longest)])},
+  {title:'OT drivers · a pattern on the cards, not a payroll approval',columns:['Site','Shift','Colour','Driver','ID','Door no.','Trips','Hours','Other shift'].map(column),
+   rows:names.flatMap(n=>(n.ot||[]).map(l=>[n.site,shiftReportDate(n.date)+' '+n.shiftLabel,colour[l.flag]||l.flag,l.name,l.id,l.doors,l.trips,l.hours,l.others]))},
+  {title:'Trips and gaps above 30 minutes · approved exception time taken out',columns:['Site','Shift','Kind','Driver','ID','Door no.','Loading machine','From','To','Minutes'].map(column),
+   rows:names.flatMap(n=>(n.late||[]).map(l=>[n.site,shiftReportDate(n.date)+' '+n.shiftLabel,l.kind==='Trip'?'Loading → Unloading':'Unloading → next Loading',l.driver,l.caliberId,l.door,l.machine,l.from,l.to,l.minutes]))}]});
+}
+
+export function createShiftReporter({pool,drain=()=>{},inChannel=async()=>false,figures=figuresInWorker,owners=()=>ownerTelegramLogins(pool),switchOn=()=>automationOn(SHIFT_REPORT_KEY),dailyOn=()=>automationOn(SHIFT_DAILY_KEY),now=()=>Date.now(),log=console}){
  let ready=null,running=false,last={at:null,reported:0,error:''};
  const ensure=()=>ready||=pool.query(SHIFT_REPORT_SCHEMA).catch(error=>{ready=null;throw error;});
  const queue=(eventKey,chatId,message,{photo=null,document=null}={})=>pool.query(
@@ -155,7 +175,7 @@ export function createShiftReporter({pool,drain=()=>{},inChannel=async()=>false,
   const result=await figures(input),label=SHIFT_LABELS[code]||code;
   const summary=buildShiftSummary({batch:{site:batch.site,date:batch.date,shiftLabel:label,name:batch.name,lockedAt:indiaClock(batch.closed_at),lockedBy,lockHours,relocked:Number(batch.revision)>1,sample},
    current:result.current,previous:result.previous,previousLabel:earlier?`${shiftReportDate(input.previousDate)} ${label}`:''});
-  return {summary,pdf:await shiftReportPdf(summary,result.current).catch(()=>null)};
+  return {summary,pdf:await shiftReportPdf(summary,result.current).catch(()=>null),names:{ot:result.current.ot?.list||[],late:result.current.late?.list||[]}};
  }
  // The chats a site's message goes to: each listed person's own chat once (logins of one phone share a chat).
  async function chatsFor(site){
@@ -185,6 +205,60 @@ export function createShiftReporter({pool,drain=()=>{},inChannel=async()=>false,
   void Promise.resolve().then(()=>drain()).catch(()=>{});
   return sent;
  }
+ // The figures of a locking are kept with it, so the daily message of all sites does not work them out again.
+ const keep=(batch,made)=>pool.query('UPDATE mis_shift_report_summaries SET summary=$3::jsonb WHERE batch_id=$1 AND revision=$2',[batch.id,batch.revision,JSON.stringify({summary:made.summary,names:made.names})]).catch(()=>{});
+ // Every batch locked in one India day (12 am to 12 am), as it stands now: a batch reopened since is not in it.
+ async function dailyOf(day,{sample=false}={}){
+  const from=new Date(Date.parse(day+'T00:00:00Z')-IST_MS),to=new Date(from.getTime()+86400000);
+  const {rows}=await pool.query(`SELECT ${BATCH_COLUMNS},(SELECT r.summary FROM mis_shift_report_summaries r WHERE r.batch_id=v.id AND r.revision=v.closure_revision) AS kept
+   FROM mis_vlb_batches v WHERE v.closed_at>=$1 AND v.closed_at<$2 AND v.deleted_at IS NULL AND v.archived_at IS NULL AND v.book_date>=$3::date ORDER BY v.closed_at LIMIT 300`,[from,to,OPERATIONAL_START]);
+  const batches=[],names=[];let worked=0;
+  for(const batch of rows){
+   let made=batch.kept?.summary?batch.kept:null;
+   if(!made&&worked<DAILY_WORK_LIMIT){worked++;
+    try{made=await summaryOf(batch);await pool.query('INSERT INTO mis_shift_report_summaries(batch_id,revision,note) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[batch.id,batch.revision,'Figures made for the daily message']).catch(()=>{});await keep(batch,made);}
+    catch(error){log.error?.('Daily lock summary: figures of a batch not made:',String(error?.message||error).slice(0,200));}
+   }
+   const label=SHIFT_LABELS[bookShiftCode(batch.shift)||batch.shift]||batch.shift;
+   batches.push({summary:made?.summary||null,site:batch.site,date:batch.date,shiftLabel:label});
+   if(made?.names)names.push({site:displaySiteName(batch.site),date:batch.date,shiftLabel:label,...made.names});
+  }
+  const daily=buildDailySummary({day,batches,sample});
+  return {daily,pdf:daily.rows.length?await shiftDailyPdf(daily,names).catch(()=>null):null};
+ }
+ async function deliverDaily(key,{daily,pdf},chats){
+  const caption=dailySummaryCaption(daily);let sent=0;
+  for(const chat of chats){
+   const queued=await queue(`${SHIFT_DAILY_EVENT}:${key}:${chat}`,chat,dailySummaryMessage(daily),{photo:{shiftDaily:daily,caption}}).catch(()=>0);
+   if(queued&&pdf)await queue(`${SHIFT_DAILY_EVENT}:${key}:${chat}:pdf`,chat,`${caption}\n📎 Batches, OT drivers and 30+ minute trips by name`,{document:{buffer:pdf,filename:`Daily lock summary ${shiftReportDate(daily.day)}.pdf`}}).catch(()=>0);
+   sent+=queued;
+  }
+  void Promise.resolve().then(()=>drain()).catch(()=>{});
+  return sent;
+ }
+ const ownerChats=async()=>{const logins=(await owners().catch(()=>[])).map(loginOf).filter(Boolean);if(!logins.length)return [];
+  return [...new Set((await pool.query('SELECT chat_id FROM mis_telegram_links WHERE login_name=ANY($1::text[])',[logins])).rows.map(row=>String(row.chat_id)))];};
+ // From 12:15 am India time, once: the day that just ended. A server that was down then sends it at its next look that day.
+ async function reportDaily(){
+  const at=now();if(indiaMinutes(at)<DAILY_AFTER_MINUTES)return 0;
+  const day=indiaDay(at-86400000);
+  if(!(await pool.query('INSERT INTO mis_shift_report_daily(day) VALUES($1) ON CONFLICT DO NOTHING RETURNING day',[day])).rows.length)return 0;
+  let sent=0,note='',count=0;
+  try{
+   if(!await dailyOn())note='A38 is switched OFF';
+   else{const made=await dailyOf(day);count=made.daily.rows.length;sent=await deliverDaily(day,made,await ownerChats());if(!sent)note='Nobody to send to: the owner has not connected Telegram';}
+  }catch(error){note=String(error?.message||error).slice(0,300);log.error?.('Daily lock summary not made:',note);}
+  await pool.query('UPDATE mis_shift_report_daily SET batches=$2,sent=$3,note=$4 WHERE day=$1',[day,count,sent,note]).catch(()=>{});
+  return 1;
+ }
+ // "Send daily sample to my Telegram": yesterday's message, marked SAMPLE, to the administrator who pressed it.
+ async function sendDailySample(login){
+  await ensure();
+  const chat=(await pool.query('SELECT chat_id FROM mis_telegram_links WHERE login_name=$1',[loginOf(login)])).rows[0]?.chat_id;
+  if(!chat)return {connected:false,sent:0};
+  const day=indiaDay(now()-86400000),made=await dailyOf(day,{sample:true});
+  return {connected:true,day,batches:made.daily.rows.length,sent:await deliverDaily(`sample:${day}:${now()}`,made,[String(chat)])};
+ }
  async function reportLocked(){
   const {rows}=await pool.query(`SELECT ${BATCH_COLUMNS} FROM mis_vlb_batches v,mis_shift_report_start s
    WHERE v.closed_at IS NOT NULL AND v.closed_at>=s.started_at AND v.closed_at>NOW()-make_interval(days=>${LOOKBACK_DAYS}) AND v.deleted_at IS NULL AND v.archived_at IS NULL
@@ -197,7 +271,7 @@ export function createShiftReporter({pool,drain=()=>{},inChannel=async()=>false,
    let sent=0,note='';
    try{
     if(!await switchOn())note='A37 is switched OFF';
-    else{sent=await deliver(`${batch.id}:${batch.revision}`,batch.site,await summaryOf(batch));if(!sent)note='Nobody to send to: no site channel and no listed person has connected Telegram';}
+    else{const made=await summaryOf(batch);await keep(batch,made);sent=await deliver(`${batch.id}:${batch.revision}`,batch.site,made);if(!sent)note='Nobody to send to: no site channel and no listed person has connected Telegram';}
    }catch(error){note=String(error?.message||error).slice(0,300);log.error?.('Shift report summary not made:',note);}
    await pool.query('UPDATE mis_shift_report_summaries SET sent=$3,note=$4 WHERE batch_id=$1 AND revision=$2',[batch.id,batch.revision,sent,note]).catch(()=>{});
    reported++;
@@ -216,11 +290,11 @@ export function createShiftReporter({pool,drain=()=>{},inChannel=async()=>false,
   return {batch:batch.name,site:displaySiteName(batch.site),connected:true,sent};
  }
  return {
-  sendSample,summaryOf,
+  sendSample,sendDailySample,summaryOf,dailyOf,
   status:()=>({...last}),
   async tick(){
    if(running)return {skipped:true};running=true;
-   try{await ensure();const reported=await reportLocked();last={at:new Date(now()).toISOString(),reported,error:''};return {reported};}
+   try{await ensure();const reported=await reportLocked();const daily=await reportDaily();last={at:new Date(now()).toISOString(),reported,daily,error:''};return daily?{reported,daily}:{reported};}
    catch(error){last={at:new Date(now()).toISOString(),reported:0,error:String(error?.message||error).slice(0,200)};throw error;}
    finally{running=false;}
   },

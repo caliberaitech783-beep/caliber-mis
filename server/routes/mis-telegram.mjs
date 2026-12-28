@@ -5,7 +5,7 @@ import {telegramFetch} from '../services/telegram-fetch.mjs';
 import {automationOn} from '../services/automation-switches.mjs';
 import {siteReportBanner,speedReportBanner} from '../services/site-report-banner.mjs';
 import {batchReportCard} from '../services/batch-report-card.mjs';
-import {shiftReportCard} from '../services/shift-report-card.mjs';
+import {shiftReportCard,shiftDailyCard} from '../services/shift-report-card.mjs';
 import {AUTOMATION_CHANNELS_SCHEMA,automationChannelFor,linkChannelFromPost,noteChannelMembership,queueChannelCopy} from '../services/automation-channels.mjs';
 const digest=value=>createHash('sha256').update(String(value)).digest('hex');
 const key='mis-telegram';
@@ -234,7 +234,10 @@ export function registerMisTelegram(app,{pool,store,requireSession,fetchImpl=tel
    const photo=(()=>{try{return typeof row.photo==='string'?JSON.parse(row.photo):row.photo;}catch{return null;}})();
    // The whole report as one picture with a short caption (owner, 16 Nov 2026); the full text only if it fails.
    // A37 Shift wise report summary: its own picture, the summary text only if the picture cannot be drawn or sent.
-   if(photo?.shiftCard){
+   if(photo?.shiftDaily){
+    try{await sendPhoto(config,{chat_id:row.chat_id,caption:String(photo.caption||'').slice(0,1024),parse_mode},await shiftDailyCard(photo.shiftDaily));return;}
+    catch{/* falls back to text below */}
+   }else if(photo?.shiftCard){
     try{await sendPhoto(config,{chat_id:row.chat_id,caption:String(photo.caption||'').slice(0,1024),parse_mode},await shiftReportCard(photo.shiftCard));return;}
     catch{/* falls back to text below */}
    }else if(photo?.card){

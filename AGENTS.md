@@ -1,3 +1,15 @@
+# Daily lock summary of all sites on Telegram at 12:15 am: A38 (28 December 2026)
+
+Owner, 27 December 2026: "I want daily the number of batches have been completed ... 12 AM to 12 AM ... batch wise OT details summary, 30 plus minutes summary ... and that telegram after 12 AM every day I should get"; 28 December 2026, after A37 went live: "now build the 12:15 am all sites daily summary".
+
+- **What goes** (`reportDaily` in `server/services/shift-report-summary.mjs`, line **A38**): from 12:15 am India time, once (`mis_shift_report_daily`, one row a day), every batch locked (`closed_at`) in the India day that just ended, as it stands now (a batch reopened since is not in it). A server that was down at 12:15 sends it at its next look that day. A day with no locked batch still gets the message, saying so.
+- **The message**: one picture (`shiftDailyCard`): one line per batch (site, date, shift, who locked; hours after the shift end, green within 24 h and red late; trip cards, trips, OT drivers, 30+ minute trips and gaps, red when above 0), the day's totals, and the sites that locked no batch. Then a PDF: the batches, the OT drivers and the trips above 30 minutes by name.
+- **Figures**: those of A37. A locking that A37 told keeps its figures (`mis_shift_report_summaries.summary`), so the daily message does not work them out again; the others (A37 OFF, nobody to send to) are worked out then, at most 40 batches.
+- **Who gets it**: the owner (`ownerTelegramLogins`). Nobody else and no channel; the owner forwards it. Sending it to the heads of department was not asked.
+- **Switches**: the A38 switch; `MIS_SHIFT_REPORT=off` stops A37 and A38; live server only. **Send daily sample (all sites) to my Telegram** on the Shift report people tab sends yesterday's message, marked SAMPLE, to the administrator who pressed it.
+- The first message after the release is for the day before the release, sent at the first look.
+- `test/shift-report-summary.test.mjs` checks it. Not pressed in a browser and not sent through Telegram from this session.
+
 # Shift wise report summary on Telegram the moment a batch is locked: A37 (27 December 2026)
 
 Owner, 27 December 2026, from a photo of the dashboard's Sr 1 Batch Status: "Whenever somebody locks a batch, the moment the batch is locked ... should go to the attached Excel users plus project manager of that site, HR head of that site, production head of that site, manway head of the site, and MIS head of the site", "this message should go on automatic basis every time", "redesigned with bold colors", "MAKE A DIFF CHANNEL OF TELEGRAM FOR EACH SITE EXAMPLE NAME LIKE, JAYANT (SHIFT WISE REPORT SUMMARY)", "GIVE A REMARK OF WHAT HAS INCREASED IN RED OR DECREASED IN GREEN IN THE REMARK COLOUMN"; then "add HOD user ID and number ... add the column WCL, NCL or both", "it is not manpower, it is manway head"; with the team's filled Excel, "please go ahead and do the needful".
