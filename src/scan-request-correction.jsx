@@ -67,7 +67,8 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
  const missing=reason.trim().length<10?'Enter a correction reason of at least 10 characters.':
   evidence.trim().length<5?'Enter the source checked (at least 5 characters).':'';
  const payload=()=>({logbookId:record.id,revision:record.revision,changes,reason,evidence,requestKey,source:'request-correction',reviewDate:draft.bookDate,scanCardId});
- // Step 1: the correction is checked and the OTP is sent. Asking again sends a new OTP; the earlier one stops working.
+ // Step 1: the correction is checked. The first two corrections of a card are saved at once; from the third the OTP
+ // is sent. Asking again sends a new OTP; the earlier one stops working.
  const askOtp=async()=>{
   if(busy||!changes.length)return;
   if(missing){
@@ -79,8 +80,10 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
   setBusy(true);setError('');
   try{
    const asked=await api('/api/log-books/card-corrections/otp',{method:'POST',body:JSON.stringify(payload())});
+   // The first two corrections of a card need no OTP: saved at once.
+   if(asked.free||asked.repeated){onSaved?.(await api('/api/log-books/card-corrections',{method:'POST',body:JSON.stringify(payload())}));return;}
    setOtp(asked);setCode('');setSentNote(asked.message||'OTP sent.');
-  }catch(e){setError(e.message||'The OTP could not be sent.');}
+  }catch(e){setError(e.message||'The correction could not be saved.');}
   finally{setBusy(false);}
  };
  // Step 2: the OTP saves the correction exactly as it was sent for approval.
@@ -147,7 +150,7 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
    <div className="scan-actions scan-entry-footer">
     {changes.length>0&&missing?<div className="scan-save-refusal" role="status">{missing}</div>:
      error&&<div className="scan-error scan-save-refusal" role="alert">{error}</div>}
-    {!otp&&<button type="button" className="scan-correction-save" disabled={busy||!changes.length} onClick={askOtp}>{busy?'Sending the OTP…':'Send OTP for '+(changes.length||'')+' correction'+(changes.length===1?'':'s')+' to '+record.book_no}</button>}
+    {!otp&&<button type="button" className="scan-correction-save" disabled={busy||!changes.length} onClick={askOtp}>{busy?'Saving…':'Save '+(changes.length||'')+' correction'+(changes.length===1?'':'s')+' to '+record.book_no}</button>}
     {otp&&<div className="scan-correction-otp" role="group" aria-label="OTP for this correction">
      <p role="status">{sentNote} It is valid 10 minutes. Nothing is changed until the OTP is entered.</p>
      <label>OTP<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} disabled={busy} onChange={event=>{setCode(event.target.value.replace(/\D/g,''));setError('');}} onKeyDown={event=>{if(event.key==='Enter')save();}}/></label>
@@ -156,7 +159,7 @@ export default function ScanRequestCorrection({api,token,kind,draft,messages,cur
      <button type="button" disabled={busy} onClick={()=>{setOtp(null);setCode('');setError('');}}>Change the correction</button>
     </div>}
     <button type="button" disabled={busy} onClick={onClose}>Cancel</button></div>
-   <p className="scan-correction-note">An OTP is asked for every correction: the first two corrections of a card go to the site MIS team, the third and fourth to Nitesh Tiwari, the fifth and later to Dhruv Chachra. Your login, the date and time, the reason, the source, the old and new values and whose OTP it was are recorded. A day already approved by HR stays locked and refuses the change.</p>
+   <p className="scan-correction-note">The first two corrections of a card are saved without an OTP. The third and fourth need the OTP of Nitesh Tiwari, the fifth and later that of Dhruv Chachra. Your login, the date and time, the reason, the source, the old and new values and whose OTP it was are recorded. A day already approved by HR stays locked and refuses the change.</p>
   </>}
  </div></div>;
 }

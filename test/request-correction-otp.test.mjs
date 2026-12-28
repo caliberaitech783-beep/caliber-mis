@@ -1,4 +1,4 @@
-// Request correction OTP (owner, 28 Dec 2026): site MIS team for the 1st and 2nd correction of a card, Nitesh Tiwari
+// Request correction OTP (owner, 28 Dec 2026): no OTP for the 1st and 2nd correction of a card, Nitesh Tiwari
 // for the 3rd and 4th, Dhruv Chachra from the 5th.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,9 +10,10 @@ import {registerCardCorrection} from '../server/routes/vlb-card-correction.mjs';
 import {correctionOtpLevel,siteTeamMobiles} from '../server/rules/card-correction-otp.mjs';
 import {misRequestAllowed} from '../shared/mis-application-access.mjs';
 
-test('the level goes by the corrections of the card that carried an OTP',()=>{
- const made=n=>[{by:'old, no otp'},...Array.from({length:n},()=>({otp:{id:'x'}}))];
- assert.deepEqual([0,1,2,3,4,5,9].map(n=>correctionOtpLevel(made(n)).level),[1,1,2,2,3,3,3]);
+test('the level goes by the corrections of the card made from Request correction',()=>{
+ const made=n=>[{by:'old, not counted'},...Array.from({length:n},(_,i)=>i%2?{otp:{id:'x'}}:{requestCorrection:i+1})];
+ assert.deepEqual([0,1,2,3,4,5,9].map(n=>correctionOtpLevel(made(n)).level),[0,0,2,2,3,3,3]);
+ assert.deepEqual([0,1,2,3].map(n=>correctionOtpLevel(made(n)).free),[true,true,false,false]);
  assert.equal(correctionOtpLevel(made(4)).number,5);
  assert.deepEqual(siteTeamMobiles('Sasti OC'),['7379771776']);
  assert.equal(siteTeamMobiles('Jayant OC').length,2);
@@ -46,26 +47,34 @@ async function harness(t,{siteLogin=true}={}){
  return {db,id,post,body,sent,otpOf,age,revision};
 }
 
-test('a Request correction is saved only with its OTP, and the OTP climbs with the corrections of the card',async t=>{
+test('the first two corrections of a card are saved with no OTP; from the third the OTP is needed and climbs',async t=>{
  const {db,post,body,sent,otpOf,age,revision}=await harness(t);
- // No OTP: refused, nothing changes.
- const bare=await post('',await body(107));
- assert.equal(bare.status,400);assert.match(bare.data.error,/Ask for the OTP first/);assert.equal(await revision(),1);
- const expected=[['sasti.mis'],['sasti.mis'],['nitish'],['nitish'],['dhruv'],['dhruv']];
+ const expected=[null,null,['nitish'],['nitish'],['dhruv'],['dhruv']];
  for(let n=0;n<expected.length;n++){
   const request=await body(107+n/10);
   const asked=await post('/otp',request);
   assert.equal(asked.status,200,JSON.stringify(asked.data));
   assert.equal(asked.data.number,n+1);
+  assert.equal(await revision(),n+1,'asking changes nothing');
+  if(!expected[n]){
+   assert.equal(asked.data.free,true);assert.equal(sent.length,0,'no OTP is sent for correction '+(n+1));
+   const saved=await post('',request);
+   assert.equal(saved.status,200,JSON.stringify(saved.data));
+   const entry=saved.data.data.correctionHistory.at(-1);
+   assert.equal(entry.requestCorrection,n+1);assert.equal(entry.otp,undefined);
+   continue;
+  }
   assert.deepEqual(sent.at(-1).logins,expected[n],'correction '+(n+1));
   assert.match(sent.at(-1).message,new RegExp('Correction no\\. '+(n+1)+' of this card'));
-  assert.equal(await revision(),n+1,'asking changes nothing');
-  if(n===0){
+  if(n===2){
+   // No OTP: refused, nothing changes.
+   const bare=await post('',request);
+   assert.equal(bare.status,400);assert.match(bare.data.error,/Ask for the OTP first/);assert.equal(await revision(),3);
    const wrong=await post('',{...request,otpRequestId:asked.data.requestId,otp:'000000'===otpOf(sent.at(-1))?'111111':'000000'});
    assert.equal(wrong.status,409);assert.match(wrong.data.error,/Wrong OTP\. 4 attempts left/);
    const other=await post('',{...request,changes:[{field:'closingHmr',value:105}],otpRequestId:asked.data.requestId,otp:otpOf(sent.at(-1))});
    assert.equal(other.status,409);assert.match(other.data.error,/changed after the OTP was sent/);
-   assert.equal(await revision(),1);
+   assert.equal(await revision(),3);
   }
   const saved=await post('',{...request,otpRequestId:asked.data.requestId,otp:otpOf(sent.at(-1))});
   assert.equal(saved.status,200,JSON.stringify(saved.data));
@@ -76,16 +85,18 @@ test('a Request correction is saved only with its OTP, and the OTP climbs with t
   assert.equal(again.status,409,'an OTP is used once');
   await age();
  }
- assert.equal((await db.query("SELECT count(*)::int AS n FROM mis_card_correction_otps WHERE status='used'")).rows[0].n,6);
+ assert.equal((await db.query("SELECT count(*)::int AS n FROM mis_card_correction_otps WHERE status='used'")).rows[0].n,4);
 });
 
-test('a second OTP within a minute is refused, a refused correction sends none, and an unreachable site team hands over',async t=>{
- const {post,body,sent}=await harness(t,{siteLogin:false});
+test('a second OTP within a minute is refused, a refused correction sends none, and a card corrected with an OTP before the change keeps its count',async t=>{
+ const {db,id,post,body,sent}=await harness(t,{siteLogin:false});
  const bad=await post('/otp',await body(90));
  assert.equal(bad.status,400);assert.match(bad.data.error,/below opening HMR/);assert.equal(sent.length,0);
+ // Two corrections saved with the site MIS team's OTP on 28 Dec 2026, before the change: the next is the 3rd.
+ await db.query("UPDATE mis_log_books SET data=jsonb_set(data,'{correctionHistory}',$2::jsonb) WHERE id=$1",[id,JSON.stringify([{by:'old'},{otp:{id:'a',level:1}},{otp:{id:'b',level:1}}])]);
  const asked=await post('/otp',await body(107));
  assert.equal(asked.status,200,JSON.stringify(asked.data));
- assert.deepEqual(sent.at(-1).logins,['nitish']);assert.match(asked.data.message,/Nitesh Tiwari/);
+ assert.equal(asked.data.number,3);assert.deepEqual(sent.at(-1).logins,['nitish']);assert.match(asked.data.message,/Nitesh Tiwari/);
  const soon=await post('/otp',await body(107));
  assert.equal(soon.status,429);
 });
@@ -97,5 +108,5 @@ test('the route is wired with the OTP delivery and open to the log book pages; t
  assert.equal(misRequestAllowed(session(['Reports']),{method:'POST',path:'/api/log-books/card-corrections/otp'}),false);
  const screen=readFileSync(new URL('../src/scan-request-correction.jsx',import.meta.url),'utf8');
  assert.match(screen,/card-corrections\/otp/);assert.match(screen,/otpRequestId:otp\.requestId/);
- assert.doesNotMatch(screen,/No OTP is asked/);
+ assert.match(screen,/asked\.free/);assert.match(screen,/first two corrections of a card are saved without an OTP/);
 });
