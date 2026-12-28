@@ -34,7 +34,7 @@ export async function applyBreakdownHours(data,{readHours,actor='',now=()=>new D
 // lock, readHours reuses the rows, or repeats the fetch failure, without a call.
 export async function prefetchBreakdownRows(readBreakdownRows,actor){
  if(typeof readBreakdownRows!=='function')return null;
- try{return {rows:await readSaveBreakdownRequests(()=>readBreakdownRows(actor))}}catch(error){return {error}}
+ try{return {rows:await readSaveBreakdownRequests(()=>readBreakdownRows(actor,{forSave:true}))}}catch(error){return {error}}
 }
 export function createBreakdownRowsPrefetchCache(readBreakdownRows,{ttlMs=300000,now=Date.now}={}){
  const cache=new Map();
