@@ -37,6 +37,13 @@ export const MIS_TELEGRAM_SCHEMA=`
  ALTER TABLE mis_telegram_outbox ADD COLUMN IF NOT EXISTS document BYTEA;
  ALTER TABLE mis_telegram_outbox ADD COLUMN IF NOT EXISTS document_name TEXT;
 `;
+// A queued message too large to send is set aside before the queue is read (28 Dec 2026: one such row stopped the
+// live server at every start, because reading it needs a string longer than Node.js can hold). Telegram takes a file
+// up to 50 MB; a row claimed ten times was never finished by any server and is set aside too.
+export const OUTBOX_DOCUMENT_MAX_BYTES=45*1024*1024,OUTBOX_PICTURE_MAX_BYTES=32*1024*1024,OUTBOX_MESSAGE_MAX_CHARS=100000,OUTBOX_MAX_CLAIMS=10;
+export const OUTBOX_SET_ASIDE=`UPDATE mis_telegram_outbox SET status='failed',lease_until=NULL,
+ last_error='Not sent: too large or never finished (file '||COALESCE(octet_length(document),0)||' bytes, picture '||COALESCE(octet_length(photo::text),0)||' bytes, text '||length(message)||' characters, '||attempts||' tries).'
+ WHERE status IN ('pending','sending') AND (octet_length(document)>${OUTBOX_DOCUMENT_MAX_BYTES} OR octet_length(photo::text)>${OUTBOX_PICTURE_MAX_BYTES} OR length(message)>${OUTBOX_MESSAGE_MAX_CHARS} OR attempts>=${OUTBOX_MAX_CLAIMS})`;
 export function registerMisTelegram(app,{pool,store,requireSession,fetchImpl=telegramFetch,onCallback=null,onText=null,sendReleaseApprovalSample=null}){
  const hideAudit=(req,res,next)=>{req.audit=false;next()};
  const read=async()=>await store.read(key)||{};
@@ -259,6 +266,7 @@ export function registerMisTelegram(app,{pool,store,requireSession,fetchImpl=tel
   if(draining)return;draining=true;
   try{
    const config=await read();if(!config.enabled||!config.webhookReady)return;
+   await pool.query(OUTBOX_SET_ASIDE);
    for(let i=0;i<5;i++){
     const {rows}=await pool.query("UPDATE mis_telegram_outbox SET status='sending',attempts=attempts+1,lease_until=NOW()+INTERVAL '60 seconds' WHERE id=(SELECT id FROM mis_telegram_outbox WHERE (status='pending' AND next_attempt_at<=NOW()) OR (status='sending' AND lease_until<NOW()) ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *");
     const row=rows[0];if(!row)break;

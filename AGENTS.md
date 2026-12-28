@@ -1,3 +1,12 @@
+# Live server stopped at every start by one queued Telegram message too large to read (28 December 2026)
+
+Owner, 28 December 2026, with Pulse-II answering 503 from about 7:59 am: "yes push it and fix it fast".
+
+- **What happened.** The Telegram queue (`drain` in `server/routes/mis-telegram.mjs`, every 10 s) claims one row of `mis_telegram_outbox` with `RETURNING *`. One row held a value that needs a string longer than Node.js can hold (`ERR_STRING_TOO_LONG` in the `pg` reader, which no `catch` reaches), so the server stopped, restarted, claimed the same row after its 60 s lease and stopped again; the staging server took the row the same way.
+- **Fix.** Before a row is claimed, `OUTBOX_SET_ASIDE` marks `failed`, without reading them, the waiting rows whose file is above 45 MB, whose picture data is above 32 MB, whose text is above 100,000 characters, or that were claimed 10 times; `last_error` keeps the sizes. A37 and A38 no longer queue a file above 20 MB.
+- **Not known:** which automation queued the row and why it was so large; the row stays in the table (status `failed`) to be looked at. The diagnose job now also prints the last lines of the production app's own log (`scripts/probe-slot-configuration.mjs`).
+- `test/mis-telegram-oversize.test.mjs` checks it.
+
 # Daily lock summary of all sites on Telegram at 12:15 am: A38 (28 December 2026)
 
 Owner, 27 December 2026: "I want daily the number of batches have been completed ... 12 AM to 12 AM ... batch wise OT details summary, 30 plus minutes summary ... and that telegram after 12 AM every day I should get"; 28 December 2026, after A37 went live: "now build the 12:15 am all sites daily summary".

@@ -139,9 +139,11 @@ export async function shiftDailyPdf(daily,names){
 export function createShiftReporter({pool,drain=()=>{},inChannel=async()=>false,figures=figuresInWorker,owners=()=>ownerTelegramLogins(pool),switchOn=()=>automationOn(SHIFT_REPORT_KEY),dailyOn=()=>automationOn(SHIFT_DAILY_KEY),now=()=>Date.now(),log=console}){
  let ready=null,running=false,last={at:null,reported:0,error:''};
  const ensure=()=>ready||=pool.query(SHIFT_REPORT_SCHEMA).catch(error=>{ready=null;throw error;});
+ // A file above 20 MB is not queued (28 Dec 2026: a queued row too large to read stopped the live server).
+ const sendable=document=>Boolean(document?.buffer)&&document.buffer.length<=20*1024*1024;
  const queue=(eventKey,chatId,message,{photo=null,document=null}={})=>pool.query(
   'INSERT INTO mis_telegram_outbox(event_key,chat_id,message,parse_mode,photo,document,document_name) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(event_key) DO NOTHING RETURNING id',
-  [eventKey,String(chatId),String(message).slice(0,4000),'HTML',photo?JSON.stringify(photo):null,document?Buffer.from(document.buffer):null,document?.filename||null]).then(result=>result.rows.length);
+  [eventKey,String(chatId),String(message).slice(0,4000),'HTML',photo?JSON.stringify(photo):null,sendable(document)?Buffer.from(document.buffer):null,sendable(document)?document.filename||null:null]).then(result=>result.rows.length);
 
  // What a locked batch's summary is made from, read in one read-only transaction.
  async function read(batch){
