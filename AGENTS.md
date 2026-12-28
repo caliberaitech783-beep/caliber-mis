@@ -14,6 +14,14 @@ Owner, 28 December 2026: "also add one more report to be implemented from 1st of
 - **Not checked against the older alerts** "batch not created" and "batch not closed" (`vlbBatchAlerts`): they still send their own messages, so a late shift can get one of those and this one.
 - `test/shift-lock-deadline.test.mjs` checks it (the rule, the checker on PGlite, the scorecard). The page was built (`vite build`) and not pressed in a browser; no message went through Telegram from this session.
 
+# Report PDFs stored the logo again on every page; a shift's names file was 12.5 MB on Telegram (28 December 2026)
+
+Owner, 28 December 2026, after pressing Send sample: "received" (the names PDF of Gauri Pauni OC (2nd), 16-12-26 Shift A, showed 12.5 MB).
+
+- **Cause.** `footer` in `server/services/table-export-pdf.mjs` handed pdfkit the logo's bytes on each page, and pdfkit stores bytes it is handed again each time: about 0.7 MB a page. 300 rows on A4 made 17 MB; A37 queues that file once for every person and channel.
+- **Fix.** The logo is opened once (`doc.openImage`) and drawn on every page. 300 rows now make 1.9 MB and are built in a quarter of a second instead of three. Every report built by `buildTableBundlePdf` and `buildTableExportPdf` gets smaller the same way; what a page shows is unchanged.
+- **Light files for the Telegram names** (owner, 28 Dec 2026: "you can remove the logo also and other unnecessary things because it is a daily report, so it doesn't require marketing, and make the data light"): `buildTableBundlePdf({light:true})` leaves out the logo and the coloured title band and stores the file compressed; the PDFs of A37 and A38 ask for it. 300 rows: 85 KB. Other reports keep their logo.
+- `test/table-bundle-pdf.test.mjs` checks the sizes. One light PDF was drawn and looked at in this session; the ordinary reports were not compared by eye.
 # Request correction asks an OTP: site MIS team, then Nitesh Tiwari, then Dhruv Chachra (28 December 2026)
 
 User (MIS), 26 December 2026, point 4 of four: "Re-Checking OTP for the same trip card or job card shall first 2 times go to site mis team then another 2 times it should go to Nitesh Tiwari then for the 5th time it should go to Dhruv Chachra." Asked which action: "Request correction". Told that it replaces the 9 December rule (one-card saves without OTP) and needs the owner's word: "Owner agreed. Build the OTP with the three assumptions as written, then release it".
