@@ -4,6 +4,7 @@ import {autoSaveStepStats} from './server/services/auto-save-steps.mjs';
 import {activeBookReader} from './shared/active-log-books.mjs';
 import {registerLmvImport} from './server/routes/lmv-import.mjs';
 import {reportLane} from './server/services/report-lane.mjs';
+import {pulsePerformanceHandler} from './server/routes/pulse-performance.mjs';
 import {attendanceAnswerCache,attendanceReadyAnswers,attendanceDayPieces,otDayCards} from './server/services/attendance-answer-cache.mjs';
 import {attendanceReadTimes,otWeekReadTimes} from './server/services/attendance-read-times.mjs';
 import {assertProductionSecurityConfig,legacyPasswordRouteGuard} from './server/services/production-security-config.mjs';
@@ -8270,6 +8271,8 @@ registerHrCardBatches(app,{pool,guard:requireHrAttendance(),filterSites:sharedLo
 // After every production release the workflow reports what it deployed; the owner gets it on Telegram.
 registerReleaseReport(app,{verifyIdentity:releaseIdentity,ownerLogins:()=>ownerTelegramLogins(pool),
  telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),audit:releaseAudit});
+app.post('/api/integrations/pulse/performance',
+  createLoginLimiter({limit:240,windowMs:60000,key:req=>req.ip}),pulsePerformanceHandler({pool}));
 // One request asks for its site scope more than once (row security, then the route). Answer the
 // later asks from the first read of the user's record instead of reading it again.
 const readLogBookScope=async session=>logBookSiteScope(session,await currentUserRecord(session));
