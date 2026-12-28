@@ -246,8 +246,21 @@ jobs:
       - name: Note the version Pulse-II serves before this release
         continue-on-error: true
         run: |
-          PREVIOUS_COMMIT="$(curl --fail --silent --max-time 20 https://pulse-ll.cmll.in/api/health | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{const c=JSON.parse(s).commit;if(/^[0-9a-f]{40}$/.test(c))process.stdout.write(c)}catch{}})" || true)"
+          # Live not answering (28 Dec 2026: the live server stopped at every start and the release that carried
+          # its fix was refused here, because the speed comparison and the two headroom reads need a live answer).
+          # Six reads in a minute with no answer set LIVE_DOWN: those three steps are then skipped, since there is
+          # no working live version to protect. Staging validation, the swap and the checks after it still run.
+          PREVIOUS_COMMIT=""
+          for attempt in 1 2 3 4 5 6; do
+            PREVIOUS_COMMIT="$(curl --fail --silent --max-time 20 https://pulse-ll.cmll.in/api/health | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{const c=JSON.parse(s).commit;if(/^[0-9a-f]{40}$/.test(c))process.stdout.write(c)}catch{}})" || true)"
+            [ -n "$PREVIOUS_COMMIT" ] && break
+            sleep 10
+          done
           echo "PREVIOUS_COMMIT=${PREVIOUS_COMMIT}" >> "$GITHUB_ENV"
+          if [ -z "$PREVIOUS_COMMIT" ]; then
+            echo "LIVE_DOWN=true" >> "$GITHUB_ENV"
+            echo "::warning::Pulse-II is not answering. This release skips the speed comparison and the live headroom reads."
+          fi
           echo "Pulse-II serves ${PREVIOUS_COMMIT:-an unknown version} before this release."
 
       - name: Use the classified release plan
@@ -326,7 +339,7 @@ jobs:
       # Keep the complete workspace format that Azure already runs.
       # Build and deployment share one runner, avoiding the large artifact transfer.
       - name: Compare isolated shift against the live revision
-        if: steps.test-plan.outputs.lane != 'fast'
+        if: steps.test-plan.outputs.lane != 'fast' && env.LIVE_DOWN != 'true'
         timeout-minutes: 45
         run: |
           set -euo pipefail
@@ -409,7 +422,7 @@ jobs:
             --slot "$MIS_STAGING_SLOT" --docker-container-logging filesystem --output none
 
       - name: Require production connection headroom before warmup
-        if: steps.ui-delta.outputs.applied != 'true'
+        if: steps.ui-delta.outputs.applied != 'true' && env.LIVE_DOWN != 'true'
         env:
           RELEASE_BASELINE_FILE: ${{ runner.temp }}/release-baseline.json
         run: node scripts/mis-release-guard.mjs health "$PREVIOUS_COMMIT"
@@ -485,7 +498,7 @@ jobs:
         run: node scripts/sync-production-slot-data.mjs to-staging
 
       - name: Recheck database headroom after sync
-        if: steps.ui-delta.outputs.applied != 'true'
+        if: steps.ui-delta.outputs.applied != 'true' && env.LIVE_DOWN != 'true'
         env:
           RELEASE_BASELINE_FILE: ${{ runner.temp }}/release-baseline.json
         run: node scripts/mis-release-guard.mjs health "$PREVIOUS_COMMIT"

@@ -6,6 +6,7 @@ Owner, 28 December 2026, with Pulse-II answering 503 from about 7:59 am: "yes pu
 - **Fix.** Before a row is claimed, `OUTBOX_SET_ASIDE` marks `failed`, without reading them, the waiting rows whose file is above 45 MB, whose picture data is above 32 MB, whose text is above 100,000 characters, or that were claimed 10 times; `last_error` keeps the sizes. A37 and A38 no longer queue a file above 20 MB.
 - **Not known:** which automation queued the row and why it was so large; the row stays in the table (status `failed`) to be looked at. The diagnose job now also prints the last lines of the production app's own log (`scripts/probe-slot-configuration.mjs`).
 - `test/mis-telegram-oversize.test.mjs` checks it.
+- **The release could not ship the fix while live was down** (same day, user: "Please check and fix it"): the release of this fix stopped at "Compare isolated shift against the live revision", which needs the version live serves, and the two headroom reads need a live answer too. Now "Note the version Pulse-II serves before this release" reads live six times in a minute; with no answer it sets `LIVE_DOWN` and those three steps are skipped. Staging validation, the swap, the health check after it and the recovery check still run. With live answering nothing changed. `test/release-live-down.test.mjs` checks it.
 
 # Daily lock summary of all sites on Telegram at 12:15 am: A38 (28 December 2026)
 
