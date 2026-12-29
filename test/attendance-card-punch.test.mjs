@@ -131,8 +131,9 @@ test('a block of dates older than 7 days is kept 30 minutes; today and the 7 day
  const month=()=>read({from:'2026-11-25',to:'2026-12-02'});
  await month();
  assert.deepEqual(asks,['2026-11-24..2026-11-28','2026-11-28..2026-12-02'],'each block asked once, with its day before');
- time=start+4*60_000;await month();
- assert.equal(asks.length,2,'within 5 minutes nothing is asked again');
+ // 29 Dec 2026: in the last 1.5 of its 5 minutes a block of the last days is read again behind the read (see below).
+ time=start+3*60_000;await month();
+ assert.equal(asks.length,2,'in the first 3.5 of its 5 minutes nothing is asked again');
  time=start+6*60_000;await month();
  assert.deepEqual(asks.slice(2),['2026-11-28..2026-12-02'],'after 5 minutes only the block of the last 7 days is asked again');
  time=start+29*60_000;await month();
@@ -154,4 +155,38 @@ test('a block of dates older than 7 days is kept 30 minutes; today and the 7 day
  const flat=createAttendancePunches({pool:{query:async()=>({rows:[]})},hrPunches:async()=>{sameAsks++;return {sites:[],punches:[]};},oldKeepMs:oldPunchKeepMs('off'),now:()=>same});
  await flat({from:'2026-11-25',to:'2026-11-28'});same+=6*60_000;await flat({from:'2026-11-25',to:'2026-11-28'});
  assert.equal(sameAsks,2,'switched off, an old block is asked again after 5 minutes');
+});
+
+// 29 Dec 2026 (owner: "fix the attendance register read"): on live a register read waited 10 to 17 s for HR Pulse each
+// time a block's five minutes had passed.
+test('a block is read again shortly before its time runs out, behind the read that asked, and is never older than its keep time',async()=>{
+ let time=0,asked=0,punch='2026-11-06 06:05',release=null;
+ const hrPunches=async()=>{asked++;if(release)await release;return {sites:['Majri OC'],punches:[['CMPL907040','17',punch,0,'0']]};};
+ const read=createAttendancePunches({pool:{query:async()=>({rows:[]})},hrPunches,now:()=>time,keepMs:300_000,oldKeepMs:300_000});
+ const ask=()=>read({from:'2026-11-05',to:'2026-11-08'});
+ assert.deepEqual(await ask(),['907040|'+KEY+'|2026-11-06']);
+ const first=asked;
+ time=200_000;await ask();
+ assert.equal(asked,first,'in the first part of its time the block is not read again');
+ // In the last part of its time: the held block answers at once while HR Pulse is asked behind it.
+ punch='2026-11-07 06:05';let open;release=new Promise(resolve=>{open=resolve;});
+ time=220_000;
+ assert.deepEqual(await ask(),['907040|'+KEY+'|2026-11-06'],'the read does not wait for HR Pulse');
+ assert.equal(asked,first+1);
+ await ask();
+ assert.equal(asked,first+1,'one refresh at a time');
+ open();release=null;await new Promise(resolve=>setTimeout(resolve,10));
+ assert.deepEqual(await ask(),['907040|'+KEY+'|2026-11-07'],'the next read has the new punches');
+ // A refresh that fails leaves the held block until its own time, and then it is read as before.
+ const before=asked;let down=true;
+ const failing=createAttendancePunches({pool:{query:async()=>({rows:[]})},hrPunches:async()=>{asked++;if(down)throw Error('down');return {sites:['Majri OC'],punches:[['CMPL907040','17','2026-11-06 06:05',0,'0']]};},now:()=>time,keepMs:300_000,oldKeepMs:300_000});
+ down=false;time=0;
+ assert.equal((await failing({from:'2026-11-05',to:'2026-11-08'})).length,1);
+ down=true;time=250_000;
+ assert.equal((await failing({from:'2026-11-05',to:'2026-11-08'})).length,1,'still the held block');
+ await new Promise(resolve=>setTimeout(resolve,10));
+ assert.equal((await failing({from:'2026-11-05',to:'2026-11-08'})).length,1,'a failed refresh does not empty the block');
+ time=301_000;
+ assert.equal((await failing({from:'2026-11-05',to:'2026-11-08'})).length,0,'past its time the block is read, and HR Pulse is down');
+ assert.ok(asked>before);
 });

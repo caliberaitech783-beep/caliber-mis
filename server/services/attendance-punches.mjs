@@ -60,21 +60,39 @@ export const punchKeysBetween=(keys,from,to)=>keys.filter(key=>{const date=key.s
 // hrPunches: ({from,to}) => HR Pulse's answer (createHrEmployeeSync().biometricPunches); none = machine punches not read.
 // Returns read({from,to}) => the punch keys of the dates.
 // oldKeepMs: how long a block of old dates is kept (see OLD_PUNCH_DAYS); the blocks of the last days are kept keepMs.
-export function createAttendancePunches({pool,hrPunches=null,waitMs=10_000,keepMs=5*60_000,oldKeepMs=oldPunchKeepMs(undefined,keepMs),oldDays=OLD_PUNCH_DAYS,failedKeepMs=60_000,now=Date.now}={}){
+export function createAttendancePunches({pool,hrPunches=null,waitMs=10_000,keepMs=5*60_000,oldKeepMs=oldPunchKeepMs(undefined,keepMs),oldDays=OLD_PUNCH_DAYS,failedKeepMs=60_000,refreshAhead=0.3,now=Date.now}={}){
  const kept=new Map();
  const keepFor=to=>to<addDays(indiaDate(now()),-oldDays)?Math.max(keepMs,oldKeepMs):keepMs;
- const machineChunk=(from,to)=>{
-  const id=from+'|'+to,held=kept.get(id);
-  if(held&&held.until>now())return held;
+ // 29 Dec 2026: a block is read again a little before its time runs out (refreshAhead of its keep time), behind the read
+ // that asked: on live a register read waited 10 to 17 s for HR Pulse each time a block's five minutes had passed. The
+ // block held is answered meanwhile and is never older than its keep time, as before; a refresh that fails leaves it
+ // until then. A block nobody asks for is not read. Only the blocks of the last days (kept keepMs): a block of old dates
+ // is kept 30 minutes and is read when that time has passed, as before.
+ const fetchChunk=(from,to)=>{
   let timer;
   const days=Promise.race([
    // Only the days of the block's own dates: the day before it belongs to the block before.
    Promise.resolve().then(()=>readHrPunchesWithDayBefore(hrPunches,{from,to})).then(answer=>machineDays(answer,{siteName:name=>hrSiteName(name)||name}).days.filter(day=>day.date>=from&&day.date<=to)),
    new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('HR Pulse took too long')),waitMs);}),
   ]).finally(()=>clearTimeout(timer));
+  return days;
+ };
+ const machineChunk=(from,to)=>{
+  const id=from+'|'+to,held=kept.get(id);
+  if(held&&held.until>now()){
+   if(held.ok&&!held.refreshing&&refreshAhead>0&&held.keep<=keepMs&&now()>=held.until-held.keep*refreshAhead){
+    held.refreshing=true;
+    fetchChunk(from,to).then(days=>{
+     if(kept.get(id)!==held)return;
+     const keep=keepFor(to);
+     kept.set(id,{ok:true,keep,until:now()+keep,days:Promise.resolve(days)});
+    },()=>{}).finally(()=>{held.refreshing=false;});
+   }
+   return held;
+  }
   // ok: false once HR Pulse did not answer for this block (it is then asked again after failedKeepMs).
-  const entry={ok:true,until:now()+keepFor(to)};
-  entry.days=days.catch(()=>{entry.ok=false;entry.until=now()+failedKeepMs;return [];});
+  const keep=keepFor(to),entry={ok:true,keep,until:now()+keep};
+  entry.days=fetchChunk(from,to).catch(()=>{entry.ok=false;entry.until=now()+failedKeepMs;return [];});
   kept.set(id,entry);
   for(const [key,value] of kept)if(value.until<=now()&&key!==id)kept.delete(key);
   return entry;

@@ -1,3 +1,13 @@
+# Attendance register read: the employee index is kept and punches are refreshed early (29 December 2026)
+
+Owner, 29 December 2026, after the slowness release below: "fix the attendance register read and Open batch slowness".
+
+- **What live said that afternoon** (`/api/health` `attendanceReads`, read only). A register read of 11 days took 2 to 4 s with every week kept and 6 to 11 s when a week was built, sometimes 16 to 30 s. Its steps: `people` 1.3 to 1.5 s on almost every read; `build` 2.4 to 6.2 s; `keys` 0.4 to 2 s; `punches` 10 to 17 s on some reads.
+- **Cause 1: the index of every employee line was made again** for each people check and each week build (`identityIndex`). Now one index is kept per worker thread for the masters text it was made from (`keptIdentityIndex` in `server/rules/attendance-week-people.mjs`); a changed text makes a new one. It is handed only to the people check and to the traced build, which read a copy of the fields in `PERSON_FIELDS`, so a build cannot change what the next one reads. A build without a trace (the HR feed, a week that is not kept) makes its own index as before.
+- **Cause 2: a read waited for HR Pulse each time a punch block's 5 minutes had passed.** A block of the last days is now read again in the last 1.5 of its 5 minutes, behind the read that asked (`refreshAhead` in `server/services/attendance-punches.mjs`); the block held answers meanwhile and is never older than 5 minutes, as before. A refresh that fails leaves it until its time. Blocks of old dates (kept 30 minutes) are read as before.
+- **Not changed:** the `keys` step (the batch links of each week, two database reads a week) and the build of a week whose cards changed.
+- `test/attendance-week-people.test.mjs` and `test/attendance-card-punch.test.mjs` check it.
+
 # Slowness in all four websites: Pulse's breakdown list read as changes only, and a hidden Caliber One tab stops refreshing (29 December 2026)
 
 Owner, 29 December 2026, with `pulse.cmll.in/one/#mis`: "in all the four categories, MIS, Pulse 2, HR, and Diesel, our users are facing the problem of slowness ... user opening a ledger, user opening a report, user at the login ... Please do not touch any slowness issue regarding the scanning of Pulse 2 MIS ... solve the bug, merge and make it live."

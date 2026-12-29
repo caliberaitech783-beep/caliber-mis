@@ -58,3 +58,25 @@ export function tracedIdentity(trace,records,attendance,index=identityIndex){
 }
 // The marks of several weeks' questions against the masters as they are now (lists: each a week's questions).
 export const peopleDigests=(employees,lists)=>{const resolve=identityIndex(employees||[]);return lists.map(questions=>peopleDigest(questions,resolve));};
+
+// The index of the employee lists, kept between builds (29 Dec 2026). On live every people check and every week build made
+// the index of every employee line again: 1.3 s each time, in a read that otherwise took its weeks from the kept ones.
+// One index is kept per thread, for the masters text it was made from: the same text gives the same index. It is handed
+// only to the two callers above, which read the answer through narrowPerson (a copy of the fields named in PERSON_FIELDS)
+// and never hand the kept lines themselves to a build, so nothing a build does can change what the next one reads.
+// mastersJson: the text the employees were unpacked from. Without it (masters handed over unpacked) nothing is kept.
+const keptIndexStats={made:0,reused:0};
+let keptIndex=null;
+// Returns what a build takes as its index: employees => resolve. employees may be left out: the text is then unpacked
+// here, and only when no index is kept for it.
+export function keptIdentityIndex(mastersJson){
+ if(typeof mastersJson!=='string'||!mastersJson)return identityIndex;
+ return employees=>{
+  if(keptIndex?.text===mastersJson){keptIndexStats.reused++;return keptIndex.resolve;}
+  const resolve=identityIndex(employees??JSON.parse(mastersJson).employees??[]);
+  keptIndex={text:mastersJson,resolve};keptIndexStats.made++;
+  return resolve;
+ };
+}
+export const keptIdentityIndexStats=()=>({...keptIndexStats});
+export const dropKeptIdentityIndex=()=>{keptIndex=null;};
