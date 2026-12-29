@@ -103,7 +103,7 @@ test('webhook and Automation Centre routes: code, link by channel post, test pos
  const config={botToken:'123456:synthetic_token_abcdefghijklmnopqrstuvwxyz',enabled:true,webhookReady:true,webhookSecret:'secret-1',botUsername:'CaliberMisTestBot'};
  const sends=[];
  const fetchImpl=async(url,options)=>{const method=url.split('/').at(-1),body=JSON.parse(options.body);sends.push({method,body});
-  return {ok:true,json:async()=>({ok:true,result:method==='createChatInviteLink'?{invite_link:'https://t.me/+join'}:true})};};
+  return {ok:true,json:async()=>({ok:true,result:method==='createChatInviteLink'?{invite_link:'https://t.me/+join'}:method==='getChatMember'?{status:'member'}:true})};};
  // Behind the deletion guard of the server, as in server.mjs: it stopped Unlink on live until 6 Dec 2026.
  const app=express();app.use(express.json());app.use(enforceContentDeletionPolicy);
  const requireSession=(req,res,next)=>{req.session={login:'admin',name:'Admin'};next();};
@@ -124,6 +124,12 @@ test('webhook and Automation Centre routes: code, link by channel post, test pos
  const view=await call('/api/automation-centre/channel?key=scan-batch-report');
  assert.equal(view.body.linked.title,'Pulse-II A25 Speed report');assert.equal(view.body.linked.inviteLink,'https://t.me/+join');
  assert.ok(!JSON.stringify(view.body).includes(CHANNEL),'the chat id stays on the server');
+ // Owner, 29 Dec 2026: a person who has joined reads "Already joined", not the join link. Without a connected
+ // Telegram nobody can be asked about; with one, Telegram is asked about that person's own chat.
+ assert.equal(view.body.linked.joined,false);assert.ok(!sends.some(entry=>entry.method==='getChatMember'));
+ await db.query("INSERT INTO mis_telegram_links(login_name,chat_id) VALUES('admin','777')");
+ assert.equal((await call('/api/automation-centre/channel?key=scan-batch-report')).body.linked.joined,true);
+ assert.deepEqual(sends.find(entry=>entry.method==='getChatMember').body,{chat_id:CHANNEL,user_id:777});
  assert.equal((await call('/api/automation-centre/channel/test','POST',{key:'scan-batch-report'})).status,200);
  assert.ok(sends.some(entry=>entry.method==='sendMessage'&&entry.body.chat_id===CHANNEL&&/Test post: A24/.test(entry.body.text)));
  // Owner, 6 Dec 2026 ("Yes, open 1 to 6"): only the address of the channel itself gets through the guard.
@@ -152,6 +158,12 @@ test('channel membership: asked of Telegram once, remembered, failures not remem
  assert.deepEqual(asked[0],['getChatMember',CHANNEL,222]);
  assert.equal(await misTelegram.inChannel(CHANNEL,'222'),true);
  assert.equal(asked.length,4);
+ // A person who joins after a "no": the 10 minute memory still says no; the page asks with a short memory.
+ status['333']='member';
+ assert.equal(await misTelegram.inChannel(CHANNEL,'333'),false);
+ assert.equal(await misTelegram.inChannel(CHANNEL,'333',{noFor:0}),true);
+ assert.equal(await misTelegram.inChannel(CHANNEL,'222',{noFor:0}),true);
+ assert.equal(asked.length,5,'a remembered yes is not asked again');
  down=true;
  assert.equal(await misTelegram.inChannel(CHANNEL,'666'),false);
  down=false;status['666']='member';

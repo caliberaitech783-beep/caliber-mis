@@ -1,3 +1,13 @@
+# Telegram channel already joined: the page says "Already joined", not "Join link" (29 December 2026)
+
+Owner, 29 December 2026, from a photo of Automation Centre › A37 › "2. One Telegram channel per site": "if somebody has joined, then also it is showing join link. It should show already joined."
+
+- **Cause**: the page never asked whether the person looking at it is in the channel; a linked channel with a join link always showed "Join link".
+- **Now** the server asks Telegram (`getChatMember`, the same `inChannel` of `server/routes/mis-telegram.mjs` that holds back a personal copy) about the signed-in login's own connected Telegram (`mis_telegram_links`) and answers `linked.joined` (`joinedBy` in `server/routes/automation-centre.mjs`; `shiftReportChannels(pool,{joined})`). Joined: the row reads **✓ Already joined** and keeps **Copy join link**, to send the link to another person. Not joined: "Join link" and "Copy" as before. The channel dialog of the other automations (`src/automation-channel-dialog.jsx`) says the same.
+- It is about the person looking at the page only. A login that has not pressed Connect my Telegram cannot be asked about, so it keeps the join link; so does a channel the bot was removed from, and a question Telegram does not answer.
+- A "not a member" answer is remembered 10 minutes for messages; the page asks with 20 seconds (`noFor`, `JOINED_NO_MS`), and reads again when the person comes back to the tab, so a person who has just joined sees it at once. A "member" answer is remembered 10 minutes, so leaving a channel shows up to 10 minutes late.
+- `test/automation-channels.test.mjs` and `test/shift-report-summary.test.mjs` check it. Not pressed in a browser and not asked of the real Telegram from this session.
+
 # Attendance register read: the employee index is kept and punches are refreshed early (29 December 2026)
 
 Owner, 29 December 2026, after the slowness release below: "fix the attendance register read and Open batch slowness".

@@ -137,16 +137,24 @@ export function registerAutomationCentre(app,{pool,requireSession,requireAdminis
  // and a one-time code; the code posted in the channel links it (MIS Telegram webhook).
  const channelItem=req=>{const key=String(req.body?.key??req.query?.key??'');const item=AUTOMATIONS.find(entry=>entry.key===key);
   if(!item||!CHANNEL_AUTOMATION_KEYS.has(key))throw Object.assign(Error('Choose an automation that can post to a channel.'),{status:400});return item;};
- const channelView=async item=>{const linked=(await readAutomationChannels(pool))[item.key]||null;
-  return {key:item.key,code:item.code,name:item.name,linked:linked?{title:linked.title,inviteLink:linked.inviteLink,linkedBy:linked.linkedBy,linkedAt:linked.linkedAt,lost:Boolean(linked.lostAt),lostAt:linked.lostAt}:null};};
+ // Whether the signed-in person has joined a channel already (29 Dec 2026): their own connected Telegram is asked
+ // of Telegram (getChatMember). No connected Telegram, or no answer: not joined, and the join link stays.
+ const JOINED_NO_MS=20000;
+ const joinedBy=req=>{let chat;
+  return async chatId=>{if(!misTelegram?.inChannel)return false;
+   chat??=pool.query('SELECT chat_id FROM mis_telegram_links WHERE login_name=$1',[String(req.session?.login??'').trim().toLowerCase()]).then(result=>result.rows[0]?.chat_id||'',()=>'');
+   const mine=await chat;return Boolean(mine)&&misTelegram.inChannel(chatId,mine,{noFor:JOINED_NO_MS});};};
+ const channelView=async(item,req)=>{const linked=(await readAutomationChannels(pool))[item.key]||null;
+  return {key:item.key,code:item.code,name:item.name,linked:linked?{title:linked.title,inviteLink:linked.inviteLink,linkedBy:linked.linkedBy,linkedAt:linked.linkedAt,lost:Boolean(linked.lostAt),lostAt:linked.lostAt,
+   joined:Boolean(req&&!linked.lostAt&&await joinedBy(req)(linked.chatId).catch(()=>false))}:null};};
  const channelRoute=handler=>async(req,res,next)=>{try{res.set('Cache-Control','private, no-store');await handler(req,res);}catch(e){if(e.status&&e.status<500)return res.status(e.status).json({error:e.publicMessage||e.message});next(e);}};
- app.get('/api/automation-centre/channel',...guard,channelRoute(async(req,res)=>{req.audit=false;res.json(await channelView(channelItem(req)));}));
+ app.get('/api/automation-centre/channel',...guard,channelRoute(async(req,res)=>{req.audit=false;res.json(await channelView(channelItem(req),req));}));
  app.post('/api/automation-centre/channel/code',...guard,channelRoute(async(req,res)=>{
   const item=channelItem(req),bot=misTelegram?await misTelegram.botInfo():{ready:false,botUsername:''};
   if(!bot.ready)return res.status(409).json({error:'The Pulse-II Telegram bot is not connected. Set it up on the Telegram Integration page first.'});
   const {code,expiresInMinutes}=await createChannelCode(pool,{key:item.key,login:req.session?.login||''});
   req.audit={eventType:'Administration',module:'Automation Centre',action:'Start Telegram channel link for '+item.code+' '+item.name,targetReference:item.key,details:{code:item.code}};
-  res.json({...await channelView(item),linkCode:code,expiresInMinutes,botUsername:bot.botUsername,suggestedName:'Pulse-II '+item.code+' '+item.name});
+  res.json({...await channelView(item,req),linkCode:code,expiresInMinutes,botUsername:bot.botUsername,suggestedName:'Pulse-II '+item.code+' '+item.name});
  }));
  app.post('/api/automation-centre/channel/test',...guard,channelRoute(async(req,res)=>{
   const item=channelItem(req),linked=(await readAutomationChannels(pool))[item.key];
@@ -155,19 +163,19 @@ export function registerAutomationCentre(app,{pool,requireSession,requireAdminis
   try{await misTelegram.postNow(linked.chatId,`Test post: ${item.code} ${item.name} messages from Caliber Pulse-II will appear in this channel.`);}
   catch(e){return res.status(409).json({error:(e.publicMessage||'Telegram did not accept the post.')+' Check that the Pulse-II bot is still an administrator of the channel with "Post messages".'});}
   req.audit={eventType:'Administration',module:'Automation Centre',action:'Test post to Telegram channel of '+item.code+' '+item.name,targetReference:item.key,details:{channel:linked.title}};
-  res.json({sent:true,...await channelView(item)});
+  res.json({sent:true,...await channelView(item,req)});
  }));
  app.delete('/api/automation-centre/channel',...guard,channelRoute(async(req,res)=>{
   const item=channelItem(req),removed=await unlinkAutomationChannel(pool,item.key);
   req.audit={eventType:'Administration',module:'Automation Centre',action:'Unlink Telegram channel of '+item.code+' '+item.name,targetReference:item.key,details:{channel:removed?.title||''}};
-  res.json(await channelView(item));
+  res.json(await channelView(item,req));
  }));
  // A37 Shift wise report summary (27 Dec 2026): the people list from the team's Excel, one Telegram channel per site,
  // and a sample to the administrator's own Telegram. The Audit Trail keeps counts only, never a name or a number.
- const shiftView=async(people,extra={})=>({check:await shiftReportPeopleCheck(pool,people),channels:await shiftReportChannels(pool),...extra});
+ const shiftView=async(req,people,extra={})=>({check:await shiftReportPeopleCheck(pool,people),channels:await shiftReportChannels(pool,{joined:joinedBy(req)}),...extra});
  const shiftSite=req=>{const site=String(req.body?.site??''),found=shiftReportSites().find(entry=>entry.site===site);
   if(!found)throw Object.assign(Error('Choose a site from the list.'),{status:400});return found.site;};
- app.get('/api/automation-centre/shift-report',...guard,channelRoute(async(req,res)=>{req.audit=false;res.json(await shiftView(await readShiftReportPeople(pool)));}));
+ app.get('/api/automation-centre/shift-report',...guard,channelRoute(async(req,res)=>{req.audit=false;res.json(await shiftView(req,await readShiftReportPeople(pool)));}));
  app.put('/api/automation-centre/shift-report/people',...guard,channelRoute(async(req,res)=>{
   const sheets=req.body?.sheets;
   if(!sheets||typeof sheets!=='object'||Array.isArray(sheets)||Object.keys(sheets).length>20||Object.values(sheets).some(rows=>!Array.isArray(rows)||rows.length>2000))return res.status(400).json({error:'Choose the filled Excel file of the Shift wise report summary people.'});
@@ -175,19 +183,19 @@ export function registerAutomationCentre(app,{pool,requireSession,requireAdminis
   if(!people.siteHeads.length&&!people.hods.length)return res.status(400).json({error:'No person was found in this file. '+(problems[0]||'Fill the Site heads and HOD sheets.'),problems});
   const saved=await writeShiftReportPeople(pool,people,{login:req.session?.login||''});
   req.audit={eventType:'Administration',module:'Automation Centre',action:'Import A37 Shift wise report summary people',targetReference:'shift-report-summary',details:{siteHeads:saved.siteHeads.length,hods:saved.hods.length,rowsNotTaken:problems.length}};
-  res.json(await shiftView(saved,{problems,imported:{siteHeads:saved.siteHeads.length,hods:saved.hods.length}}));
+  res.json(await shiftView(req,saved,{problems,imported:{siteHeads:saved.siteHeads.length,hods:saved.hods.length}}));
  }));
  app.post('/api/automation-centre/shift-report/channel/code',...guard,channelRoute(async(req,res)=>{
   const site=shiftSite(req),bot=misTelegram?await misTelegram.botInfo():{ready:false,botUsername:''};
   if(!bot.ready)return res.status(409).json({error:'The Pulse-II Telegram bot is not connected. Set it up on the Telegram Integration page first.'});
   const {code,expiresInMinutes}=await createChannelCode(pool,{key:siteChannelKey(site),login:req.session?.login||''});
   req.audit={eventType:'Administration',module:'Automation Centre',action:'Start Telegram channel link for A37 Shift wise report summary, '+site,targetReference:siteChannelKey(site),details:{site}};
-  res.json({channels:await shiftReportChannels(pool),site,linkCode:code,expiresInMinutes,botUsername:bot.botUsername,suggestedName:siteChannelName(site)});
+  res.json({channels:await shiftReportChannels(pool,{joined:joinedBy(req)}),site,linkCode:code,expiresInMinutes,botUsername:bot.botUsername,suggestedName:siteChannelName(site)});
  }));
  app.post('/api/automation-centre/shift-report/channel/unlink',...guard,channelRoute(async(req,res)=>{
   const site=shiftSite(req),removed=await unlinkAutomationChannel(pool,siteChannelKey(site));
   req.audit={eventType:'Administration',module:'Automation Centre',action:'Unlink Telegram channel of A37 Shift wise report summary, '+site,targetReference:siteChannelKey(site),details:{site,channel:removed?.title||''}};
-  res.json({channels:await shiftReportChannels(pool)});
+  res.json({channels:await shiftReportChannels(pool,{joined:joinedBy(req)})});
  }));
  // A39 4-hour lock deadline (28 Dec 2026): the negative marks of a month, and the owner cancelling one with a reason.
  app.get('/api/automation-centre/shift-report/marks',...guard,channelRoute(async(req,res)=>{req.audit=false;
