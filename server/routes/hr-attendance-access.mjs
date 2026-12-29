@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 
 const pulseValidation = 'https://pulse.cmll.in/api/integrations/hr/validate';
@@ -30,20 +31,71 @@ export function hrAttendanceScope(profile) {
   return {sites: [...new Set(sites.map(canonicalSiteName).map(site => hrSiteAliases.get(site) || site).filter(Boolean))].sort()};
 }
 
-export const requireHrAttendance = (fetcher = fetch) => async (req, res, next) => {
+// Pulse says who a Pulse HR grant belongs to. Asked 29 Dec 2026 ("the connection between Pulse-II and HR Pulse should
+// hold up under that load"): until then Pulse was asked again for every single request of every HR Pulse user, so a busy
+// Pulse refused HR Pulse's reads of Pulse-II. Now:
+//  - an answer of Pulse is kept HR_GRANT_KEEP_MS for that grant (a sign-out in Pulse is followed within that time);
+//  - requests of one grant that arrive together share one question to Pulse;
+//  - when Pulse does not answer, a READ (GET) may use the answer Pulse gave for that grant in the last
+//    HR_GRANT_DOWN_KEEP_MS. A change (POST, PUT) is never let through on an old answer.
+// A grant Pulse refuses (401, 403) is forgotten at once. The grant itself is never kept, only its hash.
+export const HR_GRANT_KEEP_MS = 60_000;
+export const HR_GRANT_DOWN_KEEP_MS = 5 * 60_000;
+const GRANTS_KEPT = 2000;
+
+export function createHrGrantCheck({fetcher = fetch, keepMs = HR_GRANT_KEEP_MS, downKeepMs = HR_GRANT_DOWN_KEEP_MS, now = Date.now} = {}) {
+  const kept = new Map(), asking = new Map();
+  const counts = {asked: 0, kept: 0, shared: 0, usedOld: 0, failed: 0, lastError: '', lastFailedAt: ''};
+  const ask = async (key, grant) => {
+    counts.asked++;
+    const response = await fetcher(pulseValidation, {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({grant}),
+      redirect: 'error', signal: AbortSignal.timeout(10_000)
+    });
+    if (response.status === 401 || response.status === 403) {kept.delete(key); return {expired: true};}
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const {profile} = await response.json();
+    // Kept as text: every request gets a profile of its own, as when Pulse was asked each time.
+    kept.delete(key);
+    kept.set(key, {at: now(), profile: JSON.stringify(profile ?? null)});
+    for (const [old, value] of kept) {if (kept.size <= GRANTS_KEPT && now() - value.at < downKeepMs) break; kept.delete(old);}
+    return {profile};
+  };
+  return {
+    // → {profile} | {expired: true}; throws when Pulse cannot be asked and no kept answer may be used.
+    async check(grant, {read = false} = {}) {
+      const key = createHash('sha256').update(grant).digest('base64'), held = kept.get(key);
+      if (held && now() - held.at < keepMs) {counts.kept++; return {profile: JSON.parse(held.profile)};}
+      let running = asking.get(key);
+      if (running) counts.shared++;
+      else {running = ask(key, grant).finally(() => asking.delete(key)); asking.set(key, running);}
+      try {
+        const answer = await running;
+        return answer.expired ? answer : {profile: JSON.parse(JSON.stringify(answer.profile ?? null))};
+      } catch (error) {
+        counts.failed++; counts.lastError = String(error?.name === 'TimeoutError' ? 'no answer in 10 s' : error?.message || error).slice(0, 120);
+        counts.lastFailedAt = new Date(now()).toISOString();
+        if (read && held && now() - held.at < downKeepMs) {counts.usedOld++; return {profile: JSON.parse(held.profile)};}
+        throw error;
+      }
+    },
+    status: () => ({...counts, grantsKept: kept.size}),
+  };
+}
+
+let sharedCheck = null;
+export const sharedHrGrantCheck = () => sharedCheck ??= createHrGrantCheck();
+
+export const requireHrAttendance = (fetcher = fetch, grants = fetcher === fetch ? sharedHrGrantCheck() : createHrGrantCheck({fetcher})) => async (req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
   req.audit = false;
   const grant = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
   if (!grant) return res.status(401).json({error: 'A Pulse HR grant is required.'});
   let profile;
   try {
-    const response = await fetcher(pulseValidation, {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({grant}),
-      redirect: 'error', signal: AbortSignal.timeout(10_000)
-    });
-    if (response.status === 401 || response.status === 403) return res.status(401).json({error: 'Your Pulse HR session has expired.'});
-    if (!response.ok) throw new Error('Pulse HR validation unavailable');
-    ({profile} = await response.json());
+    const answer = await grants.check(grant, {read: req.method === 'GET'});
+    if (answer.expired) return res.status(401).json({error: 'Your Pulse HR session has expired.'});
+    ({profile} = answer);
   } catch {
     return res.status(503).json({error: 'Pulse HR validation is temporarily unavailable.'});
   }

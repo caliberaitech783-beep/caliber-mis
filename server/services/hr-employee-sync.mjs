@@ -27,6 +27,7 @@ import {employeeMasterOwner} from './employee-master-owner.mjs';
 import {applyEmployeeSiteMove,EMPLOYEE_SITE_MOVE_SCHEMA} from '../routes/employee-site-move.mjs';
 import {employeeSiteOn,sameSite,isBookDate} from '../../shared/employee-site-moves.mjs';
 import {slashedId} from '../../shared/hr-employee-changes.mjs';
+import {createHrLink,sharedHrLink} from './hr-link.mjs';
 
 export const HR_SYNC_SOURCE='hrpulse.cmll.in';
 export const HR_EMPLOYEE_MASTER='Employee master';
@@ -87,72 +88,45 @@ export function planHrTransfers(transfers,employees,done=new Set()){
  return {items,summary:{transfers:items.length,move:count('Will move'),atSite:count('Already at that site'),done:count('Already in Pulse-II'),waiting:items.filter(item=>item.outcome.startsWith('Waiting')).length}};
 }
 
-export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=process.env.HR_SYNC_URL||'https://hr-api-cmll-783.azurewebsites.net',request=fetch}={}){
+export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=process.env.HR_SYNC_URL||'https://hr-api-cmll-783.azurewebsites.net',request=fetch,link=request===fetch?sharedHrLink():createHrLink()}={}){
  const configured=()=>typeof key==='string'&&key.length>=32;
  let schema=null;
  const ensure=()=>schema??=pool.query(`${HR_TRANSFER_SYNC_SCHEMA};${EMPLOYEE_SITE_MOVE_SCHEMA}`).catch(error=>{schema=null;throw error;});
+ // Every call goes through the one line to HR Pulse (server/services/hr-link.mjs): the same read still running is
+ // shared, and only so many requests are with HR Pulse at a time. A request handed in by a test has a line of its own.
+ const kindOf=what=>what.split('?')[0];
+ const parse=text=>{try{return JSON.parse(text);}catch{return null;}};
  async function read(what){
   if(!configured())throw fail(503,'HR connection is not set up (HR_SYNC_KEY).');
-  let response;
-  try{response=await request(new URL('/api/integrations/mis/'+what,base),{headers:{'X-MIS-Sync-Key':key,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(60_000)});}
+  let answer;
+  try{answer=await link.read(request,kindOf(what),new URL('/api/integrations/mis/'+what,base),{headers:{'X-MIS-Sync-Key':key,Accept:'application/json'}},60_000);}
   catch{throw fail(502,'HR did not answer. Existing data retained.');}
-  const body=await response.json().catch(()=>null);
-  if(!response.ok||!body)throw fail(502,`HR refused the copy (${response.status}${body?.error?': '+body.error:''}). Existing data retained.`);
+  const body=parse(answer.text);
+  if(!answer.ok||!body)throw fail(502,`HR refused the copy (${answer.status}${body?.error?': '+body.error:''}). Existing data retained.`);
+  return body;
+ }
+ async function post(what,payload,refused){
+  if(!configured())throw fail(503,'HR connection is not set up (HR_SYNC_KEY).');
+  let answer;
+  try{answer=await link.send(request,what.replace('/api/integrations/mis/',''),new URL(what,base),{method:'POST',headers:{'X-MIS-Sync-Key':key,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(payload)},30_000);}
+  catch{throw fail(502,'HR Pulse did not answer.');}
+  const body=parse(answer.text);
+  if(!answer.ok||!body)throw fail(502,`HR Pulse refused the ${refused} (${answer.status}${body?.error?': '+body.error:''}).`);
   return body;
  }
  // A site move made here with an OTP on a card, told to HR Pulse (caliber-hr server/mis-site-move.mjs).
- async function sendSiteMove(move){
-  if(!configured())throw fail(503,'HR connection is not set up (HR_SYNC_KEY).');
-  let response;
-  try{response=await request(new URL('/api/integrations/mis/site-move',base),{method:'POST',headers:{'X-MIS-Sync-Key':key,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(move),redirect:'error',signal:AbortSignal.timeout(30_000)});}
-  catch{throw fail(502,'HR Pulse did not answer.');}
-  const body=await response.json().catch(()=>null);
-  if(!response.ok||!body)throw fail(502,`HR Pulse refused the site move (${response.status}${body?.error?': '+body.error:''}).`);
-  return body;
- }
+ const sendSiteMove=move=>post('/api/integrations/mis/site-move',move,'site move');
  // The site-days that changed here after HR Pulse saved them (caliber-hr server/mis-trip-card-days.mjs): HR Pulse marks
  // its saved copies and reads those days from Pulse-II again. Telling a day twice is harmless.
- async function tripCardDaysChanged(change){
-  if(!configured())throw fail(503,'HR connection is not set up (HR_SYNC_KEY).');
-  let response;
-  try{response=await request(new URL('/api/integrations/mis/trip-card-days/changed',base),{method:'POST',headers:{'X-MIS-Sync-Key':key,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(change),redirect:'error',signal:AbortSignal.timeout(30_000)});}
-  catch{throw fail(502,'HR Pulse did not answer.');}
-  const body=await response.json().catch(()=>null);
-  if(!response.ok||!body)throw fail(502,`HR Pulse refused the changed days (${response.status}${body?.error?': '+body.error:''}).`);
-  return body;
- }
+ const tripCardDaysChanged=change=>post('/api/integrations/mis/trip-card-days/changed',change,'changed days');
  // What an approved salary deducted for HR Pulse's loans, or its taking back when the sheet is opened again
  // (caliber-hr server/mis-loan-dues.mjs; server/routes/salary-hr-loans.mjs queues it). Sending a record twice is harmless.
- async function sendLoanRecoveries(recoveries){
-  if(!configured())throw fail(503,'HR connection is not set up (HR_SYNC_KEY).');
-  let response;
-  try{response=await request(new URL('/api/integrations/mis/loan-recoveries',base),{method:'POST',headers:{'X-MIS-Sync-Key':key,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(recoveries),redirect:'error',signal:AbortSignal.timeout(30_000)});}
-  catch{throw fail(502,'HR Pulse did not answer.');}
-  const body=await response.json().catch(()=>null);
-  if(!response.ok||!body)throw fail(502,`HR Pulse refused the loan recoveries (${response.status}${body?.error?': '+body.error:''}).`);
-  return body;
- }
+ const sendLoanRecoveries=recoveries=>post('/api/integrations/mis/loan-recoveries',recoveries,'loan recoveries');
  // The salary increment arrears a saved sheet pays, taken in HR Pulse so they are paid once (caliber-hr server/salary-increments.mjs,
  // misIncrementArrearClaim): {action:'claim'|'release',calcNo,month,numbers}.
- async function claimIncrementArrears(body){
-  if(!configured())throw fail(503,'HR connection is not set up (HR_SYNC_KEY).');
-  let response;
-  try{response=await request(new URL('/api/integrations/mis/increment-arrears/claim',base),{method:'POST',headers:{'X-MIS-Sync-Key':key,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(30_000)});}
-  catch{throw fail(502,'HR Pulse did not answer.');}
-  const answer=await response.json().catch(()=>null);
-  if(!response.ok||!answer)throw fail(502,`HR Pulse refused the increment arrears (${response.status}${answer?.error?': '+answer.error:''}).`);
-  return answer;
- }
+ const claimIncrementArrears=body=>post('/api/integrations/mis/increment-arrears/claim',body,'increment arrears');
  // A batch closed or reopened here, told to HR Pulse for its approval on Telegram (caliber-hr server/trip-batch-bot.mjs).
- async function sendBatchEvent(event){
-  if(!configured())throw fail(503,'HR connection is not set up (HR_SYNC_KEY).');
-  let response;
-  try{response=await request(new URL('/api/integrations/mis/trip-batch',base),{method:'POST',headers:{'X-MIS-Sync-Key':key,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(event),redirect:'error',signal:AbortSignal.timeout(30_000)});}
-  catch{throw fail(502,'HR Pulse did not answer.');}
-  const body=await response.json().catch(()=>null);
-  if(!response.ok||!body)throw fail(502,`HR Pulse refused the batch (${response.status}${body?.error?': '+body.error:''}).`);
-  return body;
- }
+ const sendBatchEvent=event=>post('/api/integrations/mis/trip-batch',event,'batch');
  // trials=tf: also the candidates passed by a Driver Trainer and not yet approved (status TRIAL). An HR Pulse that
  // does not know it answers as before.
  const sheetOf=async()=>{const data=await read('employees?trials=tf');return readHrMasterSheet(hrEmployeeSheet(data.employees),{leaveOut:true});};
@@ -171,8 +145,9 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
   return {...result,linesLeftOut:sheet.problems.length};
  }
 
- async function transferPlan(client){
-  const [{transfers},employees,done]=await Promise.all([read('transfers'),client.query(TRANSFER_EMPLOYEES_SQL),client.query('SELECT hr_id FROM hr_transfer_sync')]);
+ // asked: HR Pulse's transfers when they were read already (the copy reads them before it takes its connection).
+ async function transferPlan(client,asked=null){
+  const [{transfers},employees,done]=await Promise.all([asked||read('transfers'),client.query(TRANSFER_EMPLOYEES_SQL),client.query('SELECT hr_id FROM hr_transfer_sync')]);
   return {transfers,plan:planHrTransfers(transfers,employees.rows,new Set(done.rows.map(row=>row.hr_id)))};
  }
  async function previewTransfers(){
@@ -182,11 +157,13 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
  }
  async function syncTransfers({by=''}={}){
   await ensure();
+  // HR Pulse is asked first: no database connection or lock waits for its answer.
+  const asked=await read('transfers');
   const client=await pool.connect();
   try{
    await client.query('BEGIN');
    await client.query('SELECT pg_advisory_xact_lock(709224110)');
-   const {transfers,plan}=await transferPlan(client),byId=new Map(transfers.map(row=>[text(row.id),row]));
+   const {transfers,plan}=await transferPlan(client,asked),byId=new Map(transfers.map(row=>[text(row.id),row]));
    let moved=0,atSite=0,failed=0;
    for(const item of plan.items){
     if(!['Will move','Already at that site'].includes(item.outcome))continue;
