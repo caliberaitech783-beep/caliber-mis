@@ -383,3 +383,31 @@ test('a Site Sheet read takes the week the register is building at that moment; 
  const later=g.api.kept.flights();
  assert.ok(later.shared<=2);assert.equal(g.builds.filter(task=>task==='attendance-week').length,6-later.shared,'the register built its three weeks itself');
 });
+
+// 29 Dec 2026 (owner: "fix the attendance register read"): on live each people check and each week build made the index
+// of every employee line again, 1.3 s each time.
+test('the index of the employee lists is made once for a masters text, again when the text changes, and gives the same marks and weeks',async()=>{
+ const {keptIdentityIndexStats,dropKeptIdentityIndex,keptIdentityIndex}=await import('../server/rules/attendance-week-people.mjs');
+ dropKeptIdentityIndex();
+ const masters={assets,employees:people(),shifts},mastersJson=JSON.stringify(masters);
+ const lists=[JSON.stringify([personQuestion('21','101'),personQuestion('22','102')]),JSON.stringify([personQuestion('23','103')])];
+ const plain=attendancePeopleMarks({masters,lists}),start=keptIdentityIndexStats();
+ assert.deepEqual(attendancePeopleMarks({mastersJson,lists}),plain,'the same marks as with the masters handed over');
+ assert.deepEqual(attendancePeopleMarks({mastersJson,lists}),plain);
+ let now=keptIdentityIndexStats();
+ assert.equal(now.made-start.made,1,'one index for the two checks');
+ assert.equal(now.reused-start.reused,1);
+ // An edit of a named person: another text, another index, another mark.
+ const edited={...masters,employees:people().map(p=>p.id==='21'?{...p,name:'Driver One Renamed'}:p)},editedJson=JSON.stringify(edited);
+ const after=attendancePeopleMarks({mastersJson:editedJson,lists});
+ assert.deepEqual(after,attendancePeopleMarks({masters:edited,lists}));
+ assert.notEqual(after[0],plain[0]);assert.equal(after[1],plain[1]);
+ assert.equal(keptIdentityIndexStats().made-now.made,1);
+ // Back to the first text: the index is made again (one is kept), and the marks are the first ones.
+ assert.deepEqual(attendancePeopleMarks({mastersJson,lists}),plain);
+ // What a build is handed is a copy: changing it changes nothing the next build reads.
+ const resolve=keptIdentityIndex(mastersJson)(),one=narrowPerson(resolve({employeeId:'21',caliberId:'101'}));
+ one.name='changed by a build';
+ assert.equal(narrowPerson(resolve({employeeId:'21',caliberId:'101'})).name,'Driver One');
+ assert.equal(keptIdentityIndex('')===identityIndex,true,'without a text nothing is kept');
+});

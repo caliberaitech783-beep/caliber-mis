@@ -13,7 +13,7 @@ import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {hrDaySignatures,hrDutyTimes,dutyToken,timesWindow} from '../../shared/hr-attendance-change.mjs';
 import {cutHrAnswerToSite,HR_FEED_SUPPORTS} from '../../shared/hr-site-cut.mjs';
 import {cutAnswerToSheet} from '../../shared/site-sheet-cut.mjs';
-import {tracedIdentity,peopleDigests} from './attendance-week-people.mjs';
+import {tracedIdentity,peopleDigests,peopleDigest,keptIdentityIndex} from './attendance-week-people.mjs';
 import {sheetWeekMark} from './site-sheet-week.mjs';
 // duty-times: HR Pulse may ask for corrected duty times with an OTP (mark times / card-times), 28 Nov 2026.
 const FEED_SUPPORTS=[...HR_FEED_SUPPORTS,'duty-times'];
@@ -45,7 +45,7 @@ export function buildAttendanceWeek({cards,cardsJson=[],links,linksJson,masters,
  masters??=JSON.parse(mastersJson);
  const vehicles=linkVlbTripHandovers(withBatches.filter(r=>r.book_type==='vehicle'));
  const records=[...vehicles,...withBatches.filter(r=>r.book_type!=='vehicle')];
- return build({records,attendance,...masters,batches,filters,parts:hr?'hr-attendance':'attendance',lockedOnly:true,punched,hrChanges,now,...(trace?{identity:tracedIdentity(trace,records,attendance)}:{}),...(sheet&&!hr?{sheet}:{})});
+ return build({records,attendance,...masters,batches,filters,parts:hr?'hr-attendance':'attendance',lockedOnly:true,punched,hrChanges,now,...(trace?{identity:tracedIdentity(trace,records,attendance,keptIdentityIndex(mastersJson))}:{}),...(sheet&&!hr?{sheet}:{})});
 }
 
 // The answer of the register (hr=false) or of the HR feed (hr=true) from the joined weeks.
@@ -133,7 +133,14 @@ export const attendanceWeekJson=({people=false,...input})=>{
 };
 // The marks of kept weeks' people against the masters as they are now: lists holds each week's questions as kept (JSON
 // text, or packed when it came from the database). One mark per list, in the same order.
-export const attendancePeopleMarks=({masters,mastersJson,lists=[]})=>peopleDigests((masters??JSON.parse(mastersJson)).employees,lists.map(list=>JSON.parse(unpackJson(list))));
+// 29 Dec 2026: the index of the employee lists is kept between checks (keptIdentityIndex), and with it the text is not
+// unpacked again: only a changed masters text is unpacked and indexed.
+export const attendancePeopleMarks=({masters,mastersJson,lists=[]})=>{
+ const questions=lists.map(list=>JSON.parse(unpackJson(list)));
+ if(masters)return peopleDigests(masters.employees,questions);
+ const resolve=keptIdentityIndex(mastersJson)();
+ return questions.map(list=>peopleDigest(list,resolve));
+};
 // Built days (owner, 28 Nov 2026: "Yes, build it", for sharing built work between neighbouring days of the HR feed).
 //
 // HR Pulse's roster asks for one day at a time, each with the day before and after (it needs them for its own OT rule),
