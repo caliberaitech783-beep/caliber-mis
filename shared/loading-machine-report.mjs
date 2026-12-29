@@ -13,7 +13,8 @@ import {fleetDoorKey} from './scan-fleet-door.mjs';
 import {loadingMachines} from './equipment-kind.mjs';
 import {equipmentGroupName} from './equipment-group.mjs';
 import {tripSerialNumber} from './log-book-labels.mjs';
-import {cardOnShiftClock} from './shift-clock.mjs';
+import {cardOnShiftClock,shiftWindowOf,shiftPosition,SLACK_BEFORE} from './shift-clock.mjs';
+import {tipperBreakdowns,breakdownInside,indiaTime} from './tipper-breakdown.mjs';
 import {siteLabels,minutesBetween,DELAY_LIMIT,DOUBTFUL_MINUTES} from './trip-timing-report.mjs';
 
 // Owner's bands (13 Nov 2026): a machine is idle when more than 5 minutes pass between two loadings.
@@ -72,11 +73,13 @@ export function clockAt(start,minutes=0){const m=((Math.floor(start+minutes)%144
 // the stop or later, took more than WAIT_LIMIT minutes from its unloading to that loading, and stood empty for more than
 // IDLE_LIMIT minutes of the stop itself. `judged` are the loadings of the machine in the order of the shift.
 // Minutes the machine was in breakdown are taken out: a tipper standing while the machine was broken down is not idle time.
+// So are the minutes the tipper itself was in breakdown in Pulse (29 Dec 2026): a tipper in the workshop was not kept waiting.
 function tippersKeptWaiting(judged,i,down=[]){
  const from=judged[i-1].off,to=judged[i].off,list=[];
  for(let k=i;k<judged.length;k++){
-  const l=judged[k];if(l.waited===null||l.waited<=WAIT_LIMIT)continue;
-  const since=Math.max(from,l.off-l.waited),inside=round1(to-since-overlap(down,since,to));
+  const l=judged[k];if(l.waited===null||l.waited-(l.tipperBd||0)<=WAIT_LIMIT)continue;
+  const out=l.tipperDown?.length?mergePeriods([...down,...l.tipperDown.map(p=>({from:l.off+p.from,to:l.off+p.to}))]):down;
+  const since=Math.max(from,l.off-l.waited),inside=round1(to-since-overlap(out,since,to));
   if(inside>IDLE_LIMIT)list.push({key:l.recordId+'-'+l.row,recordId:l.recordId,book:l.book,door:l.door,driver:l.driver,unloadedAt:l.unloadedAt,loadedAt:l.clock,waited:l.waited,inside});
  }
  return list;
@@ -92,6 +95,8 @@ export function machineShifts(records,{assets=[],fleet=[],batches=[],filters={},
  const byId=new Map(assets.map(a=>[String(a.id),a]));
  const live=Array.isArray(pulseBreakdowns),requests=new Map();
  if(live)for(const r of pulseBreakdowns){const site=canonicalSiteName(r.site);if(!requests.has(site))requests.set(site,[]);requests.get(site).push({...r,keys:pulseMachineKeys([r.door,r.equipment,r.reg]),chassisKey:pulseMachineKey(r.chassis)});}
+ // The tippers' own breakdowns in Pulse (shared/tipper-breakdown.mjs); null when Pulse was not read.
+ const tipperDown=live?tipperBreakdowns(pulseBreakdowns,{assets,now}):null;
  // Door numbers of the machines of each site; a door shared by two machines identifies neither.
  const doors=new Map();
  for(const a of loadingMachines(assets)){const site=canonicalSiteName(a.site),key=fleetDoorKey(a.door);if(!key)continue;if(!doors.has(site))doors.set(site,new Map());doors.get(site).set(key,doors.get(site).has(key)?null:a);}
@@ -106,6 +111,9 @@ export function machineShifts(records,{assets=[],fleet=[],batches=[],filters={},
   slot.starts.push(text(r.masterShiftStart).slice(0,5));
   // Trip times are read on the card's shift clock (owner, 17 Nov 2026): "12:50" on a Shift C card is 00:50.
   const rows=cardOnShiftClock(r).trips||[];
+  // This tipper's breakdowns in Pulse, and where a written time of its card falls in real time.
+  const ownDown=tipperDown?tipperDown({site:r.location,assetId:r.assetId,door:r.door}):[],window=ownDown.length?shiftWindowOf(r):null;
+  const timeOf=value=>{const p=window?shiftPosition(value,window):null;return indiaTime(r.bookDate,window?(p===null?null:window.start-SLACK_BEFORE+p):clockMinutes(value));};
   rows.forEach((t,i)=>{
    if(isUnloadingOnlyTrip(t))return;
    const name=text(t.equipmentName),asset=t.equipmentId?byId.get(String(t.equipmentId)):doors.get(canonicalSiteName(r.location))?.get(fleetDoorKey(name));
@@ -118,7 +126,17 @@ export function machineShifts(records,{assets=[],fleet=[],batches=[],filters={},
    if(at===null){machine.untimed++;return;}
    // The tipper's own wait before this loading: from its unloading on the row above. A wait longer than a shift is a wrongly written time.
    const waited=i>0?minutesBetween(rows[i-1].unloadingTime,t.loadingTime):null;
-   machine.loadings.push({at,clock:text(t.loadingTime).slice(0,5),recordId:String(r.id),book:r.book,row:i,sr:tripSerialNumber(t,i),door:text(r.door)||'Not recorded',driver:text(r.employeeName),caliberId:text(r.caliberId),
+   // The minutes of that wait the tipper was in breakdown itself (`tipperBd`, with where they sit before the loading), and
+   // its breakdowns in the 12 hours after the loading (`tipperDownAfter`): both in minutes from this loading.
+   const own={};
+   if(ownDown.length){
+    const loadedAt=timeOf(t.loadingTime),rel=p=>({from:round1((p.from-loadedAt)/60000),to:round1((p.to-loadedAt)/60000)});
+    if(loadedAt!==null){
+     if(waited!==null&&waited<=DOUBTFUL_MINUTES){const before=breakdownInside(ownDown,loadedAt-waited*60000,loadedAt);if(before.minutes>0){own.tipperBd=Math.min(waited,before.minutes);own.tipperDown=before.parts.map(rel);}}
+     const after=breakdownInside(ownDown,loadedAt,loadedAt+720*60000);if(after.minutes>0)own.tipperDownAfter=after.parts.map(rel);
+    }
+   }
+   machine.loadings.push({...own,at,clock:text(t.loadingTime).slice(0,5),recordId:String(r.id),book:r.book,row:i,sr:tripSerialNumber(t,i),door:text(r.door)||'Not recorded',driver:text(r.employeeName),caliberId:text(r.caliberId),
     waited:waited!==null&&waited<=DOUBTFUL_MINUTES?waited:null,unloadedAt:i>0?text(rows[i-1].unloadingTime).slice(0,5):''});
   });
  }

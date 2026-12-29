@@ -10,7 +10,7 @@
 // Pure rules only; the screen is src/performance-marks-report.jsx. Nothing here reads the server: it works on the same
 // download as Loading Equipment-wise Report (Chart) and reuses its machine shifts, Trip Timing's trips and the approved
 // exception times, so the figures agree with those reports.
-import {tripEntries,withExceptionTime,siteLabels,DELAY_LIMIT} from './trip-timing-report.mjs';
+import {tripEntries,withExceptionTime,withBreakdownTime,siteLabels,DELAY_LIMIT} from './trip-timing-report.mjs';
 import {machineShifts,mergePeriods,clockAt,IDLE_LIMIT} from './loading-machine-report.mjs';
 import {exceptionPeriods,minutesInside} from './shift-chart-report.mjs';
 import {equipmentGroupName,normalizeEquipmentGroup} from './equipment-group.mjs';
@@ -128,7 +128,8 @@ export function performers(records,{assets=[],pulseBreakdowns=null,tripException
  };
 
  // ---- Vehicles with trips ----
- const entries=withExceptionTime(tripEntries(list,{assets}),rules),rowsOf=new Map();
+ // A tipper's own breakdown in Pulse is taken out of its trips and gaps first, as Trip Timing & Gap does (29 Dec 2026).
+ const entries=withExceptionTime(withBreakdownTime(tripEntries(list,{assets}),pulseBreakdowns,{assets,now}),rules),rowsOf=new Map();
  for(const e of entries){if(!rowsOf.has(e.recordId))rowsOf.set(e.recordId,[]);rowsOf.get(e.recordId).push(e);}
  // Each timed loading of a machine shift, by the trip row it is: a tipper's gap that ends at a machine in breakdown is not the driver's.
  const loadingOf=new Map();

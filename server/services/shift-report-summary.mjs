@@ -13,6 +13,7 @@ import {manpowerFilters} from '../rules/manpower-report.mjs';
 import {slimCards,reportMastersText} from '../routes/manpower-report-api.mjs';
 import {ATTENDANCE_CARD_FIELDS} from './attendance-day-store.mjs';
 import {approvedExceptionRules} from '../routes/trip-exceptions.mjs';
+import {reportBreakdowns} from '../rules/report-pulse-breakdowns.mjs';
 import {automationOn} from './automation-switches.mjs';
 import {automationChannelFor,readAutomationChannels} from './automation-channels.mjs';
 import {ownerTelegramLogins} from './release-otp-delivery.mjs';
@@ -136,7 +137,7 @@ export async function shiftDailyPdf(daily,names){
    rows:names.flatMap(n=>(n.late||[]).map(l=>[n.site,shiftReportDate(n.date)+' '+n.shiftLabel,l.kind==='Trip'?'Loading → Unloading':'Unloading → next Loading',l.driver,l.caliberId,l.door,l.machine,l.from,l.to,l.minutes]))}]});
 }
 
-export function createShiftReporter({pool,drain=()=>{},inChannel=async()=>false,figures=figuresInWorker,owners=()=>ownerTelegramLogins(pool),switchOn=()=>automationOn(SHIFT_REPORT_KEY),dailyOn=()=>automationOn(SHIFT_DAILY_KEY),now=()=>Date.now(),log=console}){
+export function createShiftReporter({pool,readBreakdowns=null,drain=()=>{},inChannel=async()=>false,figures=figuresInWorker,owners=()=>ownerTelegramLogins(pool),switchOn=()=>automationOn(SHIFT_REPORT_KEY),dailyOn=()=>automationOn(SHIFT_DAILY_KEY),now=()=>Date.now(),log=console}){
  let ready=null,running=false,last={at:null,reported:0,error:''};
  const ensure=()=>ready||=pool.query(SHIFT_REPORT_SCHEMA).catch(error=>{ready=null;throw error;});
  // A file above 20 MB is not queued (28 Dec 2026: a queued row too large to read stopped the live server).
@@ -174,6 +175,10 @@ export function createShiftReporter({pool,drain=()=>{},inChannel=async()=>false,
  async function summaryOf(batch,{sample=false}={}){
   const {input,code,earlier,lockedBy,lockHours}=await read(batch);
   input.rules=await approvedExceptionRules(pool,{from:earlier?input.previousDate:batch.date,to:batch.date,scope:{sites:null}}).catch(()=>[]);
+  // A vehicle's own breakdown in Pulse is not a 30+ minute trip or gap (29 Dec 2026). Pulse's list is read for this site and
+  // these dates, for at most 8 s; when it cannot be read the trips are judged as written.
+  input.breakdowns=readBreakdowns?await Promise.race([Promise.resolve().then(()=>readBreakdowns()).then(rows=>reportBreakdowns(rows,{from:earlier?input.previousDate:batch.date,to:batch.date,siteAllowed:site=>canonicalSiteName(site)===canonicalSiteName(batch.site)})),
+   new Promise(resolve=>setTimeout(()=>resolve(null),8000).unref?.())]).catch(()=>null):null;
   const result=await figures(input),label=SHIFT_LABELS[code]||code;
   const summary=buildShiftSummary({batch:{site:batch.site,date:batch.date,shiftLabel:label,name:batch.name,lockedAt:indiaClock(batch.closed_at),lockedBy,lockHours,relocked:Number(batch.revision)>1,sample},
    current:result.current,previous:result.previous,previousLabel:earlier?`${shiftReportDate(input.previousDate)} ${label}`:''});

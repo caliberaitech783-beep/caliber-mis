@@ -8504,7 +8504,7 @@ app.get('/api/diagnostics/speed-test',requireSession,requireMisAdministrator,asy
 });
 // Shift wise report summary (A37): the moment a batch is locked, its summary goes to the site's Telegram channel and to the
 // people of the site and its region (server/services/shift-report-summary.mjs). Live server only; MIS_SHIFT_REPORT=off stops it.
-const shiftReporter=createShiftReporter({pool,drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
+const shiftReporter=createShiftReporter({pool,readBreakdowns:()=>logBooks.readBreakdownRows('system'),drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
 const lockDeadline=createLockDeadline({pool,drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
 registerAutomationCentre(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram,exchangeFilingWatch,shiftReporter,lockDeadline,ownerLogins:()=>ownerTelegramLogins(pool)});
 scheduleBackgroundStart(()=>automationCentre.start(),180000);

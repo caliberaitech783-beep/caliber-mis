@@ -22,7 +22,7 @@ import {threadId} from 'node:worker_threads';
 import {performance} from 'node:perf_hooks';
 import {siteAllowed} from '../../shared/log-book-access.mjs';
 import {normalise,filterRecords,reportRecords,buildOperationReport,effectiveOperationFilters,operationFilterOptions} from '../../src/operations-report-model.mjs';
-import {tripEntries,withExceptionTime,overlapPairs} from '../../shared/trip-timing-report.mjs';
+import {tripEntries,withExceptionTime,withBreakdownTime,overlapPairs} from '../../shared/trip-timing-report.mjs';
 import {machineShifts} from '../../shared/loading-machine-report.mjs';
 import {timingView,overlapView,overlapMatcher} from '../../shared/trip-timing-steps.mjs';
 import {loadingView,bdView,loadingMatcher} from '../../shared/loading-machine-steps.mjs';
@@ -135,10 +135,12 @@ export function createTimingEngine({now=()=>Date.now(),limits={}}={}){
   },MAX_BASES);
  }
  // Trip Timing: every trip of the cards, with the approved exception times (the rules the route read) unless the Standard view is asked.
- function tripsOf(reading,base,rules){
+ // `pulse` (the approved view only): the vehicle's own breakdowns in Pulse are taken out first.
+ function tripsOf(reading,base,rules,pulse=null,pulseMark=''){
   const raw=remember(base.variants,'trips',()=>({entries:tripEntries(base.selected,{assets:reading.assets}),pairs:new Map()}),MAX_VARIANTS+1);
-  if(!rules)return raw;
-  return remember(base.variants,'rules|'+JSON.stringify(rules),()=>({entries:withExceptionTime(raw.entries,rules),pairs:new Map()}),MAX_VARIANTS+1);
+  const down=pulse?.pulseBreakdowns?.length?remember(base.variants,'down|'+pulseMark,()=>({entries:withBreakdownTime(raw.entries,pulse.pulseBreakdowns,{assets:reading.assets,now:now()}),pairs:new Map()}),MAX_VARIANTS+1):raw;
+  if(!rules)return down;
+  return remember(base.variants,'rules|'+(down===raw?'':pulseMark+'|')+JSON.stringify(rules),()=>({entries:withExceptionTime(down.entries,rules),pairs:new Map()}),MAX_VARIANTS+1);
  }
  // Loading (Chart): the machine shifts, with the Pulse breakdowns this person read when the report opened.
  function machinesOf(reading,base,pulse,pulseMark){
@@ -150,7 +152,7 @@ export function createTimingEngine({now=()=>Date.now(),limits={}}={}){
   const mode=state.mode,loading=filters.loading||'';
   if(mode==='rows')return null;
   if(id==='timing'){
-   const trips=tripsOf(reading,base,rules);
+   const trips=tripsOf(reading,base,rules,pulse,pulseMark);
    if(mode==='overlaps'){
     const pairs=remember(trips.pairs,loading,()=>overlapPairs(trips.entries,{matches:overlapMatcher(loading)}),MAX_VARIANTS);
     return overlapView(trips.entries,{...state,loading,pairs});

@@ -21,7 +21,8 @@ test('the manual forms and the scan review show both gaps',()=>{
  for(const file of ['log-book-form.jsx','vlb-manual-form.jsx']){
   const source=read(file);
   assert.match(source,/GAP L→UL \(min\)<\/th><th[^>]*>GAP UL→L \(min\)<\/th>/,file);
-  assert.match(source,/<td>\{display\(tripRunGap\(row\)\)\}<\/td><td>\{display\(interTripGap\(form\.trips,index\)\)\}<\/td>/,file);
+  // 29 Dec 2026: the manual form may add the vehicle's breakdown minutes under the gap, inside the same cell.
+  assert.match(source,/<td>\{display\(tripRunGap\(row\)\)\}<\/td><td>\{display\(interTripGap\(form\.trips,index\)\)\}(\{gapBd\(index\)>0&&<small[^\n]{0,400}?<\/small>\})?<\/td>/,file);
  }
  assert.match(read('bulk-card-scanning.jsx'),/GAP L→UL \/ UL→L \(min\)<\/span><output>\{tripRunGap\(r\)\?\?'—'\} \/ \{interTripGap\(draft\.trips,i\)\?\?'—'\}<\/output>/);
 });

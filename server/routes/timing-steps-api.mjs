@@ -104,11 +104,13 @@ export function registerTimingSteps(app,{protect,ensure=async()=>{},lane=directL
    const started=now(),fresh=b.fresh===true,options=b.options===true;
    const scope={sites:req.logBookScope?.sites??null},sites=sitesOf(scope),slot=JSON.stringify([from,to,sites]);
    const filters={from,to,...Object.fromEntries(FILTER_KEYS.map(k=>[k,String(b.filters?.[k]||'')]))};
-   const pulse=id==='loading'?await pulseFor(req,{from,to,sites,scope,refresh:fresh||options}):null;
    const state=b.state&&typeof b.state==='object'&&!Array.isArray(b.state)?b.state:{};
    // Trip Timing's exception time is the approved one, read here for the caller's sites and never taken from the body;
    // read at every press (not part of the held reading), so a new approval shows on the next press.
    const view=b.view==='standard'?'standard':'approved';
+   // Loading (Chart) draws the machines' breakdowns; Trip Timing's approved view takes a vehicle's own breakdown out of
+   // its trips and gaps (29 Dec 2026). The Standard view shows every trip as written and reads no breakdowns.
+   const pulse=id==='loading'||id==='timing'&&view==='approved'?await pulseFor(req,{from,to,sites,scope,refresh:fresh||options}):null;
    const rules=id==='timing'&&view==='approved'?await approvedRules({from,to,scope:req.logBookScope}):null;
    const asked={id,filters,state,rules:rules?.length?rules:null,pulse:pulse?.pulse||null,pulseMark:pulse?.mark||'',options,rows:b.rows===true};
    // A step under the ones on screen: from the reading held for these dates and sites, without reading the marks.
