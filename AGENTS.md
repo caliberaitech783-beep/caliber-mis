@@ -21,6 +21,22 @@ Owner, 29 December 2026, with `pulse.cmll.in/one/#mis`: "in all the four categor
   - In the 20 minutes after the swap live Pulse-II stopped answering twice for 2 to 3 minutes and was restarted (07:14 and 07:23 UTC). In those minutes Pulse's first version of the whole-list answer was being asked by the old, the staging and the new server and took 25 to 47 s each time (once 504). It did not happen again once the reads were changes only. The cause is not proven. The release's recovery check counted those minutes (Card auto-save and Open scan batch 95% at 18 and 21 s in that half hour) and marked the release "Rollback review required"; the release itself is live.
   - So Pulse's whole-list answer was changed the same day (Pulse `2e3c4d1`): it is the list Pulse already keeps for its own screens, and only a change of the Equipment or LMV master (the door number written on a breakdown) asks for it, not every master change.
 
+# The link between Pulse-II and HR Pulse under many users (29 December 2026)
+
+User (MIS), 29 December 2026: "Strengthen the link between the two: many users will be working at the same time, so the connection between Pulse-II and HR Pulse should hold up under that load", then "Now work on point 2, strengthen the link".
+
+- **What was read in the code** (no fault was measured: `/api/health` showed nothing of this link until now). Two thin places:
+  - HR Pulse's requests to Pulse-II that carry a Pulse HR grant (the HR attendance feed, attendance changes, card batches, salary classification, VTC) asked Pulse who the grant belongs to again at every request. A busy Pulse (34 to 134 "busy" answers in 15 minutes that morning) then refused HR Pulse's reads of Pulse-II.
+  - Pulse-II's own calls to HR Pulse had no limit and no sharing: every roster or salary screen opened made its own request for the month's leave, punches and Final Attendance, which HR Pulse answers for every site.
+- **The grant** (`createHrGrantCheck` in `server/routes/hr-attendance-access.mjs`): Pulse's answer is kept 60 s for that grant (`HR_GRANT_KEEP_MS`), and requests of one grant that arrive together share one question. When Pulse does not answer, a read (GET) goes on for 5 minutes on the answer Pulse gave (`HR_GRANT_DOWN_KEEP_MS`); a change (POST, PUT) never does. A grant Pulse refuses is forgotten at once. Only the grant's hash is kept.
+  - So a sign-out in Pulse is followed by Pulse-II within a minute, not at the next request. This is the build's choice, told to the user.
+- **The line to HR Pulse** (`server/services/hr-link.mjs`; every call of `server/services/hr-employee-sync.mjs` takes it): the same read asked again while it runs is one request; at most 6 requests are with HR Pulse at a time (`HR_LINK_AT_ONCE`, the Azure setting of that name takes 1 to 20), the others wait in arrival order, and one that waited 30 s is given up as a request HR Pulse did not answer. Nothing is kept after a request ends, so no answer is older than before. A change sent to HR Pulse is never shared.
+- **The transfer copy** asks HR Pulse before it takes its database connection and lock; before, both waited up to 60 s for HR Pulse's answer.
+- `/api/health` `hrLink`: `running`, `waiting`, `longestWaitMs`, `turnedAway`, each kind of call with its count, shared, failed, last and slowest time, and `grants` (asked, kept, shared, usedOld, failed). Read it before changing the 6.
+- **Not changed:** what any call asks or answers, its time limits (60 s a read, 30 s a send), the error words, the outboxes, the HR pages served under `/hr`.
+- **Not done, outside this repository:** HR Pulse's own side (how it calls Pulse-II and its time limits) and Caliber One loading the four websites one after the other (Pulse repo). No load test was run.
+- `test/hr-link.test.mjs` checks it with stand-ins for HR Pulse and Pulse. Not tried against the live HR Pulse.
+
 # Pulse-II returns to the page the person was on (29 December 2026)
 
 User (MIS), 29 December 2026: "when a user goes from Pulse-II to HR Pulse and comes back, Pulse-II starts from zero (the first page) instead of the page they were working on. It should return them to where they left off." Asked, the user said it does not happen on every switch and no sign-in page is shown.

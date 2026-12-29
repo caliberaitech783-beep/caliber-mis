@@ -76,7 +76,8 @@ import {registerCdirHrCompare} from './server/routes/cdir-hr-compare.mjs';
 import {createEmployeeMasterDoor,registerEmployeeMasterDoor} from './server/routes/employee-master-door.mjs';
 import {createAttendanceApproval,registerAttendanceApproval} from './server/routes/attendance-approval.mjs';
 import {createHrAttendanceChange,registerHrAttendanceChange} from './server/routes/hr-attendance-change.mjs';
-import {requireHrAttendance} from './server/routes/hr-attendance-access.mjs';
+import {requireHrAttendance,sharedHrGrantCheck} from './server/routes/hr-attendance-access.mjs';
+import {sharedHrLink} from './server/services/hr-link.mjs';
 import {registerHrCardBatches} from './server/routes/hr-card-batches.mjs';
 import {sharedLogBookSites} from './server/services/log-book-site-list.mjs';
 import {registerHrMasterImport} from './server/routes/hr-master-import.mjs';
@@ -3841,6 +3842,8 @@ app.get('/api/health',async(_req,res)=>{
       status:'ok',database:'connected',databaseTime:result.rows[0].database_time,commit:deploymentSha,scheduledJobsEnabled,environmentLabel,
       scanDuplicates:scanDuplicateFlags(),
       hotScanStorage:{enabled:process.env.MIS_SCAN_BLOB_ENABLED==='true',ready:scanBlobReady},
+      // The line to HR Pulse and the Pulse HR grant check (server/services/hr-link.mjs, hr-attendance-access.mjs).
+      hrLink:{...sharedHrLink().status(),grants:sharedHrGrantCheck().status()},
       pulseBreakdownCopy:pulseBreakdownMirror?(({readAt,ageSeconds,rows,fresh,lastError,lastTookMs,failuresInRow,nextReadAt,changes})=>({readAt,ageSeconds,rows,fresh,lastError,lastTookMs,failuresInRow,nextReadAt,changes}))(pulseBreakdownMirror.status()):{enabled:false},
       scanReading:(()=>{try{const s=bulkScanning.status();return {mode:s.mode,reading:s.reading,liveEngines:s.liveEngines,siteLanes:s.lanes.length,blocked:s.outages,entryReads:s.entryReadLane,entryReadSteps:s.entryReadSteps,savedCardNumberIndex:s.savedCardNumberIndex,logBookPeople:{state:s.logBookPeople?.state},progressReads:s.progressReadLane};}catch{return null;}})(),
       automaticMisVerification:{enabled:pulseTripVerification.status().enabled,connected:pulseTripVerification.status().connected,lastCheckedAt:pulseTripVerification.status().lastRun},
