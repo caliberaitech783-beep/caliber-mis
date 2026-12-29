@@ -3,7 +3,7 @@ import {StepBackButton} from './step-back.jsx';
 import {DateShiftGrid,dateShiftGrid,dateShiftExport} from './date-shift-grid.jsx';
 import {BANDS,BAND_LABELS,MODES,GROUPS,DELAY_LIMIT,EXCEPTION_KEY,EXCEPTION_LABEL,tripEntries,entryRemark,
  overlapPairs,OVERLAP_MATCHES,OUTSIDE_FILTER,
- withExceptionTime,exceptionsTouching,exceptionStopText,exceptionStopWhere,forgetOldExceptionTimes} from '../shared/trip-timing-report.mjs';
+ withExceptionTime,withBreakdownTime,exceptionsTouching,exceptionStopText,exceptionStopWhere,forgetOldExceptionTimes} from '../shared/trip-timing-report.mjs';
 import {EVERY,timingView,overlapView,overlapMatcher} from '../shared/trip-timing-steps.mjs';
 import {stepKind,agreedLevel} from './timing-steps-client.mjs';
 import './trip-timing-report.css';
@@ -189,7 +189,7 @@ function OverlapSteps({entries,loading='',filterLabel='',ReportSection,dataReady
 // Since 3 Dec 2026 the report asks the server for the steps that are open: `served` is its last answer ({view, answered:
 // the steps that answer is for}) and `onState` tells the report what is open now (src/timing-steps-client.mjs). Without
 // them (the tests) the steps are worked out here from `records`, as before; both are drawn by the same lines below.
-export default function TripTimingReport({records=[],assets=[],loading='',period='',ReportSection,dataReady=true,rowsView=null,served=null,onState=null,approvedRules=NO_RULES,canAskException=false}){
+export default function TripTimingReport({records=[],assets=[],loading='',period='',ReportSection,dataReady=true,rowsView=null,served=null,onState=null,approvedRules=NO_RULES,pulseBreakdowns=null,canAskException=false}){
  const step2InView=useStep2InView();
  const [mode,setMode]=useState('load-unload'),[group,setGroup]=useState('driver'),[site,setSite]=useState(''),[item,setItem]=useState(null),[band,setBand]=useState(''),[card,setCard]=useState(''),[slot,setSlot]=useState(null);
  // The view (4 Dec 2026): the report opens With approved exceptions for everyone, and Standard view shows every trip as written.
@@ -204,7 +204,8 @@ export default function TripTimingReport({records=[],assets=[],loading='',period
  // new answer comes, the old one stays on screen under its own label.
  const shownView=remote&&served?.answeredView!==undefined?(served.answeredView==='standard'?'standard':'approved'):view,exception=shownView==='approved';
  const rawEntries=useMemo(()=>remote?[]:tripEntries(records,{assets}),[remote,records,assets]);
- const entries=useMemo(()=>exception&&!remote?withExceptionTime(rawEntries,approvedRules):rawEntries,[remote,rawEntries,exception,approvedRules]);
+ // The vehicle's own breakdown in Pulse is taken out first (29 Dec 2026), then the approved exception time; the Standard view shows every trip as written.
+ const entries=useMemo(()=>exception&&!remote?withExceptionTime(withBreakdownTime(rawEntries,pulseBreakdowns,{assets}),approvedRules):rawEntries,[remote,rawEntries,exception,approvedRules,pulseBreakdowns,assets]);
  // What is open, for the server (Overlaps says it from its own steps).
  useEffect(()=>{if(remote&&mode!=='overlaps')onState({state:mode==='rows'?{mode}:{mode,site,slot,category,group,item,band,card},view});},
   [remote,mode,site,slot,category,group,item,band,card,view]);

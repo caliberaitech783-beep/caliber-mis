@@ -183,7 +183,7 @@ test('bad dates and reports without these steps are refused',async t=>{
  assert.equal(reads(),0);
 });
 
-test('Loading reads Pulse once per person when the report opens and carries what Pulse said; Trip Timing does not read it',async t=>{
+test('Loading reads Pulse once per person when the report opens and carries what Pulse said; Trip Timing reads it only for the approved view',async t=>{
  const {post,pulseReads}=await setup(t);
  const one=await post({id:'loading',options:true});
  assert.equal(one.body.pulseBreakdownsError,'Pulse did not answer in time.');
@@ -193,7 +193,10 @@ test('Loading reads Pulse once per person when the report opens and carries what
  await post({id:'loading',state:{site:EVERY}},'someone else');assert.equal(pulseReads(),2,'each person reads Pulse apart');
  await post({id:'loading',options:true});assert.equal(pulseReads(),3,'opening again reads Pulse again');
  await post({id:'loading',fresh:true});assert.equal(pulseReads(),4,'Refresh reads Pulse again');
- assert.equal((await post({id:'timing'})).body.pulseBreakdownsError,'');
+ // 29 Dec 2026: the approved view of Trip Timing takes a vehicle's own breakdown out, from what this person already read.
+ assert.equal((await post({id:'timing'})).body.pulseBreakdownsError,'Pulse did not answer in time.');
+ assert.equal(pulseReads(),4,'Trip Timing keeps what this person read');
+ assert.equal((await post({id:'timing',view:'standard'})).body.pulseBreakdownsError,'','the Standard view reads no breakdowns');
  assert.equal(pulseReads(),4);
 });
 

@@ -11,6 +11,7 @@ import {cardOnShiftClock,shiftWindowOf,shiftClockNote,unloadsAfterNextLoading,lo
 import {driverIdentityKey,isPersonKey} from './driver-identity.mjs';
 import {newRulesApplyOn} from './duty-date-rules.mjs';
 import {estimatedTime,withoutEstimatedTimes} from './trip-time-estimate.mjs';
+import {tipperBreakdowns,breakdownInside,indiaClock} from './tipper-breakdown.mjs';
 
 // Owner's limit (11 Nov 2026): a time above 15 minutes is a delay. It was 10 at first; real cards showed a usual trip takes 10 to 20 minutes.
 export const DELAY_LIMIT=15;
@@ -41,9 +42,11 @@ const round1=n=>Math.round(n*10)/10;
 // `outOfOrder`: the row's unloading time falls after the loading time of the next trip on the card (see tripEntries).
 // `loadsEarly`: the row's loading time falls before the row above unloaded, on the shift's own line (see tripEntries).
 // `combined`: the number of trips written on this one row, when it is more than one (see tripEntries).
-const timing=(counted,minutes,startsAt,{outside=false,outOfOrder=false,loadsEarly=false,combined=0}={})=>{
+// `at`: the moment it begins, in epoch milliseconds (null when the card's date or the time cannot be placed), which the
+// vehicle's breakdowns in Pulse are set against (withBreakdownTime below).
+const timing=(counted,minutes,startsAt,{outside=false,outOfOrder=false,loadsEarly=false,combined=0,at=null}={})=>{
  const band=outside||outOfOrder||loadsEarly||combined?null:bandOf(minutes);
- return {counted,minutes,band,rawMinutes:minutes,rawBand:band,excepted:0,start:minuteOfDay(startsAt),...(outside?{outside:true}:{}),...(outOfOrder?{outOfOrder:true}:{}),...(loadsEarly?{loadsEarly:true}:{}),...(combined?{combined}:{})};
+ return {counted,minutes,band,rawMinutes:minutes,rawBand:band,excepted:0,start:minuteOfDay(startsAt),at,...(outside?{outside:true}:{}),...(outOfOrder?{outOfOrder:true}:{}),...(loadsEarly?{loadsEarly:true}:{}),...(combined?{combined}:{})};
 };
 // A trip whose unloading comes after the next trip's loading on the same card (shared/shift-clock.mjs,
 // unloadsAfterNextLoading), or whose loading comes before the trip above unloaded (loadsBeforePreviousUnloading), has a
@@ -100,6 +103,8 @@ export function tripEntries(records,{assets=[]}={}){
   // A gap is judged on its own two times: the unloading above and this loading. Until 29 Nov 2026 a wrong unloading time
   // on this row (outside the shift) also left the gap before it not judged.
   const outsideAt=value=>Boolean(shiftWindow&&value&&readOnShiftClock(value,shiftWindow).outside);
+  // Where a written time falls in real time: on the card's shift line when it has one, else on the Book Date's own day.
+  const day=dayNumber(r.bookDate),atOf=value=>{if(day===null||!value)return null;const p=shiftWindow?shiftPosition(value,shiftWindow):null,m=shiftWindow?(p===null?null:shiftWindow.start-SLACK_BEFORE+p):minuteOfDay(value);return m===null?null:(day*1440+m)*60000-19800000;};
   const vehicleKey=text(r.assetId)?'asset:'+text(r.assetId):fleetDoorKey(r.door)?'door:'+canonicalSiteName(r.location)+'|'+fleetDoorKey(r.door):'';
   trips.forEach((t,i)=>{
    const previous=i>0?trips[i-1]:null,next=trips[i+1]||null,outOfOrder=timed&&unloadsAfterNextLoading(t,next);
@@ -110,8 +115,8 @@ export function tripEntries(records,{assets=[]}={}){
     loadingTime:clock(t.loadingTime),unloadingTime:clock(t.unloadingTime),previousUnloadingTime:previous?clock(previous.unloadingTime):'',first:i===0,
     clockNote:shiftClockNote(t,r.shiftName,window),...(estimated[i].length?{estimated:estimated[i].map(key=>key==='loadingTime'?'loading':'unloading')}:{}),writtenLoading:t.writtenLoadingTime||'',writtenUnloading:t.writtenUnloadingTime||'',outsideShift:Boolean(t.outsideShift),
     ...(outOfOrder?{nextLoadingTime:clock(next.loadingTime)}:{}),
-    'load-unload':timing(true,taken,t.loadingTime,{outside:Boolean(t.outsideShift),outOfOrder,loadsEarly,combined}),
-    'unload-load':timing(i>0,gap,previous?.unloadingTime,{outside:i>0&&(outsideAt(previous.unloadingTime)||outsideAt(t.loadingTime)),loadsEarly})});
+    'load-unload':timing(true,taken,t.loadingTime,{outside:Boolean(t.outsideShift),outOfOrder,loadsEarly,combined,at:timed?atOf(t.loadingTime):null}),
+    'unload-load':timing(i>0,gap,previous?.unloadingTime,{outside:i>0&&(outsideAt(previous.unloadingTime)||outsideAt(t.loadingTime)),loadsEarly,at:timed&&previous?atOf(previous.unloadingTime):null})});
   });
  }
  return markOverlaps(out);
@@ -258,7 +263,10 @@ export function entryRemark(e){
  if(!e.first&&!e['unload-load'].band)notes.push(e['unload-load'].loadsEarly?'Gap not judged: this loading is before the trip above unloaded':e['unload-load'].outside?'Gap not judged: a time is outside the shift':e['unload-load'].minutes===null?'Gap not judged: a time is not written':'Gap is longer than a shift: check the times');
  const ddmmyy=d=>/^\d{4}-\d{2}-\d{2}/.test(String(d))?d.slice(8,10)+'-'+d.slice(5,7)+'-'+d.slice(2,4):String(d||'');
  for(const o of e.overlaps||[])notes.push(`Overlaps ${o.minutes} min with ${o.book} trip ${o.sr} (${ddmmyy(o.date)} · ${o.shift||'shift not recorded'}, ${o.loadingTime} to ${o.unloadingTime}), ${o.by.length>1?'same driver and vehicle':'same '+o.by[0]}: check both papers`);
- for(const [mode,what] of [['load-unload','loading to unloading'],['unload-load','gap before this loading']]){const m=e[mode];if(!(m.excepted>0))continue;
+ for(const [mode,what] of [['load-unload','loading to unloading'],['unload-load','gap before this loading']]){const m=e[mode];
+  // "Breakdown in Pulse REQ-1 16:01–17:14: 73 of 165 min not counted (gap before this loading)".
+  if(m.bd>0)notes.push((m.bdStops||[]).map(s=>`Breakdown in Pulse${s.ref?' '+s.ref:''} ${s.from}–${s.to}: ${s.minutes} of ${m.rawMinutes} min not counted (${what})`).join(' + '));
+  if(!(m.excepted>0))continue;
   // One part per approved rule that took minutes: "Blasting 06:00–07:00 (approved by Dhruv): 45 of 55 min not counted (…)".
   notes.push((m.stops||[]).map(s=>`${s.kind==='breakfast'?`Breakfast ${s.from}–${s.to} (fixed)`:`${reasonText(s)} ${s.from}–${s.to} (approved by ${s.approverName})`}: ${s.minutes} of ${m.rawMinutes} min not counted (${what})`).join(' + '));}
  return notes.join(' · ');
@@ -285,6 +293,8 @@ function minutesInside(start,length,periods){
 // its `since` date up to, not including, its `until` date). A Day or Night card has no one shift, so it takes the rules of
 // every shift of its site and date. A rule without a usable site, shift, date or time applies to nothing. An entry no rule
 // touches is returned as it is. A time longer than a shift stays not judged: it is a wrongly written clock time, not a stop.
+// What is left of [0, length] outside the parts [[from, to]] (minutes from the start of the timing), in order.
+function freeParts(length,parts){const out=[];let at=0;for(const [a,b] of [...parts].sort((x,y)=>x[0]-y[0])){if(a>at)out.push([at,Math.min(a,length)]);at=Math.max(at,b);}if(at<length)out.push([at,length]);return out.filter(([a,b])=>b>a);}
 const ruleApplies=(r,e)=>(r.date?r.date===e.date:r.since<=e.date&&(!r.until||e.date<r.until))&&(e.shiftCode==='Day'||e.shiftCode==='Night'||r.shift===e.shiftCode);
 export function withExceptionTime(entries,rules){
  const bySite=new Map();
@@ -302,12 +312,37 @@ export function withExceptionTime(entries,rules){
   let next=null;
   for(const mode of Object.keys(MODES)){
    const m=e[mode];if(!m.counted||!m.rawBand||m.start===null)continue;
-   const out=Math.min(m.rawMinutes,round1(minutesInside(m.start,m.rawMinutes,mine)));if(!(out>0))continue;
+   // Minutes already taken out as the vehicle's breakdown (withBreakdownTime) are not taken out a second time.
+   const free=m.bdParts?.length?freeParts(m.rawMinutes,m.bdParts):[[0,m.rawMinutes]],left=round1(m.rawMinutes-(m.bd||0));
+   const inside=periods=>round1(free.reduce((sum,[a,b])=>sum+minutesInside(m.start+a,b-a,periods),0));
+   const out=Math.min(left,inside(mine));if(!(out>0))continue;
    // Each rule is credited with the minutes it adds to those of the rules before it, so overlapping rules count once.
    const stops=[];let before=0;
-   mine.forEach((p,i)=>{const upTo=Math.min(m.rawMinutes,round1(minutesInside(m.start,m.rawMinutes,mine.slice(0,i+1)))),added=round1(upTo-before);before=upTo;if(added>0)stops.push({...p.stop,minutes:added});});
-   const minutes=round1(m.rawMinutes-out);
+   mine.forEach((p,i)=>{const upTo=Math.min(left,inside(mine.slice(0,i+1))),added=round1(upTo-before);before=upTo;if(added>0)stops.push({...p.stop,minutes:added});});
+   const minutes=round1(left-out);
    (next||(next={...e}))[mode]={...m,minutes,band:bandOf(minutes),excepted:out,stops};
+  }
+  return next||e;
+ });
+}
+
+// The vehicle's own breakdown in Pulse is not a trip or a gap (29 Dec 2026, V-807 of Dudhichua East OB: a 165-minute gap
+// held a 73-minute breakdown Pulse already counted; shared/tipper-breakdown.mjs). The minutes of a trip or gap inside a
+// breakdown of the card's own vehicle are not counted, and the band is judged on the minutes left: `bd` the minutes,
+// `bdStops` each breakdown with its clock times, `bdParts` where they sit in the timing. Run before withExceptionTime,
+// which then leaves those minutes alone. The Standard view and a list Pulse did not give stay as written.
+export function withBreakdownTime(entries,pulseBreakdowns,{assets=[],now=Date.now()}={}){
+ const find=tipperBreakdowns(pulseBreakdowns,{assets,now});if(!find)return entries;
+ return entries.map(e=>{
+  const spans=find({site:e.site,assetId:e.vehicleKey?.startsWith('asset:')?e.vehicleKey.slice(6):'',door:e.door==='Not recorded'?'':e.door});
+  if(!spans.length)return e;
+  let next=null;
+  for(const mode of Object.keys(MODES)){
+   const m=e[mode];if(!m.counted||!m.rawBand||m.at===null||m.at===undefined)continue;
+   const {parts,minutes:found}=breakdownInside(spans,m.at,m.at+m.rawMinutes*60000),bd=Math.min(m.rawMinutes,found);if(!(bd>0))continue;
+   const minutes=round1(m.rawMinutes-bd);
+   (next||(next={...e}))[mode]={...m,minutes,band:bandOf(minutes),bd,bdParts:parts.map(p=>[(p.from-m.at)/60000,(p.to-m.at)/60000]),
+    bdStops:parts.map(p=>({ref:p.ref,reason:p.reason,from:indiaClock(p.from),to:indiaClock(p.to),minutes:round1((p.to-p.from)/60000)}))};
   }
   return next||e;
  });

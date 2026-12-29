@@ -88,7 +88,7 @@ test('a site opens date by date and shift by shift, and a driver line carries hi
 
 test('the shared screen shows the delay views on the Trip Timing tab only',()=>{
  const screen=fs.readFileSync(new URL('../src/operations-reports.jsx',import.meta.url),'utf8');
- assert.ok(screen.includes("id==='timing'?<TripTimingReport records={selected} assets={data.assets} approvedRules={data.tripExceptions||NO_TRIP_EXCEPTIONS} canAskException={canAskTripException(session,misView())} loading={filters.loading}"));
+ assert.ok(screen.includes("id==='timing'?<TripTimingReport records={selected} assets={data.assets} pulseBreakdowns={data.pulseBreakdowns??null} approvedRules={data.tripExceptions||NO_TRIP_EXCEPTIONS} canAskException={canAskTripException(session,misView())} loading={filters.loading}"));
  // Owner, 6 Dec 2026 ("Do this way"): the browser works Trip Timing's steps out again, so every press is instant.
  // The same evening Loading (Chart) followed: no report is asked from the server step by step.
  assert.ok(screen.includes("const SERVED_STEPS=new Set();"),'Trip Timing is not asked from the server step by step');
@@ -249,7 +249,7 @@ test('the screen opens with approved exceptions, offers Standard view, and keeps
  for(const text of ['With approved exceptions','Standard view · as written','Ask for an exception time','?page=trip-exception-time','No approved exception time yet for these dates.','In exception time (min)','Counted (min)','Band without exception','{exceptionPanel}'])assert.ok(view.includes(text),text);
  assert.match(view,/useState\('approved'\)/,'it opens with the approved exceptions');
  assert.match(view,/onState\(\{state:/);assert.match(view,/view\}\);\},/,'the view goes to the server with what is open');
- assert.match(view,/withExceptionTime\(rawEntries,approvedRules\)/,'the tests\' local path takes the approved rules as a prop');
+ assert.match(view,/withExceptionTime\(withBreakdownTime\(rawEntries,pulseBreakdowns,\{assets\}\),approvedRules\)/,'the tests\' local path takes the approved rules as a prop');
  assert.match(view,/forgetOldExceptionTimes\(localStorage\)/,'the PR 210 key is removed on load');
  for(const gone of ['Add exception time','Personalised view','localStorage.setItem','storeExceptionView','readExceptionView','exceptionStorageKey','addExceptionRule','Remove exception time'])assert.equal(view.includes(gone),false,gone+' must be gone');
  const css=fs.readFileSync(new URL('../src/trip-timing-report.css',import.meta.url),'utf8');

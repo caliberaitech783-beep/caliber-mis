@@ -56,7 +56,13 @@ const median=values=>{const s=[...values].sort((a,b)=>a-b);return !s.length?null
 // "Use the fastest quarter of returns for the match factor"). A tipper that queued at the machine took longer than this,
 // so the queue does not stretch the tipper cycle the match factor is worked out with.
 export const fastestQuarter=values=>{const s=[...values].sort((a,b)=>a-b);return s.length?s[Math.ceil(s.length/4)-1]:null;};
-const returnsOf=entry=>(entry.lines||[]).map(l=>l.to?.waited).filter(v=>Number.isFinite(v)&&v>0);
+// A tipper's own breakdown in Pulse is not part of its return (29 Dec 2026): the minutes of a wait the tipper was in the
+// workshop (`tipperBd`, shared/loading-machine-report.mjs) are taken out of the returns, the queue and when it is due.
+const returnsOf=entry=>(entry.lines||[]).map(l=>Number.isFinite(l.to?.waited)?l.to.waited-(l.to.tipperBd||0):null).filter(v=>Number.isFinite(v)&&v>0);
+// When a tipper due at `due` (minutes of the shift) is really due: later by each breakdown of its own that began before then.
+// What is left of [from, to] outside the periods, as periods.
+function outside(from,to,periods){const out=[];let at=from;for(const p of mergePeriods(periods)){if(p.to<=at)continue;if(p.from>=to)break;if(p.from>at)out.push({from:at,to:p.from});at=Math.max(at,p.to);}if(at<to)out.push({from:at,to});return out;}
+const dueAfterBreakdown=(due,loading,spans)=>{for(const p of spans||[]){if(loading.off+p.from<due)due+=p.to-p.from;}return due;};
 export const toneOf=minutes=>minutes>EDGE_ALLOWANCE?'red':minutes>0?'orange':'green';
 
 // Every trip row of the tipper cards that carries a loading, by card and row: the minutes from its loading to its unloading
@@ -144,7 +150,7 @@ export function edgeLines(entries,{records=[],rules=[]}={}){
   let due=null,dueDoor='';
   if(stop.minutes>0&&usual!==null)for(const l of e.lines){
    const t=trips.get(l.to.recordId+'-'+l.to.row);if(!t||t.later||t.haul===null)continue;
-   const at=l.to.off+t.haul+usual+RETURN_ALLOWANCE;
+   const at=dueAfterBreakdown(l.to.off+t.haul+usual+RETURN_ALLOWANCE,l.to,l.to.tipperDownAfter);
    if(at>last&&(due===null||at<due)){due=at;dueDoor=l.to.door;}
   }
   const tailCut=due===null?clamp(last):clamp(due);
@@ -163,14 +169,21 @@ export function edgeLines(entries,{records=[],rules=[]}={}){
    if(net<=IDLE_LIMIT){loading+=net;if(net>0)quick.push(net);continue;}
    // The tipper due first: of the tippers loaded when the stop ended or after it that had unloaded before it ended,
    // the earliest unloading + usual return + allowance.
-   let at=null,door='';
+   let at=null,door='';const waiting=[];
    if(usual!==null)for(let k=i;k<e.lines.length&&offs[k]-offs[i]<=LOOK_AHEAD;k++){
     const t=e.lines[k].to;if(t.waited===null||t.waited===undefined)continue;
     const unloaded=t.off-t.waited;if(unloaded>=offs[i])continue;
     const expected=unloaded+usual+RETURN_ALLOWANCE;if(at===null||expected<at){at=expected;door=t.door;}
+    waiting.push({expected,down:(t.tipperDown||[]).map(p=>({from:t.off+p.from,to:t.off+p.to}))});
    }
    const cut=at===null?null:Math.min(b,Math.max(a,at)),common=net-free(soft,a,b);
-   const short=cut===null?0:free(soft,a,cut),after=cut===null?0:free(soft,cut,b),unknown=cut===null?free(soft,a,b):0;
+   let short=cut===null?0:free(soft,a,cut),after=cut===null?0:free(soft,cut,b);const unknown=cut===null?free(soft,a,b):0;
+   // A tipper in breakdown in Pulse is not a tipper due (29 Dec 2026): the stop is the machine's side only while a tipper
+   // was due and not in the workshop; the rest of it is short of tippers.
+   if(cut!==null&&waiting.some(w=>w.down.length)){
+    const due=mergePeriods(waiting.flatMap(w=>outside(Math.max(a,w.expected),b,w.down)));
+    after=due.reduce((sum,p)=>sum+free(soft,p.from,p.to),0);short=free(soft,a,b)-after;
+   }
    idleShort+=short;idleDue+=after;idleUnknown+=unknown;idleCommon+=common;idleSpans.push({from:a,to:b});
    stops.push(stopRow('Idle stop',a,b,{short:round1(short),due:round1(after),unknown:round1(unknown),common:round1(common),dueClock:at!==null&&at<b?clock(Math.max(a,at)):'',dueDoor:at!==null&&at<b?door:''},e.lines[i].to));
    if(cut===null)paint.push({from:a,to:b,kind:'unknown'});else paint.push({from:a,to:cut,kind:'short'},{from:cut,to:b,kind:'due'});
@@ -193,7 +206,7 @@ export function edgeLines(entries,{records=[],rules=[]}={}){
    const t=l.to;if(!byCard.has(t.recordId))byCard.set(t.recordId,{id:e.id+'|tipper|'+t.recordId,recordId:t.recordId,door:t.door,driver:t.driver||'Name not recorded',here:0,queue:0,bdWait:0});
    const card=byCard.get(t.recordId);card.here++;
    if(usual===null||t.waited===null||t.waited===undefined)continue;
-   const excess=t.waited-usual-RETURN_ALLOWANCE;if(excess<=0)continue;
+   const excess=t.waited-(t.tipperBd||0)-usual-RETURN_ALLOWANCE;if(excess<=0)continue;
    card.queue+=free(busyNot,t.off-excess,t.off);card.bdWait+=overlap(down,t.off-excess,t.off);
   }
   // Tippers attached: each tipper by the share of its timed loadings of the shift that were at this machine, and by the

@@ -4,19 +4,22 @@
 //  - OT: OT & Multiple Duties' own rules (buildManpowerReport, parts 'ot') on the site's cards of the batch date, the
 //    previous date and a day on either side. A driver counts when his duty in this shift is the red, orange or brown one.
 //    Only the site's own cards are read, so a second shift worked at another site (yellow, not OT for HR) is not here.
-//  - 30+ minutes: Trip Timing & Gap's own bands (tripEntries, the approved exception time taken out).
+//  - 30+ minutes: Trip Timing & Gap's own bands (tripEntries, the vehicle's own breakdown in Pulse and the approved
+//    exception time taken out).
 import {buildManpowerWeek} from './manpower-week.mjs';
 import {manpowerFilters} from './manpower-report.mjs';
 import {normalise} from '../../src/operations-report-model.mjs';
-import {tripEntries,withExceptionTime} from '../../shared/trip-timing-report.mjs';
+import {tripEntries,withExceptionTime,withBreakdownTime} from '../../shared/trip-timing-report.mjs';
 import {vlbRecordTrips} from '../../shared/vlb-batch-format.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 
 const OT_FLAGS=['red','orange','review'],LIST_LIMIT=200;
 const text=value=>String(value??'').trim();
 
-function timingOf(rows,assets,rules){
- const entries=withExceptionTime(tripEntries(normalise(rows),{assets}),rules||[]);
+// `breakdowns`: Pulse's breakdown list for the site and dates (null when it could not be read): a vehicle's own
+// breakdown is taken out of its trips and gaps first (29 Dec 2026).
+function timingOf(rows,assets,rules,breakdowns=null){
+ const entries=withExceptionTime(withBreakdownTime(tripEntries(normalise(rows),{assets}),breakdowns,{assets}),rules||[]);
  const late=[];let longest=null;
  for(const e of entries){
   for(const [mode,kind] of [['load-unload','Trip'],['unload-load','Gap']]){
@@ -40,11 +43,11 @@ function otOf(lines,siteKey,date,shift){
 
 // input: {site,date,shift ('S1'...),previousDate,rowsJson (slim cards of the site, previousDate-1 .. date+1),mastersJson,
 //  current:{rows,changed}, previous:{rows,changed}|null, rules}
-export function shiftReportFigures({site,date,shift,previousDate,rowsJson,mastersJson,current,previous=null,rules=[]}){
+export function shiftReportFigures({site,date,shift,previousDate,rowsJson,mastersJson,current,previous=null,rules=[],breakdowns=null}){
  const masters=JSON.parse(mastersJson),siteKey=canonicalSiteName(site);
  const report=buildManpowerWeek({rowsJson,masters,attendance:[],batches:[],filters:manpowerFilters({from:previous?previousDate:date,to:date}),view:'ot'});
  const lines=report.otDuties||[];
  const one=(batch,day)=>({cards:batch.rows.length,trips:batch.rows.reduce((sum,row)=>sum+(Number(vlbRecordTrips(row))||0),0),changed:Number(batch.changed)||0,
-  ot:otOf(lines,siteKey,day,shift),late:timingOf(batch.rows,masters.assets||[],rules)});
+  ot:otOf(lines,siteKey,day,shift),late:timingOf(batch.rows,masters.assets||[],rules,breakdowns)});
  return {current:one(current,date),previous:previous?one(previous,previousDate):null};
 }

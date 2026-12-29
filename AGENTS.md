@@ -1,3 +1,19 @@
+# A tipper's own breakdown in Pulse is not a trip gap (29 December 2026)
+
+User (MIS), 29 December 2026, with "V-807_Breakdown_vs_Trip_Gap.docx" (Dudhichua East OB, 28-12-26 Shift B, trip card 404: trip 4 unloaded 3:06 PM, breakdown in Pulse 4:01 to 5:14 PM, trip 5 loaded 5:51 PM; the card showed GAP UL→L 165 while 73 of those minutes were already BD hours): "Please analyze and Check", "Is there any same issue in the system", then "If there is issue in the system then please fix it". The same counting was found in seven places; the owner was not asked apart.
+
+- **The rule** (`shared/tipper-breakdown.mjs`, `withBreakdownTime` in `shared/trip-timing-report.mjs`): the minutes of a trip (Loading → Unloading) or a gap (Unloading → next Loading) that fall inside a breakdown of the card's own vehicle in Pulse are not counted, and the band is judged on the minutes left (165 − 73.1 = 91.9). The times as written stay (`rawMinutes`); the remark says "Breakdown in Pulse REQ-… 16:01–17:14: 73.1 of 165 min not counted". It runs before the approved exception time, and a minute in both is taken out once.
+- **The vehicle is matched** as a loading machine is: by chassis when the card's vehicle and the Pulse request both have one, else by a key that names one machine (door, registration). The breakdown list is the one the reports already read (`pulseBreakdowns`). No list (Pulse not read) changes nothing.
+- **Where it applies:**
+  - Trip Timing & Gap (Sr 2), the approved view, in the browser and on the long-date route (`/api/reports/timing/steps` now reads Pulse for the approved view too). The Standard view still shows every trip as written. A trip a breakdown moved to a lower band is counted under the existing "Approved exception" figure.
+  - The lock message A37 and the daily summary A38: `createShiftReporter({readBreakdowns})` reads Pulse-II's copy of Pulse's list for the site and dates, for at most 8 s; when it cannot be read the trips are judged as written. A summary already kept (`mis_shift_report_summaries`) keeps its figures.
+  - Performers (Sr 10): the driver's trips and gaps are judged on the same entries.
+  - Loading (Chart) Sr 4 and Shift Chart Sr 7: a tipper is "kept waiting" by an idle stop only for the minutes it was not in breakdown itself (`tipperBd`, `tipperDown` on each loading of `machineShifts`). The machine's own gaps, bands and idle minutes are unchanged.
+  - Shift Loss & Tipper Match (Sr 12): an idle stop is the machine's side only while a tipper was due and not in breakdown; the rest is "short of tippers". A tipper's breakdown is taken out of its return, the queue and, for the early stop, when it is due (`tipperDownAfter`).
+  - The VLB manual form: GAP UL→L stays the clock difference (165); under it "BD 73.1 · net 91.9" from the card's own Pulse breakdowns (`gapBreakdownMinutes`).
+- **Not changed:** the gap saved on the card (`gapMinutes`), the hours summary (idle already is shift less running less BD), a loading machine's own breakdown (taken out as before), the older manual form and the scan review row (they show the plain gap), and what a breakdown is (Pulse's requests; a breakdown typed in the card's Breakdown detail is not read).
+- The build's choices: the Standard view is left as written; breakdown-moved trips share the "Approved exception" count; seconds are kept, so the figures read 73.1 and 91.9 where the document says 73 and 92.
+- `test/tipper-breakdown-not-gap.test.mjs` checks it with the V-807 card. Built (`vite build`), not pressed in a browser, and not read on the live cards.
 # Telegram channel already joined: the page says "Already joined", not "Join link" (29 December 2026)
 
 Owner, 29 December 2026, from a photo of Automation Centre › A37 › "2. One Telegram channel per site": "if somebody has joined, then also it is showing join link. It should show already joined."
