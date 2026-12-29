@@ -8,7 +8,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {parseShiftReportSheets,shiftReportPeopleFor,remarkOf,SUMMARY_LINES,buildShiftSummary,shiftSummaryMessage,buildDailySummary,dailySummaryMessage,siteChannelName,siteChannelKey,siteOfChannelKey,shiftReportSites} from '../shared/shift-report-summary.mjs';
 import {shiftReportFigures} from '../server/rules/shift-report-figures.mjs';
 import {shiftReportCard,shiftDailyCard} from '../server/services/shift-report-card.mjs';
-import {createShiftReporter,shiftReportPeopleCheck,writeShiftReportPeople,shiftReportPdf,shiftReportEnabled} from '../server/services/shift-report-summary.mjs';
+import {createShiftReporter,shiftReportChannels,shiftReportPeopleCheck,writeShiftReportPeople,shiftReportPdf,shiftReportEnabled} from '../server/services/shift-report-summary.mjs';
 import {AUTOMATIONS} from '../server/rules/automation-catalogue.mjs';
 import {automationForEventKey} from '../server/services/automation-switches.mjs';
 import {AUTOMATION_CHANNELS_SCHEMA,automationChannelFor,channelKeyAllowed,createChannelCode,linkChannelFromPost} from '../server/services/automation-channels.mjs';
@@ -174,6 +174,12 @@ test('a locked batch is told once: to the site channel, and to the listed people
  const {code}=await createChannelCode(pool,{key:siteChannelKey(site),login:'asharao'});
  await linkChannelFromPost(pool,{chat:{id:-1001234567890,type:'channel',title:'SASTI (SHIFT WISE REPORT SUMMARY)'},message_id:7,text:code},{call:async()=>({})});
  assert.equal((await automationChannelFor(pool,siteChannelKey(site))).chatId,'-1001234567890');
+ // Owner, 29 Dec 2026: the page says "Already joined" for the person looking at it; never the chat id.
+ const listed=async joined=>(await shiftReportChannels(pool,{joined})).find(c=>c.site===site).linked;
+ assert.equal((await listed()).joined,false);
+ assert.equal((await listed(async chat=>chat==='-1001234567890')).joined,true);
+ assert.equal((await listed(async()=>{throw Error('Telegram down');})).joined,false);
+ assert.ok(!JSON.stringify(await shiftReportChannels(pool)).includes('1001234567890'));
  let on=true;
  const reporter=createShiftReporter({pool,figures,owners:async()=>['owner'],switchOn:async()=>on,dailyOn:async()=>false,inChannel:async(channel,chat)=>chat==='503',log:{error(){}}});
  // A batch locked before the feature started is never reported.

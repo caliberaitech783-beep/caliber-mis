@@ -284,11 +284,13 @@ export function registerMisTelegram(app,{pool,store,requireSession,fetchImpl=tel
  }
  // Channel members, remembered 10 minutes so a report to six people asks Telegram once per person. A failed
  // question is not remembered: the person gets the personal copy and the next message asks again.
+ // noFor (29 Dec 2026): how long a remembered "not a member" holds. The Automation Centre page asks with a short
+ // time, so a person who has just joined reads "Already joined" at once and not 10 minutes later.
  const members=new Map();
  const MEMBER_MS=10*60000;
- async function inChannel(channelId,personChatId){
+ async function inChannel(channelId,personChatId,{noFor=MEMBER_MS}={}){
   const key=String(channelId)+'|'+String(personChatId),held=members.get(key);
-  if(held&&Date.now()-held.at<MEMBER_MS)return held.member;
+  if(held&&Date.now()-held.at<(held.member?MEMBER_MS:Math.min(MEMBER_MS,noFor)))return held.member;
   const config=await read();if(!config.enabled||!config.webhookReady||!config.botToken)return false;
   let member=false;
   try{const result=await call(config,'getChatMember',{chat_id:String(channelId),user_id:Number(personChatId)});

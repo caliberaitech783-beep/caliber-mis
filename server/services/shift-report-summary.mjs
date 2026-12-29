@@ -93,10 +93,13 @@ export async function shiftReportPeopleCheck(pool,people){
  return {rows,importedBy:list.importedBy,importedAt:list.importedAt,total:rows.length,found:rows.filter(r=>r.login).length,connected:rows.filter(r=>r.connected).length};
 }
 // The site channels as the page lists them: the name to give each, and the channel linked (never its chat id).
-export async function shiftReportChannels(pool){
+// joined(chatId): whether the person looking at the page is a member of that channel; the page then says
+// "Already joined" in place of the join link (29 Dec 2026). A question Telegram does not answer reads as not joined.
+export async function shiftReportChannels(pool,{joined=null}={}){
  const linked=await readAutomationChannels(pool).catch(()=>({}));
- return shiftReportSites().map(({site,region})=>{const entry=linked[siteChannelKey(site)]||null;
-  return {site,region,key:siteChannelKey(site),suggestedName:siteChannelName(site),linked:entry?{title:entry.title,inviteLink:entry.inviteLink,linkedBy:entry.linkedBy,linkedAt:entry.linkedAt,lost:Boolean(entry.lostAt)}:null};});
+ return Promise.all(shiftReportSites().map(async({site,region})=>{const entry=linked[siteChannelKey(site)]||null;
+  return {site,region,key:siteChannelKey(site),suggestedName:siteChannelName(site),linked:entry?{title:entry.title,inviteLink:entry.inviteLink,linkedBy:entry.linkedBy,linkedAt:entry.linkedAt,lost:Boolean(entry.lostAt),
+   joined:Boolean(joined&&!entry.lostAt&&await Promise.resolve(joined(entry.chatId)).catch(()=>false))}:null};}));
 }
 
 function figuresInWorker(input){
