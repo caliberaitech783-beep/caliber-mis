@@ -244,8 +244,10 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
  // The batch as its page reads it, on one pooled connection outside any transaction.
  // Reads that do not depend on each other run on up to two more connections (server/services/vlb-page-steps.mjs).
  const readBatchPage=async(req,build=details)=>{
-  const timer=createPageTimer(),db=await pool.connect();
-  try{const page=await build(db,await visible(db,req.params.id,req),req,{kept:true,fork:pageFork(pool),timer});timer.done();return page;}
+  // 29 Dec 2026: the wait for a connection, the batch's own row and the change mark are timed too, so a page answered
+  // from a kept copy also says where its time went.
+  const timer=createPageTimer(),db=await timer.step('connection',pool.connect());
+  try{const page=await build(db,await timer.step('batch',visible(db,req.params.id,req)),req,{kept:true,fork:pageFork(pool),timer});timer.done();return page;}
   finally{db.release();}
  };
  // The board's read: when the batch's change mark is the one a page of the same view was built with (and that page is
@@ -255,7 +257,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   options.pageInputs={};
   if(pageReuse.enabled){
    key=JSON.stringify([batch.id,req.get('X-MIS-Audit')==='board',req.batchActor,req.logBookScope?.sites??null,twoStageEnabled(),batchLocksPaused(),multiDayBatches(),batchStagesFreeInfo()]);
-   try{mark=await readPageMark(db,batch,options.pageInputs);}catch(error){pageReuse.markFailed();console.warn('[vlb-batches] change mark unavailable, page built in full:',error?.message||error);}
+   try{mark=await options.timer.step('mark',readPageMark(db,batch,options.pageInputs));}catch(error){pageReuse.markFailed();console.warn('[vlb-batches] change mark unavailable, page built in full:',error?.message||error);}
    const kept=mark&&pageReuse.get(key,mark);
    if(kept)return kept;
    if(report){key='report:'+key;const hit=mark&&pageReuse.get(key,mark);if(hit)return hit;}

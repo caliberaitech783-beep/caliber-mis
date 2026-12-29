@@ -66,7 +66,8 @@ const p95=list=>{if(!list.length)return 0;const sorted=[...list].sort((a,b)=>a-b
 const median=list=>{if(!list.length)return 0;const sorted=[...list].sort((a,b)=>a-b);return sorted[Math.floor(sorted.length/2)];};
 export function pageStepStats(){
  const names=[...new Set(reads.flatMap(read=>Object.keys(read.steps)))];
- return {reads:reads.length,medianMs:median(reads.map(r=>r.ms)),p95Ms:p95(reads.map(r=>r.ms)),
+ // slowest (29 Dec 2026): the three slowest of these reads with their own steps, so /api/health names the slow step.
+ return {reads:reads.length,medianMs:median(reads.map(r=>r.ms)),p95Ms:p95(reads.map(r=>r.ms)),slowest:[...reads].sort((a,b)=>b.ms-a.ms).slice(0,3).map(r=>({at:new Date(r.at).toISOString(),ms:r.ms,steps:r.steps})),
   steps:Object.fromEntries(names.map(name=>{const list=reads.map(r=>r.steps[name]).filter(Number.isFinite);return [name,{medianMs:median(list),p95Ms:p95(list)}];}))};
 }
 export function resetPageSteps(){reads.length=0;}
