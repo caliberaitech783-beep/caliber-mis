@@ -21,6 +21,7 @@ import LogBookModeChoice from './log-book-mode-choice.jsx';
 import VlbBatchApprovals from './vlb-batch-approvals.jsx';
 import {rememberVlbEntryBatch} from './vlb-entry-context.mjs';
 import {requestedMisPage,misPageUrl} from './mis-navigation.mjs';
+import {keepLastPlace,restoreLastPlace,forgetLastPlace} from './mis-last-place.mjs';
 import {reportPortalTarget,sameReportView} from './report-portal-target.mjs';
 import BdmsAssistant from './bdms-assistant.jsx';
 import {TENDER_PERMISSION_OPTIONS,TENDER_ALL_PERMISSIONS,normalizedTenderSelection} from '../shared/tender-permissions.mjs';
@@ -484,7 +485,11 @@ const PAGES_ASKING_BEFORE_REOPEN = new Set([
   "Trip Card Bulk Scan", "Job Card Bulk Scan", "Create VLB Batch",
   "Purchase Order", "Accounts Transactions", "Employee Transfer",
 ]);
-const requestedScanPage=()=>requestedMisPage(window.location.search);
+// A load at the home address goes back to the page this tab was on (src/mis-last-place.mjs), before the page is read.
+const restoredPlace=restoreLastPlace();
+// A kept page with no address of its own (Reports) is opened by its name, until the menu shell has opened it.
+let returningTo=restoredPlace?.name||"";
+const requestedScanPage=()=>returningTo&&!new URLSearchParams(window.location.search).has("page")?returningTo:requestedMisPage(window.location.search);
 const DEVICE_ID_STORAGE_KEY = "nerveCenterDeviceId";
 const clientDeviceId = (() => {
   try {
@@ -11684,7 +11689,7 @@ function App() {
     [equipmentCategory, setEquipmentCategory] = useState("all"),
     [breakdownFleetFilter, setBreakdownFleetFilter] = useState(""),
     [breakdownFleetSites, setBreakdownFleetSites] = useState([]),
-    [activeReportCategory, setActiveReportCategory] = useState("general"),
+    [activeReportCategory, setActiveReportCategory] = useState(restoredPlace?.report||"general"),
     [requests, setRequests] = useState([]),
     [requestState, setRequestState] = useState({ token: "", loaded: false, error: "", updatedAt: 0 }),
     [menu, setMenu] = useState(false),
@@ -11712,6 +11717,8 @@ function App() {
   const sidebarClosed=sidebarAuto?!sidebarPeek:sidebarHidden;
   const changeSidebarAuto=on=>{setSidebarAuto(on);setSidebarPeek(true);if(!on)changeSidebarHidden(false);try{localStorage.setItem("caliberSidebarAutoHide",String(on));}catch{}};
   const [sharedSignedOut,setSharedSignedOut]=useState(false);
+  // Sign out (the button, or Caliber One's Sign out all) forgets the page this tab was on (src/mis-last-place.mjs); a sign-in that ran out does not.
+  useEffect(()=>{if(sharedSignedOut){forgetLastPlace();returningTo="";}},[sharedSignedOut]);
   const sharedSignIn=useMisSharedSignIn(session,{autoStart:true,paused:sharedSignedOut});
   // Caliber One's "Sign out all" signs this tab out exactly as the Sign out button does.
   useEffect(()=>{const onMessage=event=>{if(isCaliberOneSignOut(event))logout();};window.addEventListener('message',onMessage);return()=>window.removeEventListener('message',onMessage);},[session]);
@@ -11728,6 +11735,8 @@ function App() {
       authToken=value.token;currentMisLogin=value.permissions?.separateMisCredentials===true;currentEmployeeName=value.name;
       localStorage.setItem('nerveCenterSession',JSON.stringify(value));sessionStorage.removeItem('nerveCenterSession');
       const loginUrl=new URL(window.location.href);loginUrl.searchParams.delete('login');window.history.replaceState(null,'',loginUrl.pathname+loginUrl.search+loginUrl.hash);
+      // A sign-in that ran out and was renewed through Pulse comes back to the home address: back to the page left.
+      const leftAt=restoreLastPlace();returningTo=leftAt?.name||"";if(leftAt?.report)setActiveReportCategory(leftAt.report);
       setSharedSignedOut(false);setActive(LOGIN_LANDING_PAGE);setSession(value);
     };
     window.addEventListener('mis-shared-signin',receive);return()=>window.removeEventListener('mis-shared-signin',receive);
@@ -11945,6 +11954,16 @@ function App() {
     setActive(landingPage);
   }, [session?.token,responsiveMobile]);
   useEffect(()=>{const openLocation=()=>selectMenu(requestedScanPage());window.addEventListener('popstate',openLocation);openLocation();return ()=>window.removeEventListener('popstate',openLocation);},[session?.token]);
+  // The page on screen is kept for this tab, so a reload or a renewed sign-in returns to it (src/mis-last-place.mjs).
+  // Kept again when the page is left or hidden, because a scan page writes its open batch into the address later.
+  useEffect(()=>{
+    if(!session?.token)return undefined;
+    const keep=()=>keepLastPlace(window.location.search,active==="Reports"?activeReportCategory:"",{name:active});
+    returningTo="";
+    const onHide=()=>{if(document.visibilityState==="hidden")keep();};
+    keep();window.addEventListener("pagehide",keep);document.addEventListener("visibilitychange",onHide);
+    return()=>{window.removeEventListener("pagehide",keep);document.removeEventListener("visibilitychange",onHide);};
+  },[active,activeReportCategory,session?.token]);
   const lastAuditedPage = useRef("");
   useEffect(() => {
     if (!session?.token || !active || active === lastAuditedPage.current) return;
