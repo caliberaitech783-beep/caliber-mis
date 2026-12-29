@@ -32,7 +32,33 @@ export const PULSE_MIRROR_FRESH_MS=15*60_000;
 export const PULSE_MIRROR_MAX_AGE_MS=24*60*60_000;
 // A changed list is written to the database at most this often. The stored copy only serves a
 // restart (the first read after a start replaces it at once), so it may lag the memory copy.
-export const PULSE_MIRROR_STORE_MS=5*60_000;
+// 29 Dec 2026: every 30 minutes (it was 5). The list is about 60 MB as text, and writing it into the
+// database Pulse and Pulse-II share every 5 minutes was a steady load on it all day.
+export const PULSE_MIRROR_STORE_MS=30*60_000;
+
+// Changes only (29 Dec 2026). Reading the whole list took Pulse 20 to 40 s each time, and Pulse is
+// the sign-in of Pulse-II, HR Pulse and Diesel: while it sent the list, everyone's sign-in and pages
+// waited. Pulse now also answers "what changed since your last read" (its mis-breakdown-changes.mjs):
+// {cursor,total,full,rows,removed}. The copy applies the changed rows, drops the removed ones and
+// checks that it then holds exactly `total` rows; if not (a breakdown deleted in Pulse), or every
+// PULSE_MIRROR_WHOLE_MS as a safeguard, it reads the whole list again. A Pulse that does not know
+// the changes read yet (an older release) is read the old way, and asked again after
+// PULSE_MIRROR_CHANGES_RETRY_MS.
+export const PULSE_MIRROR_WHOLE_MS=30*60_000;
+export const PULSE_MIRROR_CHANGES_RETRY_MS=10*60_000;
+const validChanges=answer=>Boolean(answer)&&typeof answer.cursor==='string'&&answer.cursor!==''&&Array.isArray(answer.rows)&&Array.isArray(answer.removed)&&Number.isInteger(answer.total)&&typeof answer.full==='boolean';
+const newestFirst=(a,b)=>{const x=String(a?.createdAt||''),y=String(b?.createdAt||'');return x<y?1:x>y?-1:0;};
+/** The list after Pulse's changes: changed rows replaced where they stand, new rows added, removed rows dropped, newest first as Pulse sends it. Never changes `rows` itself. */
+export function applyBreakdownChanges(rows,{rows:changed=[],removed=[]}={}){
+ const gone=new Set(removed),incoming=new Map(changed.map(row=>[row.ref,row])),next=[];
+ for(const row of rows){
+  if(gone.has(row.ref))continue;
+  const replacement=incoming.get(row.ref);
+  if(replacement){next.push(replacement);incoming.delete(row.ref);}else next.push(row);
+ }
+ next.unshift(...incoming.values());
+ return next.sort(newestFirst);
+}
 
 // Why the list is read as raw bytes (24 Nov 2026): the whole list is about 26,000 rows. Parsing
 // it, turning it back into text to compare and again to store held the server's main thread for
@@ -51,7 +77,11 @@ const tag=(rows,readAt)=>{readTimes.set(rows,readAt);return rows;};
 
 // readFeedRaw: Pulse's answer as bytes (Buffer or string), preferred. readFeed: the parsed rows,
 // used only when no raw reader is given.
-export function createPulseBreakdownMirror({pool,readFeed,readFeedRaw=null,now=Date.now,refreshMs=PULSE_MIRROR_REFRESH_MS,storeMs=PULSE_MIRROR_STORE_MS,log=console}){
+// readChanges({since}): Pulse's changes since the cursor `since` (the whole list when it is null).
+export function createPulseBreakdownMirror({pool,readFeed,readFeedRaw=null,readChanges=null,now=Date.now,refreshMs=PULSE_MIRROR_REFRESH_MS,storeMs=PULSE_MIRROR_STORE_MS,wholeMs=PULSE_MIRROR_WHOLE_MS,changesRetryMs=PULSE_MIRROR_CHANGES_RETRY_MS,log=console}){
+ // The cursor of the last changes read, when the whole list was last read through it, and until when
+ // the changes read is not tried (Pulse did not answer it).
+ let cursor=null,wholeAt=null,changesOffUntil=0,changeReads=0,wholeReads=0,changesError='',serial=0;
  let copy=null,loaded=false,lastAttempt=null,lastError='',refreshing=null,timer=null,started=false,refreshes=0,failures=0,writes=0,unchangedReads=0,parses=0;
  // The last read of Pulse: how long it took, how many have failed in a row, when the next one is due.
  let lastTookMs=null,failuresInRow=0,nextAt=null;
@@ -66,7 +96,34 @@ export function createPulseBreakdownMirror({pool,readFeed,readFeedRaw=null,now=D
   return copy;
  };
  // Pulse's answer: its hash, and the rows only when they differ from the copy held now.
+ const readByChanges=async()=>{
+  const whole=!copy||!cursor||wholeAt==null||now()-wholeAt>=wholeMs;
+  let answer=await readChanges({since:whole?null:cursor});
+  if(!validChanges(answer))throw new Error('Pulse did not answer the changes read.');
+  let rows=null;
+  if(!answer.full){
+   if(!answer.rows.length&&!answer.removed.length&&copy.rows.length===answer.total){cursor=answer.cursor;changeReads++;return {hash:copy.hash,rows:null};}
+   rows=applyBreakdownChanges(copy.rows,answer);
+   // Not the number Pulse holds: a breakdown was deleted there. Read the whole list.
+   if(rows.length!==answer.total){answer=await readChanges({since:null});if(!validChanges(answer)||!answer.full)throw new Error('Pulse did not answer the whole-list read.');}
+   else changeReads++;
+  }
+  if(answer.full){
+   if(answer.rows.length!==answer.total)throw new Error('Pulse returned an incomplete breakdown list.');
+   rows=answer.rows;wholeAt=now();wholeReads++;
+  }
+  cursor=answer.cursor;
+  return {hash:`changes:${cursor}:${++serial}`,rows};
+ };
  const readPulse=async()=>{
+  if(readChanges&&now()>=changesOffUntil){
+   try{const answer=await readByChanges();changesError='';return answer;}
+   catch(e){
+    // The whole list is read the old way below; the changes read is tried again later.
+    changesError=e?.message||String(e);changesOffUntil=now()+changesRetryMs;cursor=null;
+    log.warn?.('[pulse-mirror] changes read not used:',changesError);
+   }
+  }
   if(readFeedRaw){
    const raw=await readFeedRaw();
    if(raw==null||(typeof raw!=='string'&&!Buffer.isBuffer(raw)))throw new Error('Pulse returned an invalid breakdown feed.');
@@ -95,11 +152,13 @@ export function createPulseBreakdownMirror({pool,readFeed,readFeedRaw=null,now=D
     const readAt=now(),changed=hash!==copy?.hash;
     copy={rows:rows||copy.rows,hash,readAt};lastError='';refreshes++;
     if(!changed)unchangedReads++;
-    else unstored=hash===storedHash?null:{text,count:copy.rows.length,hash};
+    else unstored=hash===storedHash?null:{text,rows:copy.rows,count:copy.rows.length,hash};
     // A changed list is written at most once every storeMs; an unchanged list that the
     // database already holds only moves the read time, so a quiet night writes almost nothing.
     if(unstored&&(storedAt==null||readAt-storedAt>=storeMs)){
-     const {text:body,count,hash:written}=unstored;
+     const {text:kept,rows:list,count,hash:written}=unstored;
+     // A list built from changes has no text from Pulse; it is written out only here, when stored.
+     const body=kept??JSON.stringify(list);
      await ensure();await pool.query(INSERT,[body,count,written,new Date(readAt).toISOString()]);
      storedHash=written;storedAt=readAt;unstored=null;writes++;
     }else if(!unstored&&storedHash===hash)await pool.query('UPDATE pulse_breakdown_mirror SET read_at=$1 WHERE id=1',[new Date(readAt).toISOString()]).catch(()=>{});
@@ -118,7 +177,7 @@ export function createPulseBreakdownMirror({pool,readFeed,readFeedRaw=null,now=D
    return tag(copy.rows,copy.readAt);
   },
   refresh,
-  status(){const age=ageMs();return {enabled:true,readAt:copy?new Date(copy.readAt).toISOString():null,ageSeconds:age==null?null:Math.round(age/1000),rows:copy?.rows.length??0,fresh:age!=null&&age<=PULSE_MIRROR_FRESH_MS,lastAttempt:lastAttempt?new Date(lastAttempt).toISOString():null,lastError,refreshes,failures,writes,unchangedReads,parses,lastTookMs,failuresInRow,nextReadAt:nextAt?new Date(nextAt).toISOString():null,storedAt:storedAt?new Date(storedAt).toISOString():null,storePending:Boolean(unstored)};},
+  status(){const age=ageMs();return {enabled:true,readAt:copy?new Date(copy.readAt).toISOString():null,ageSeconds:age==null?null:Math.round(age/1000),rows:copy?.rows.length??0,fresh:age!=null&&age<=PULSE_MIRROR_FRESH_MS,lastAttempt:lastAttempt?new Date(lastAttempt).toISOString():null,lastError,refreshes,failures,writes,unchangedReads,parses,lastTookMs,failuresInRow,nextReadAt:nextAt?new Date(nextAt).toISOString():null,storedAt:storedAt?new Date(storedAt).toISOString():null,storePending:Boolean(unstored),changes:readChanges?{inUse:Boolean(cursor),changeReads,wholeReads,wholeAt:wholeAt?new Date(wholeAt).toISOString():null,lastError:changesError}:null};},
   async start(){
    if(started)return;started=true;
    await load();
