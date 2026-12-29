@@ -277,6 +277,13 @@ export function createPulseMasterSync({pool,stateFile,credentialStore,sharedSign
      if(!token&&!sharedSignIn)throw new Error('Connect Pulse to keep the breakdown copy.');
      return token?authorizedRequest('/api/requests',{raw:true}):sharedSignIn.request('breakdown-mirror',{},null,{menu:'Pulse Master Sync',raw:true});
    },
+   // Only what changed in Pulse's breakdown list since `since` (the cursor of the last answer), or the
+   // whole list without one: {cursor,total,full,rows,removed}. The service account asks Pulse's own
+   // route, a Pulse-II sign-in asks through the MIS bridge; both send rows as their whole list does.
+   async readBreakdownChanges({since=null}={}){
+     if(!token&&!sharedSignIn)throw new Error('Connect Pulse to keep the breakdown copy.');
+     return token?authorizedRequest('/api/requests/changes'+(since?`?since=${encodeURIComponent(since)}`:'')):sharedSignIn.request('breakdown-mirror-changes',since?{since}:{},null,{menu:'Pulse Master Sync'});
+   },
    async readBreakdownRequests({fresh=false,actor}={}){
      if(!token&&sharedSignIn){
        // One read of Pulse's feed per actor per window; callers only read the rows.

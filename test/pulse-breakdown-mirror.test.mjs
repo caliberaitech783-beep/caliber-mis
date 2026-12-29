@@ -95,7 +95,7 @@ test('an unchanged list is compared as bytes and never parsed again',async()=>{
  assert.deepEqual(pool.state.row.rows,JSON.parse(body),'stored from the bytes Pulse sent');
 });
 
-test('a changed list answers at once but is written to the database at most every five minutes',async()=>{
+test('a changed list answers at once but is written to the database at most every thirty minutes',async()=>{
  let time=Date.parse('2026-11-24T09:00:00Z'),version=1;const pool=fakePool();
  const body=()=>JSON.stringify([{ref:'BD1',hours:version}]);
  const mirror=createPulseBreakdownMirror({pool,readFeed:null,readFeedRaw:async()=>body(),now:()=>time});
@@ -106,7 +106,9 @@ test('a changed list answers at once but is written to the database at most ever
  assert.equal(pool.state.touches,0,'the stored copy is older, so its read time is not moved');
  assert.equal(mirror.status().storePending,true);
  time+=60_000;await mirror.refresh();
- assert.equal(pool.state.writes,2,'written again five minutes after the last write');
+ assert.equal(pool.state.writes,1,'five minutes on: still not written (it was every five minutes until 29 Dec 2026)');
+ time+=25*60_000;await mirror.refresh();
+ assert.equal(pool.state.writes,2,'written again thirty minutes after the last write');
  assert.deepEqual(pool.state.row.rows,[{ref:'BD1',hours:5}],'the newest list is the one written');
  assert.equal(mirror.status().storePending,false);
  time+=60_000;await mirror.refresh();assert.equal(pool.state.touches,1,'unchanged and stored: read time only');

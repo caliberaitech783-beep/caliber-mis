@@ -442,6 +442,9 @@ import DateInput from "./date-input.mjs";
 import { approveEquipmentChanges, equipmentChangeText, equipmentChanges } from "./equipment-otp-dialog.mjs";
 import { SIGN_IN_LOCATION_NOTICE } from "./sign-in-location.mjs";
 import { useSignInLocationGate, SignInLocationScreen } from "./sign-in-location-gate.jsx";
+import {followCaliberOneTab} from './caliber-one-tab.mjs';
+// Inside Caliber One, a tab that is not the open one counts as a hidden page (caliber-one-tab.mjs).
+followCaliberOneTab();
 
 const vehicles = [];
 const breakdowns = [];
