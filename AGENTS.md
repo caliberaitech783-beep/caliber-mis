@@ -1,3 +1,15 @@
+# Pulse-II returns to the page the person was on (29 December 2026)
+
+User (MIS), 29 December 2026: "when a user goes from Pulse-II to HR Pulse and comes back, Pulse-II starts from zero (the first page) instead of the page they were working on. It should return them to where they left off." Asked, the user said it does not happen on every switch and no sign-in page is shown.
+
+- **Cause, read in the code (not reproduced: no login in the session).** Caliber One (`pulse.cmll.in/one`) keeps Pulse-II loaded as a frame, so a tab switch reloads nothing. The page was lost whenever Pulse-II was loaded again: Caliber One always opens the frame at the home address (the browser unloading a window that is not in front, Caliber One's reload after a sign-out, its ↻ button), and a sign-in that ran out comes back through Pulse to `/` with no page. Reports has no address of its own, so it was lost on any reload.
+- **Now** (`src/mis-last-place.mjs`): the tab keeps the page on screen (its address slug, or its menu name for a page with no slug such as Reports), the scan entry or report batch in the address, and the report chosen inside Reports. A load at the home address, and the return from a renewed sign-in, go back there (`restoreLastPlace`, `returningTo` in `src/main.jsx`). An address that names anything is left alone.
+- **Kept in the tab only** (`sessionStorage`, 12 hours): a new window starts at the Dashboard. Sign out (the button, or Caliber One's Sign out all) forgets it; a sign-in that ran out does not. The page still decides who may open it (`selectMenu`).
+- **Not kept:** what was typed and not saved, the dates of a report, the steps opened.
+- Caliber One's ↻ button now returns Pulse-II to the page it was on, not to the Dashboard.
+- `logout` in `src/main.jsx` is read word for word by two tests; the forgetting is an effect on `sharedSignedOut`.
+- `test/mis-last-place.test.mjs` checks it. Not pressed in a browser and not tried inside Caliber One.
+
 # 4-hour lock deadline, negative mark for the site's MIS Head and a message that the shift report has not arrived: A39 (28 December 2026)
 
 Owner, 28 December 2026: "also add one more report to be implemented from 1st of jan-27, a batch has to be closed within 4 hrs of shift closure, otherwise negative marking to be given to the mis head of the site, post 4 hrs, one message has to come to the channel that the shift report has not arrived and 4 hr deadline has completed"; after the plan and its eight questions, "Plz build it". The eight answers below are the plan's suggestions, taken as accepted; the owner did not answer them one by one.
