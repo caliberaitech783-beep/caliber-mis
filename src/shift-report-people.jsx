@@ -72,10 +72,11 @@ export default function ShiftReportPeople({request,busy,setBusy,setError,setNoti
   <h3>2. One Telegram channel per site</h3>
   <p>Telegram does not let a bot create a channel. A person creates it once in Telegram with the name shown, makes the Pulse-II bot an administrator and posts the one-time code; Pulse-II does the rest.</p>
   <div className="automation-table"><table>
-   <thead><tr><th>Site</th><th>Region</th><th>Channel name to give</th><th>Linked channel</th><th></th></tr></thead>
-   <tbody>{channels.map(channel=><tr key={channel.site}><td>{channel.site}</td><td>{channel.region}</td>
-    <td>{channel.suggestedName} <button type="button" className="automation-inline" onClick={()=>void copyText(channel.suggestedName,'Name')}>Copy</button></td>
+   <thead><tr><th>Site</th><th>Linked channel</th><th>Region</th><th>Channel name to give</th><th></th></tr></thead>
+   <tbody>{channels.map(channel=><tr key={channel.site}><td>{channel.site}</td>
     <td>{channel.linked?<>{channel.linked.title}{channel.linked.lost?' · the bot was removed: nothing is posted':''}{channel.linked.joined&&<> · <span className="shift-people-ready">✓ Already joined</span></>}{channel.linked.inviteLink&&<>{!channel.linked.joined&&<> · <a href={channel.linked.inviteLink} target="_blank" rel="noreferrer">Join link</a></>} <button type="button" className="automation-inline" title="Copy the join link to send it to another person" onClick={()=>void copyText(channel.linked.inviteLink,'Join link')}>{channel.linked.joined?'Copy join link':'Copy'}</button></>}</>:'Not linked yet'}</td>
+    <td>{channel.region}</td>
+    <td>{channel.suggestedName} <button type="button" className="automation-inline" onClick={()=>void copyText(channel.suggestedName,'Name')}>Copy</button></td>
     <td><button type="button" disabled={busy} onClick={()=>void start(channel)}>{channel.linked?'Link another channel':'Create channel'}</button>{channel.linked&&<> <button type="button" disabled={busy} onClick={()=>unlink(channel)}>Unlink</button></>}</td></tr>)}</tbody>
   </table></div>
   {setup&&<ol className="automation-steps">
