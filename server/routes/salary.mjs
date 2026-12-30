@@ -626,8 +626,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   await allow(user,at.site);
   await ensure();
   const sheet=await roster.siteRoster({site:at.site,month}),people=sheet.locked&&Array.isArray(sheet.salary)?sheet.salary:salaryLines(sheet);
-  const [made,headcount]=await Promise.all([sheetOf({site:at.site,month,scheme,people,locked:Boolean(sheet.locked),rosterLockedAt:sheet.lockedAt||sheet.state?.lockedAt||null}),hrHeadcountOf(at.site,month)]);
-  return {...made,hrHeadcount:headcount};
+  return sheetOf({site:at.site,month,scheme,people,locked:Boolean(sheet.locked),rosterLockedAt:sheet.lockedAt||sheet.state?.lockedAt||null});
  }
  // The sheet of the given roster people, already checked for access. write false: the salary master lines are only planned
  // (as masterPeek does) and nothing is written. ignoreOtherSchemes: a person goes by the scheme on their master alone, the
@@ -636,7 +635,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   const at=place(site,month);
   const plan=write?null:await planBuild(people,at.site),planned=new Map((plan?.writes||[]).map(w=>[w.number,w.line]));
   const partial=write?(await autoBuild(people,at.site)).partial:plan.partial;
-  const [masters,entries,prior,index,arrearRun,runs,loans,increments]=await Promise.all([readMasters(pool,people.map(p=>p.number)),liveAdjustments(pool,at.siteKey,month),priorPaid(month),readIndex(pool),liveArrear(pool,at.siteKey,month),liveRuns(pool,at.siteKey,month),hrLoanDues(month),hrIncrementArrears(month)]);
+  const [masters,entries,prior,index,arrearRun,runs,loans,increments,headcount]=await Promise.all([readMasters(pool,people.map(p=>p.number)),liveAdjustments(pool,at.siteKey,month),priorPaid(month),readIndex(pool),liveArrear(pool,at.siteKey,month),liveRuns(pool,at.siteKey,month),hrLoanDues(month),hrIncrementArrears(month),hrHeadcountOf(at.site,month)]);
   const adjustOf=new Map(entries.map(e=>[e.number,e])),lines=[],problems=[],noScheme=[],elsewhere=[];let idle=0;
   // The skill category HR Pulse holds for a Non-HPC / Site Staff person: their LPC wage rate (salaryLine wageSkill). The copy
   // planBuild has just read; a person HR Pulse has none for keeps the earned salary as Basic.
@@ -682,7 +681,9 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    // Maharashtra PT with no gender in Employee Master: taxed on the general slab until HR fills it in.
    noGender:lines.filter(l=>l.ptState==='Maharashtra'&&!l.gender).map(l=>({employeeId:l.employeeId,name:l.name})),
    hrLoans:{connected:Boolean(loans.dues),problem:loans.problem,people:lines.filter(l=>l.hrLoans).length},
-   hrIncrements:{connected:Boolean(increments.dues),problem:increments.problem,people:lines.filter(l=>l.hrIncrements).length}};
+   hrIncrements:{connected:Boolean(increments.dues),problem:increments.problem,people:lines.filter(l=>l.hrIncrements).length},
+   // The headcount stop (owner, 30 Dec 2026): why this site's sheet of the month cannot be saved yet, or ''.
+   hrHeadcount:headcount};
  }
  // Each scheme's readiness for the month, from one reading of the sheet (owner, 1 Dec 2026): HPC and Non-HPC are each ready,
  // blocked (and why) or saved; the people with no scheme are never processed and are counted apart.
