@@ -50,11 +50,13 @@ export function createReportLane({slots=3,cacheMs=15_000,maxCached=200,priorityY
  // refresh: read again now, neither taking the kept result nor joining a read already running, and keep this result in
  // their place (OT & Multiple Duties, Stage 2b, 4 Dec 2026: the step presses after a Refresh use the plan it read). A read
  // that a newer one replaced still answers its own caller, but never puts its older result back.
- async function run(key,compute,{signal,cache=true,refresh=false,priority=false}={}){
+ async function run(key,compute,{signal,cache=true,refresh=false,priority=false,joinOnly=false}={}){
   const hit=cache&&!refresh&&results.get(key);
   if(hit&&hit.until>now()){cached++;return hit.value;}
   const running=!refresh&&inflight.get(key);
   if(running){shared++;return running;}
+  // A continuation must never start another build if the first failed or expired.
+  if(joinOnly)throw Object.assign(new Error('This report is no longer available. Press Refresh reports to load it again.'),{status:409});
   const job=(async()=>{
    await acquire(signal,priority);
    try{const value=await compute();served++;if(cache&&inflight.get(key)===job)remember(key,value);return value;}

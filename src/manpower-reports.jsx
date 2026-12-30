@@ -1,3 +1,4 @@
+import {fetchRegister} from './fetch-register.mjs';
 import {compareShiftLabels,isSiteName,shiftChoiceLabel,siteChoices} from '../shared/report-filter-options.mjs';
 import './log-book-readability.css';
 import {compactLogBookLabel} from '../shared/log-book-labels.mjs';
@@ -759,7 +760,8 @@ export default function ManpowerReports({session,reportId='manpower',onSelect,Re
  const lastRefresh=useRef(refresh);
  useEffect(()=>{
   const controller=new AbortController();const fresh=otTab&&lastRefresh.current!=null&&lastRefresh.current!==refresh;lastRefresh.current=refresh;setError('');setData(null);if(!valid||sheetCheck){setBusy(false);return ()=>controller.abort();}setBusy(true);
-  fetch(source+(fresh?'&fresh=1':''),{headers:{Authorization:`Bearer ${session.token}`},signal:controller.signal}).then(async response=>{const payload=await response.json().catch(()=>{throw Error(cutOffAnswer(response));});if(!response.ok)throw Error(payload.error||'Unable to load saved manpower records.');return payload;}).then(payload=>{if(!controller.signal.aborted){setData({query,payload});if(attendanceRead)setOptions(current=>({...current,sites:registerSites(payload)}));else setOptions(payload.options);}}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setBusy(false);});
+  const request={headers:{Authorization:`Bearer ${session.token}`},signal:controller.signal};
+  (register?fetchRegister(source,request):fetch(source+(fresh?'&fresh=1':''),request)).then(async response=>{const payload=await response.json().catch(()=>{throw Error(register&&!response.ok?'Attendance request interrupted ('+response.status+'). Press Refresh reports to check again.':cutOffAnswer(response));});if(!response.ok)throw Error(payload.error||'Unable to load saved manpower records.');return payload;}).then(payload=>{if(!controller.signal.aborted){setData({query,payload});if(attendanceRead)setOptions(current=>({...current,sites:registerSites(payload)}));else setOptions(payload.options);}}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setBusy(false);});
   return()=>controller.abort();
  },[query,attendanceRead,session.token,refresh,valid,sheetCheck]);
  // The public holidays of the register's dates (owner, 3 Dec 2026): PH / PH-P as the Final Attendance Roster pays them.

@@ -38,12 +38,12 @@ export function batchSignatures(batches){
  return out;
 }
 // The live signature of every saved site-day (card site as written) in the dates, with its batches.
-export async function cardSignatures(client,{from,to},sites,batches){
- const {rows}=await activeBookReader(client).query(`SELECT site,book_date::text AS date,count(*)::int AS n,sum(id)::text AS ids,sum(revision)::text AS revs
+export async function cardSignatures(client,{from,to},sites,batches,{includeIds=false}={}){
+ const {rows}=await activeBookReader(client).query(`SELECT site,book_date::text AS date,count(*)::int AS n,sum(id)::text AS ids,sum(revision)::text AS revs${includeIds?",string_agg(id::text,',') AS card_ids":''}
   FROM mis_log_books WHERE book_type IN ('vehicle','equipment','lmv','dlb') AND deleted_at IS NULL AND book_date>=$$2026-11-01$$
   AND book_date BETWEEN $1 AND $2 AND ($3::text[] IS NULL OR site=ANY($3::text[])) GROUP BY site,book_date`,[from,to,sites]);
  const ofBatches=batchSignatures(batches),out=new Map();
- for(const r of rows)out.set(dayKey(r.site,r.date),{site:r.site,date:r.date,count:r.n,signature:`${r.n}:${r.ids}:${r.revs}|${ofBatches.get(siteDay(r.site,r.date))||''}`});
+ for(const r of rows)out.set(dayKey(r.site,r.date),{site:r.site,date:r.date,count:r.n,...(includeIds?{cardIds:r.card_ids}:{}),signature:`${r.n}:${r.ids}:${r.revs}|${ofBatches.get(siteDay(r.site,r.date))||''}`});
  return out;
 }
 // The card fields of the listed site-days (card site as written), read live from the log books.
@@ -99,14 +99,18 @@ export async function lockedDayCards(client,{from,to},{sites,locked,signatures,u
 // no batch, and Site Sheet vs Trip Card and Trip Card vs Bio-punch filter by it. Same cards as lockedDayCards reads.
 export async function dayCardBatchesText(client,days){
  if(!days.length)return '{}';
+ // The register has already checked active ownership, dates and site access in
+ // cardSignatures in this repeatable-read transaction. Look up just those IDs
+ // in both entry tables. Keep bigint IDs as text throughout.
+ const ids=days.every(d=>d.cardIds)?'{'+days.map(d=>d.cardIds).join(',')+'}':null;
  const dates=days.map(d=>d.date).sort();
  const args=[days.map(d=>d.site),days.map(d=>d.date),dates[0],dates.at(-1)];
  const read=async table=>{try{const {rows:[row]}=await activeBookReader(client).query(`SELECT COALESCE(json_object_agg(x.id,x.batches),'{}')::text AS links FROM (
   SELECT e.logbook_id::text AS id,jsonb_agg(jsonb_build_object('id',b.id,'name',b.name,'closed_at',b.closed_at) ORDER BY b.id) AS batches
-  FROM ${table} e JOIN mis_vlb_batches b ON b.id=e.batch_id JOIN mis_log_books l ON l.id=e.logbook_id
-  WHERE b.archived_at IS NULL AND b.deleted_at IS NULL AND l.book_type IN ('vehicle','equipment','lmv','dlb') AND l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$
-  AND l.book_date BETWEEN $3 AND $4 AND (l.site,l.book_date) IN (SELECT want.site,want.book_date FROM unnest($1::text[],$2::date[]) AS want(site,book_date))
-  GROUP BY e.logbook_id) x`,args);return JSON.parse(row?.links||'{}');}catch(error){if(table==='mis_dlb_batch_entries'&&error.code==='42P01')return {};throw error;}};
+  FROM ${table} e JOIN mis_vlb_batches b ON b.id=e.batch_id ${ids?'':'JOIN mis_log_books l ON l.id=e.logbook_id'}
+  WHERE b.archived_at IS NULL AND b.deleted_at IS NULL AND ${ids?'e.logbook_id=ANY($1::bigint[])':`l.book_type IN ('vehicle','equipment','lmv','dlb') AND l.deleted_at IS NULL AND l.book_date>=$$2026-11-01$$
+  AND l.book_date BETWEEN $3 AND $4 AND (l.site,l.book_date) IN (SELECT want.site,want.book_date FROM unnest($1::text[],$2::date[]) AS want(site,book_date))`}
+  GROUP BY e.logbook_id) x`,ids?[ids]:args);return JSON.parse(row?.links||'{}');}catch(error){if(table==='mis_dlb_batch_entries'&&error.code==='42P01')return {};throw error;}};
  return JSON.stringify({...await read('mis_vlb_batch_entries'),...await read('mis_dlb_batch_entries')});
 }
 

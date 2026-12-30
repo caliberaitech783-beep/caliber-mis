@@ -121,6 +121,12 @@ test('the batches of the read cards and the masters come as text with what the r
  const links=JSON.parse(await dayCardBatchesText(client,[{site:SITE,date:D10}]));
  assert.deepEqual(Object.keys(links),[String(a)],'only cards of the listed days, and no archived batch');
  assert.deepEqual(links[String(a)].map(x=>x.name),[D10+' S1',D10+' S2'],'in batch order');
+ const signed=await cardSignatures(client,{from:D10,to:D11},null,[],{includeIds:true});
+ const queries=[];
+ const fast=await dayCardBatchesText({query:(sql,args)=>{queries.push(sql);return client.query(sql,args);}},[...signed.values()].filter(d=>d.date===D10));
+ assert.deepEqual(JSON.parse(fast),links);
+ assert.ok(queries.some(sql=>sql.includes('ANY($1::bigint[])')));
+ assert.ok(!queries.some(sql=>sql.includes('JOIN mis_log_books')));
  assert.equal(await dayCardBatchesText(client,[]),'{}');
  await db.query("INSERT INTO master_records(master_name,record_data) VALUES('Employee master',$1::jsonb),('Equipment master',$2::jsonb),('ERP Employee master',$3::jsonb),('Other master',$4::jsonb)",
   [JSON.stringify({id:'old',caliberId:'101',name:'Driver One'}),JSON.stringify({door:'V1',group:'Tipper'}),JSON.stringify({caliberId:'102'}),JSON.stringify({x:1})]);
