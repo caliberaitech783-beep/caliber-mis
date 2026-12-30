@@ -205,6 +205,8 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
   // The approved salary increment arrears paid in the month (caliber-hr server/salary-increments.mjs), for Salary Processing.
   incrementArrears:month=>read('increment-arrears?'+new URLSearchParams({month})),
   claimIncrementArrears,
+  // Which sites' headcount the RHR has passed for the month (caliber-hr server/salary-reconciliation.mjs), for the stop of Salary Processing.
+  salaryReconciliation:month=>read('salary-reconciliation?'+new URLSearchParams({month})),
   sendLoanRecoveries,
   sendSiteMove,
   sendBatchEvent,
