@@ -1,3 +1,4 @@
+import {fetchRegister} from '../src/fetch-register.mjs';
 import {TableSmartPrint} from './helpers/smart-print-stub.mjs';
 import {SortableHeader,sortRowsBlanksLast} from './helpers/sortable-table-stub.mjs';
 import {isDeletableScanCard,isAbortableScanCard} from '../src/scan-card-deletion-selection.mjs';
@@ -709,6 +710,7 @@ test('Attendance Batch-wise and Month-wise offer every site of their own read in
   for(const reportId of ['attendance-batch','attendance-month']){
     const effects=[],asked=[];
     const scope={OPERATIONAL_START:'2026-11-01',AttendanceRegister:()=>null,useEffect:run=>{effects.push(run);},fetch:async url=>{asked.push(url);return {ok:true,json:async()=>payload};}};
+    scope.fetchRegister=(url,options)=>fetchRegister(url,options,scope.fetch,0);
     // Shifts listed by another tab stay as they were: only the Site list is the register's own.
     const view=await component('manpower-reports.jsx','ManpowerReports',scope,[filters,null,'',false,0,{shifts:['S1']}]);
     const props={session:{token:'test'},reportId,onSelect:()=>{}};
@@ -716,7 +718,7 @@ test('Attendance Batch-wise and Month-wise offer every site of their own read in
     const offered=()=>nodes(siteBox(),'option').map(option=>option.props.value);
     assert.deepEqual(offered(),[''],reportId+': only All until the report has been read');
     effects[0]();
-    for(let turn=0;turn<10;turn++)await Promise.resolve();
+    await new Promise(resolve=>setTimeout(resolve,0));
     assert.match(asked[0],/^\/api\/reports\/manpower\/attendance\?/,reportId+' uses the lighter read');
     assert.deepEqual(offered(),['','Bina OC','Jayant OC','Sasti OC'],reportId+': each site once, by name, no "-"');
     assert.deepEqual(view.slots[5].shifts,['S1']);
