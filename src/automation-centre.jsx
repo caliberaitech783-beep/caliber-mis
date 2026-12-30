@@ -5,6 +5,7 @@ import AutomationChannelDialog from './automation-channel-dialog.jsx';
 import ShiftReportPeople from './shift-report-people.jsx';
 import {SortableHeader,sortRows,nextSort} from './sortable-table.jsx';
 import './automation-centre.css';
+import {isMisAdministrator} from '../shared/mis-admin-access.mjs';
 
 const TABS=['Overview','Rules','Messages sent','Equipment mismatch settings','Speed report people','Shift report people'];
 const stamp=value=>value?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(value)).replace(/\//g,'-').replace(',',''):'';
@@ -26,6 +27,39 @@ const timeValue=value=>{const time=Date.parse(value||'');return Number.isNaN(tim
 const automationValue=(row,key)=>CHANNEL_KEYS.includes(key)?channelText(row.channels?.[key]):key==='countedFrom'||key==='lastSentAt'?timeValue(row[key]):row[key];
 
 export default function AutomationCentre({session,onOpenPage}){
+ return isMisAdministrator(session)?<AdminAutomationCentre session={session} onOpenPage={onOpenPage}/>:<MyChannels key={session.token} token={session.token}/>;
+}
+
+function MyChannels({token}){
+ const [channels,setChannels]=useState(null),[error,setError]=useState(false),[revision,refresh]=React.useReducer(n=>n+1,0);
+ useEffect(()=>{
+  const controller=new AbortController();
+  const onReturn=()=>{if(document.visibilityState==='visible')refresh();};
+  document.addEventListener('visibilitychange',onReturn);
+  setError(false);
+  setChannels(null);
+  fetch('/api/automation-centre/my-channels',{signal:controller.signal,cache:'no-store',headers:{Authorization:'Bearer '+token}})
+   .then(response=>{if(!response.ok)throw new Error();return response.json();})
+   .then(data=>{if(!controller.signal.aborted)setChannels(data.channels);})
+   .catch(()=>{if(!controller.signal.aborted)setError(true);});
+  return ()=>{controller.abort();document.removeEventListener('visibilitychange',onReturn);};
+ },[token,revision]);
+ return <section className="panel automation-centre">
+  <header className="automation-head"><div><h1>Telegram/WhatsApp Automation Centre</h1>
+   <p>Open your site's Join link, then select Join in Telegram to receive shift reports.</p></div>
+   <button type="button" onClick={refresh}>Refresh current view</button></header>
+  <h2>One Telegram channel per site</h2>
+  {error?<p role="alert">Could not load your channels. Please refresh this view.</p>
+   :!channels?<p role="status">Loading channels…</p>
+   :!channels.length?<p>No reporting site is assigned to your login. Ask your MIS administrator to check your site assignment.</p>
+   :<div className="automation-table"><table style={{minWidth:0}}><thead><tr><th>Site</th><th>Linked channel</th></tr></thead>
+    <tbody>{channels.map(({site,joined,inviteLink})=><tr key={site}><td>{site}</td>
+     <td>{joined?'✓ Already joined':inviteLink?<a href={inviteLink} target="_blank" rel="noreferrer">Join link</a>:'Link unavailable. Contact MIS.'}</td>
+    </tr>)}</tbody></table></div>}
+ </section>;
+}
+
+function AdminAutomationCentre({session,onOpenPage}){
  // A25 people (16 Nov 2026): Pulse-II logins or mobile numbers who get the speed report besides the owner.
  const [people,setPeople]=useState(null),[peopleText,setPeopleText]=useState('');
  const [channelRow,setChannelRow]=useState(null);
