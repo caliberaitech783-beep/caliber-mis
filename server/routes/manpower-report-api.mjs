@@ -638,9 +638,10 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    let steps=null;
    const wait=!hr&&!sheet&&!otPay&&!req.fresh&&req.headers?.['x-register-wait'];
    const polling=wait==='start'||wait==='continue';
-   const watch=readTimes.start();
+   const queued=polling?readTimes.start():null;
    const job=lane.run(sheet?reportKey('manpower-attendance',req,{sheet}):reportKey(hr?'hr-attendance':'manpower-attendance',req),async()=>{
-   watch.mark('queue');
+   const watch=queued||readTimes.start();
+   queued?.mark('queue');
    // claims: the dates of the HR feed this read has taken on to build (see buildingDays); a read that fails gives them up.
    // flights: the weeks of the register this read has taken on to build (see buildingWeeks); given up if it fails.
    let client,building=null,claims=[];const flights=[];
