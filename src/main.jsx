@@ -11824,7 +11824,7 @@ function App() {
     .some((role)=>REQUEST_CORRECTION_MANAGER_ROLES.includes(role));
   const adminOnlyPages=new Set([...adminNav.map(([name])=>name),'Admin locks','Full Backup','Database']);
   const canOpenAdminPage = (name) => {
-    if(name==='Employee Current Location')return Boolean(session?.token);
+    if(['Employee Current Location','Automation Centre'].includes(name))return Boolean(session?.token);
     // A Form Master is part of the employee lists: whoever may open Employee Master may open it.
     if(name==='A Form Master')return canOpenAdminPage('Employee master');
     // Caliber ID Re-check: the people who scan and enter cards, and whoever keeps Employee Master (shared/mis-application-access.mjs).
@@ -11856,7 +11856,7 @@ function App() {
     if(name==='Fleet reconciliation')return canOpenAdminPage('Dashboard');
     if(name==='Capacity master')return isMisAdministrator(session)&&canOpenAdminPage('Equipment master');
     if(name==='Batch reopening approvals')return correctionApprovalAccess;
-    if(['Full Backup','Database','Automation Centre','Tab Usage'].includes(name))return isMisAdministrator(session);
+    if(['Full Backup','Database','Tab Usage'].includes(name))return isMisAdministrator(session);
     if(name==='Scan Backup'||name==='Deletion')return isAdministrator&&(!session?.permissions?.separateMisCredentials||misPageAllowed(session,name,responsiveMobile?'mobile':'desktop'));
     if(session?.permissions?.separateMisCredentials)return misPageAllowed(session,name,responsiveMobile?"mobile":"desktop");
     if(['Trip Card Bulk Scan','Job Card Bulk Scan','LMV Scan','VLB Reports','ELB Reports'].includes(name))return isAdministrator;
@@ -12373,7 +12373,9 @@ function App() {
   if (session.role === "normal" && !["HR User","HR Manager"].includes(session.assignedRole))
     return (
       <RequestShiftProvider token={session.token} requests={requests}>
-        <div className="panel"><button type="button" onClick={()=>setEmployeeLocationOpen(true)}>Employee Current Location</button></div>
+        <div className="panel"><button type="button" onClick={()=>setEmployeeLocationOpen(true)}>Employee Current Location</button>
+          <button type="button" onClick={()=>selectMenu('Automation Centre')}>Telegram/WhatsApp Automation Centre</button></div>
+        {active==='Automation Centre'&&<React.Suspense fallback={<p role="status">Loading channels...</p>}><AutomationCentre session={session}/></React.Suspense>}
         {employeeLocationOpen&&<Modal title="Employee Current Location" close={()=>setEmployeeLocationOpen(false)}><EmployeeCurrentLocation session={session}/></Modal>}
         {isSessionViewOnlyUser(session)&&<div className="panel"><button type="button" onClick={()=>selectMenu('User Sessions')}>Admin · User Sessions</button></div>}
         {isSessionViewOnlyUser(session)&&active==='User Sessions'&&<Modal title="User Sessions" close={()=>selectMenu('Dashboard')}><UserSessionsPage session={session}/></Modal>}

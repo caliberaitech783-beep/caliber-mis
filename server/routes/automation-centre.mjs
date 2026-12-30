@@ -2,6 +2,7 @@ import {AUTOMATIONS,AUTOMATION_KEYS,automationRows} from '../rules/automation-ca
 import {readAutomationSwitches,writeAutomationSwitch} from '../services/automation-switches.mjs';
 import {readMismatchSettings,writeMismatchSettings} from './equipment-pulse-mismatch.mjs';
 import {readHealthReportPeople,writeHealthReportPeople,healthReportPeopleCheck} from '../services/health-report-people.mjs';
+import {managerSiteSelection,reportScopeIncludesSite,userSiteScope} from '../../shared/region-scope.mjs';
 import {parseShiftReportSheets,siteChannelKey,siteChannelName,shiftReportSites} from '../../shared/shift-report-summary.mjs';
 import {lockDeadlineCsv} from '../../shared/shift-lock-deadline.mjs';
 import {readShiftReportPeople,writeShiftReportPeople,shiftReportPeopleCheck,shiftReportChannels} from '../services/shift-report-summary.mjs';
@@ -80,7 +81,7 @@ export function createAutomationCentre({pool,context,ensureSchema=async()=>{},lo
  return {overview,rollUp,counts,start,stop,ensure};
 }
 
-export function registerAutomationCentre(app,{pool,requireSession,requireAdministrator,centre,mismatchWorker=null,scanBatchReporter=null,healthReporter=null,misTelegram=null,exchangeFilingWatch=null,shiftReporter=null,lockDeadline=null,ownerLogins=null}){
+export function registerAutomationCentre(app,{pool,currentUserRecord,requireSession,requireAdministrator,centre,mismatchWorker=null,scanBatchReporter=null,healthReporter=null,misTelegram=null,exchangeFilingWatch=null,shiftReporter=null,lockDeadline=null,ownerLogins=null}){
  const guard=[requireSession,requireAdministrator];
  const people=async settings=>mismatchWorker?.recipientCheck?mismatchWorker.recipientCheck(settings).catch(()=>null):null;
  app.get('/api/automation-centre',...guard,async(req,res,next)=>{try{req.audit=false;const settings=await readMismatchSettings(pool);res.set('Cache-Control','private, no-store').json({...await centre.overview(),mismatchSettings:settings,recipientCheck:await people(settings)});}catch(e){next(e);}});
@@ -172,6 +173,24 @@ export function registerAutomationCentre(app,{pool,requireSession,requireAdminis
  }));
  // A37 Shift wise report summary (27 Dec 2026): the people list from the team's Excel, one Telegram channel per site,
  // and a sample to the administrator's own Telegram. The Audit Trail keeps counts only, never a name or a number.
+ app.get('/api/automation-centre/my-channels',requireSession,channelRoute(async(req,res)=>{
+  req.audit=false;
+  // Match by login only. A similar employee name or a report region cannot grant invites.
+  const record=await currentUserRecord({login:req.session.login});
+  const profile=Object.keys(record).length?record:{...req.session.permissions,...req.session};
+  const scope=userSiteScope(profile);
+  if(!scope.sites.length)scope.sites=managerSiteSelection(profile.managerSites);
+  const sites=shiftReportSites().filter(({site})=>Array.isArray(scope?.sites)&&reportScopeIncludesSite(scope,site));
+  const linked=sites.length?await readAutomationChannels(pool):{};
+  const member=joinedBy(req);
+  const channels=await Promise.all(sites.map(async({site})=>{
+   const entry=linked[siteChannelKey(site)];
+   if(!entry||entry.lostAt)return {site,joined:false,inviteLink:''};
+   const joined=await member(entry.chatId).catch(()=>false);
+   return {site,joined,inviteLink:joined?'':entry.inviteLink};
+  }));
+  res.json({channels});
+ }));
  const shiftView=async(req,people,extra={})=>({check:await shiftReportPeopleCheck(pool,people),channels:await shiftReportChannels(pool,{joined:joinedBy(req)}),...extra});
  const shiftSite=req=>{const site=String(req.body?.site??''),found=shiftReportSites().find(entry=>entry.site===site);
   if(!found)throw Object.assign(Error('Choose a site from the list.'),{status:400});return found.site;};

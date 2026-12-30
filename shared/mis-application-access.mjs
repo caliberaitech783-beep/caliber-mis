@@ -52,8 +52,8 @@ export function misPageAllowed(session,page,view){
  if(page==='Salary Tracker')return true;
  if(page==='Caliber ID Re-check')return ['Vehicle Log Book','Equipment Log Book','Trip Card Bulk Scan','Job Card Bulk Scan','Employee master'].some(name=>misPageAllowed(session,name,view));
  if(page==='Batch reopening approvals')return session.role==='super'&&session.permissions.adminLevel==='Manager'&&managerRoleSelection(session.permissions.managerRoles?.length?session.permissions.managerRoles:session.permissions.managerRole).includes('Project Manager');
- if(['Tickets','Telegram Integration'].includes(page))return true;
- if(MIS_ADMIN_PAGES.includes(page)||page==='Automation Centre')return isMisAdministrator(session);
+ if(['Tickets','Telegram Integration','Automation Centre'].includes(page))return true;
+ if(MIS_ADMIN_PAGES.includes(page))return isMisAdministrator(session);
  if(page==='Create VLB Batch')return ['Vehicle Log Book','Equipment Log Book'].some(name=>misPageAllowed(session,name,view));
  if(['LMV Log Book','LMV Manual','LMV Scan'].includes(page))return misPageAllowed(session,page==='LMV Scan'?'Trip Card Bulk Scan':'Vehicle Log Book',view);
  page=page==='VLB Reports'?'Trip Card Bulk Scan':page==='ELB Reports'?'Job Card Bulk Scan':page==='Saved VLB'?'Vehicle Log Book':page==='Saved ELB'?'Equipment Log Book':page;
@@ -95,6 +95,7 @@ export function misRequestAllowed(session,req){
  if(route.startsWith('/api/mis-telegram/'))return isMisAdministrator(session)&&((read&&route==='/api/mis-telegram/settings')||(req.method==='PUT'&&route==='/api/mis-telegram/settings')||(req.method==='POST'&&route==='/api/mis-telegram/test')
   // 16 Nov 2026: "Send sample release approval" and the list of who has connected Telegram were refused to the owner's MIS login.
   ||(req.method==='POST'&&route==='/api/mis-telegram/test-release-approval')||(read&&route==='/api/mis-telegram/links'));
+ if(route==='/api/automation-centre/my-channels')return read;
  if(route==='/api/automation-centre')return read&&isMisAdministrator(session);
  if(route==='/api/automation-centre/equipment-mismatch'||route==='/api/automation-centre/switch')return req.method==='PUT'&&isMisAdministrator(session);
  if(route==='/api/automation-centre/health-report/people')return (read||req.method==='PUT')&&isMisAdministrator(session);

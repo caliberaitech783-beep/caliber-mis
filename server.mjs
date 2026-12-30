@@ -8512,7 +8512,7 @@ app.get('/api/diagnostics/speed-test',requireSession,requireMisAdministrator,asy
 // people of the site and its region (server/services/shift-report-summary.mjs). Live server only; MIS_SHIFT_REPORT=off stops it.
 const shiftReporter=createShiftReporter({pool,readBreakdowns:()=>logBooks.readBreakdownRows('system'),drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
 const lockDeadline=createLockDeadline({pool,drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)});
-registerAutomationCentre(app,{pool,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram,exchangeFilingWatch,shiftReporter,lockDeadline,ownerLogins:()=>ownerTelegramLogins(pool)});
+registerAutomationCentre(app,{pool,currentUserRecord,requireSession,requireAdministrator:requireMisAdministrator,centre:automationCentre,mismatchWorker:equipmentMismatch,scanBatchReporter,healthReporter,misTelegram,exchangeFilingWatch,shiftReporter,lockDeadline,ownerLogins:()=>ownerTelegramLogins(pool)});
 scheduleBackgroundStart(()=>automationCentre.start(),180000);
 // Equipment alias OTP rule (EQUIPMENT_ALIAS_OTP): aliases saved on a reviewer's choice alone go back to pending once the rule is on; weekly mapping summary to the approver and the MIS managers.
 if(aliasOtpEnabled())scheduleBackgroundStart(()=>demoteUnapprovedAliases(pool).catch(e=>console.error('Alias demotion failed:',e?.message||e)),60000);
