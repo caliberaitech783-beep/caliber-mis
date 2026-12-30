@@ -1,4 +1,5 @@
 import {activeBookReader} from '../../shared/active-log-books.mjs';
+import {waitForRegister} from '../services/register-wait.mjs';
 import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
@@ -635,11 +636,15 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    if(!hr&&!req.warm&&!req.quiet)scopes?.note(req.logBookScope?.sites??null);
    // steps: where this read's time went (server/services/attendance-read-times.mjs); none when another read's answer is shared.
    let steps=null;
-   const body=await lane.run(sheet?reportKey('manpower-attendance',req,{sheet}):reportKey(hr?'hr-attendance':'manpower-attendance',req),async()=>{
+   const wait=!hr&&!sheet&&!otPay&&!req.fresh&&req.headers?.['x-register-wait'];
+   const polling=wait==='start'||wait==='continue';
+   const watch=readTimes.start();
+   const job=lane.run(sheet?reportKey('manpower-attendance',req,{sheet}):reportKey(hr?'hr-attendance':'manpower-attendance',req),async()=>{
+   watch.mark('queue');
    // claims: the dates of the HR feed this read has taken on to build (see buildingDays); a read that fails gives them up.
    // flights: the weeks of the register this read has taken on to build (see buildingWeeks); given up if it fails.
    let client,building=null,claims=[];const flights=[];
-   const watch=readTimes.start(),about={feed:hr?'hr':'register',days:Math.round((Date.parse(filters.to)-Date.parse(filters.from))/86400000)+1,cut:Boolean(cutSite),only:Boolean(only)};
+   const about={feed:hr?'hr':'register',days:Math.round((Date.parse(filters.to)-Date.parse(filters.from))/86400000)+1,cut:Boolean(cutSite),only:Boolean(only)};
    try{
    // Who punched (machine and imported), read once for the whole range before a database connection is held (HR Pulse
    // is waited for at most a few seconds); a failed read counts no punch.
@@ -668,7 +673,7 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    // Only locked site-days are read (the rest is left out of the report anyway): from the stored locked days where a
    // stored day still matches its cards and batches, the rest live. See server/services/attendance-day-store.mjs.
    watch.mark('batches');
-   const locked=lockedSiteDays(shifts,batches),signatures=await cardSignatures(client,{from:filters.contextFrom,to:filters.contextTo},sites,batches);
+   const locked=lockedSiteDays(shifts,batches),signatures=await cardSignatures(client,{from:filters.contextFrom,to:filters.contextTo},sites,batches,{includeIds:!hr});
    watch.mark('signatures');
    // One week of cards at a time from the same snapshot (each with its adjoining days), so a month of every site
    // neither reaches the card read limit nor sits in memory at once. Every week sees the whole range's batches,
@@ -902,7 +907,9 @@ export function registerManpowerReports(app,{pool,protect,ensureBooks,withHandov
    // fresh (Site Sheet vs Trip Card right after an OTP change, 6 Dec 2026): the lane keeps a finished answer 15 seconds and
    // lets the same request join a read already running. Such an answer was read before the change and would put the
    // changed line back on the screen. A fresh read does neither, and its answer takes their place.
-   },req.fresh?{refresh:true}:undefined);
+   },req.fresh?{refresh:true}:polling?{priority:filters.from===filters.to,joinOnly:wait==='continue'}:undefined);
+   const body=polling?await waitForRegister(job):await job;
+   if(polling&&body===null)return res.set('Cache-Control','private, no-store').status(202).json({pending:true});
    if(steps?.header)res.set('Server-Timing',steps.header);
    res.set('Cache-Control','private, no-store').type('application/json').send(body);
   }catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}
