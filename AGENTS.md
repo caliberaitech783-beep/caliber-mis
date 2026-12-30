@@ -1,3 +1,16 @@
+# Salary Processing: a site's salary is saved only after its headcount is passed in HR Pulse (30 December 2026)
+
+Owner, 30 December 2026, after HR Pulse got Payroll Management › Salary Headcount Reconciliation (caliber-hr `server/salary-reconciliation.mjs`: last month's paid people matched with this month's roster, the Site HR gives every difference a reason, the RHR of the region passes the site; his words there: "than only should process for new salary"): "now build the stop in Pulse-II salary processing".
+
+- **The stop** (`save` in `server/routes/salary.mjs`): a salary sheet of a site and month (HPC or Non-HPC) is refused (409, naming HR Pulse's page and whether the Site HR or the RHR is awaited) until HR Pulse answers that the site is passed for that month. The sheet still opens and is worked out; only Save is refused. The sheet and the readiness answer carry `hrHeadcount` {connected, stop, problem, status}; the page shows the stop in red above the sheet (`src/salary-processing.jsx`).
+- **Asked of HR Pulse** (`server/routes/salary-hr-headcount.mjs`, `salaryReconciliation` of `hr-employee-sync.mjs`): `GET /api/integrations/mis/salary-reconciliation?month=`, every site of the month in one answer, kept 20 seconds. So a pass or an "Open again" in HR Pulse counts here within 20 seconds.
+- **Never stopped** (`shared/salary-hr-headcount.mjs`): a site HR Pulse does not reconcile (only the seven mines, found by `headcountSiteCode`, kept as caliber-hr's `hrSiteCode`); a month before HR Pulse's first month (its answer says `needed: false`; the first is December 2026); HR Pulse not connected (no `HR_SYNC_KEY`).
+- **HR Pulse not answering**: the save waits (503, "Save again in a minute"), as it does for the loans and the increment arrears. It is never let through.
+- **Switch**: the server setting `SALARY_HEADCOUNT_STOP=off` takes the stop off without a release. It is for the case that HR Pulse's page cannot be used; set it only on the owner's word.
+- **Not stopped**: a salary re-run with OTP (`salary-rerun.mjs`) of a sheet already saved, the Director's approval and the bank file. Not asked.
+- HR Pulse's own Salary Processing page is a copy of this screen: the server refuses its save with the same words, but the red notice above the sheet shows there only after the copy is refreshed.
+- Checked by `test/salary-hr-headcount.test.mjs` (the rules, the read, and a save on PGlite). Not tried against the live HR Pulse.
+
 # A tipper's own breakdown in Pulse is not a trip gap (29 December 2026)
 
 User (MIS), 29 December 2026, with "V-807_Breakdown_vs_Trip_Gap.docx" (Dudhichua East OB, 28-12-26 Shift B, trip card 404: trip 4 unloaded 3:06 PM, breakdown in Pulse 4:01 to 5:14 PM, trip 5 loaded 5:51 PM; the card showed GAP UL→L 165 while 73 of those minutes were already BD hours): "Please analyze and Check", "Is there any same issue in the system", then "If there is issue in the system then please fix it". The same counting was found in seven places; the owner was not asked apart.

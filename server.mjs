@@ -107,6 +107,7 @@ import {createSalaryBank,registerSalaryBank} from './server/routes/salary-bank.m
 import {createSalaryNotices} from './server/routes/salary-notices.mjs';
 import {createSalaryHrLoans} from './server/routes/salary-hr-loans.mjs';
 import {createSalaryHrIncrements} from './server/routes/salary-hr-increments.mjs';
+import {createSalaryHrHeadcount} from './server/routes/salary-hr-headcount.mjs';
 import {registerLocalDocumentScanning} from './server/routes/local-document-scanning.mjs';
 import {createLocalCardArchive,scanArchiveConfig} from './server/services/scan-card-archive.mjs';
 import {registerBulkCardScanning} from './server/routes/bulk-card-scanning.mjs';
@@ -8377,7 +8378,9 @@ salaryNotices.start();
 // Director's approval deducted goes back to it through a queue (server/routes/salary-hr-loans.mjs). Started once HR's connection exists below.
 const salaryHrLoans=createSalaryHrLoans({pool,live:isLiveSlot(),hr:{configured:()=>hrEmployeeSync.configured(),loanDues:month=>hrEmployeeSync.loanDues(month),sendLoanRecoveries:body=>hrEmployeeSync.sendLoanRecoveries(body)}});
 const salaryHrIncrements=createSalaryHrIncrements({hr:{configured:()=>hrEmployeeSync.configured(),incrementArrears:month=>hrEmployeeSync.incrementArrears(month)}});
-const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans,hrIncrements:salaryHrIncrements,payLists});
+// The headcount stop (owner, 30 Dec 2026): a site's salary sheet is saved only once its headcount is passed in HR Pulse.
+const salaryHrHeadcount=createSalaryHrHeadcount({hr:{configured:()=>hrEmployeeSync.configured(),salaryReconciliation:month=>hrEmployeeSync.salaryReconciliation(month)}});
+const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans,hrIncrements:salaryHrIncrements,hrHeadcount:salaryHrHeadcount,payLists});
 registerSalary(app,{salary,requireSession});
 // Finance bank file and release bank file, payroll steps 11 and 13 (owner, 29 Nov 2026): one line per salary to be paid, written at the
 // Director's approval and at a release from the hold salary ledger; Finance exports them, matched to what was approved (shared/salary-bank.mjs).

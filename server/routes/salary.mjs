@@ -36,6 +36,7 @@ import {checkMasterLine,checkBankLine,masterProblem,bankProblem,checkAdjustment,
  designationKey,checkRule,builtMaster,sameMaster,sitePtState,arrearsFor,monthsBetween,SCHEMES,RUN_SCHEME_LABEL,runScheme,personScheme,schemeReadiness} from '../../shared/salary-calc.mjs';
 import {withHrLoans,typedAdvanceRefusal,HR_LOANS_LABEL} from '../../shared/salary-hr-loans.mjs';
 import {withHrIncrementArrear,HR_INCREMENTS_LABEL} from '../../shared/salary-hr-increments.mjs';
+import {headcountStop,HR_HEADCOUNT_LABEL} from '../../shared/salary-hr-headcount.mjs';
 
 export const SALARY_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_salary_master(employee_number TEXT PRIMARY KEY,employee_name TEXT NOT NULL DEFAULT '',scheme TEXT NOT NULL CHECK(scheme IN ('HPC','FIX','SITE')),
@@ -113,7 +114,7 @@ const RUN_COLUMNS='id,calc_no,site_key,site,month,scheme,pay_date::text AS pay_d
 // hrIncrements: HR Pulse's salary increment arrears (server/routes/salary-hr-increments.mjs; owner, 9 Dec 2026): arrears(month)
 // gives the month's approved arrears by employee number, paid in the Arrear column (shared/salary-hr-increments.mjs).
 // payLists.forSite(site) → {noPh,messExempt}: the employee numbers on the site's No-PH list and Mess exemption list (server/routes/pay-lists.mjs).
-export function createSalary({pool,roster,approvers=async()=>[],finance=async()=>[],readIndex=readAFormPeople,notices=null,now=()=>Date.now(),hrDetails=null,hrLoans=null,hrIncrements=null,payLists=null}){
+export function createSalary({pool,roster,approvers=async()=>[],finance=async()=>[],readIndex=readAFormPeople,notices=null,now=()=>Date.now(),hrDetails=null,hrLoans=null,hrIncrements=null,hrHeadcount=null,payLists=null}){
  let schema=null;
  const ensure=()=>schema??=pool.query(SALARY_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -448,6 +449,13 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   try{return {dues:await hrLoans.dues(month),problem:''};}
   catch(error){return {dues:null,problem:`The salary advance and loan dues of ${HR_LOANS_LABEL} could not be read (${error.message}).`};}
  }
+ // The headcount stop (owner, 30 Dec 2026; shared/salary-hr-headcount.mjs): {stop (why the site's salary of the month cannot be
+ // saved, or ''), problem (HR Pulse could not be read), status}. A site HR Pulse does not reconcile is never stopped.
+ async function hrHeadcountOf(site,month){
+  if(!hrHeadcount)return {connected:false,problem:'',stop:'',status:''};
+  try{const line=await hrHeadcount.status(site,month);return {connected:line!==null,problem:'',stop:headcountStop(line,site,monthLabel(month)),status:line?.status||''};}
+  catch(error){return {connected:false,problem:`The headcount reconciliation of ${HR_HEADCOUNT_LABEL} could not be read (${error.message}).`,stop:'',status:''};}
+ }
  // HR Pulse's increment arrears of the month: {dues (Map by number, or null where HR Pulse is not connected), problem}.
  async function hrIncrementArrears(month){
   if(!hrIncrements)return {dues:null,problem:''};
@@ -618,7 +626,8 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   await allow(user,at.site);
   await ensure();
   const sheet=await roster.siteRoster({site:at.site,month}),people=sheet.locked&&Array.isArray(sheet.salary)?sheet.salary:salaryLines(sheet);
-  return sheetOf({site:at.site,month,scheme,people,locked:Boolean(sheet.locked),rosterLockedAt:sheet.lockedAt||sheet.state?.lockedAt||null});
+  const [made,headcount]=await Promise.all([sheetOf({site:at.site,month,scheme,people,locked:Boolean(sheet.locked),rosterLockedAt:sheet.lockedAt||sheet.state?.lockedAt||null}),hrHeadcountOf(at.site,month)]);
+  return {...made,hrHeadcount:headcount};
  }
  // The sheet of the given roster people, already checked for access. write false: the salary master lines are only planned
  // (as masterPeek does) and nothing is written. ignoreOtherSchemes: a person goes by the scheme on their master alone, the
@@ -689,7 +698,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    schemes[scheme]={...schemeReadiness({locked:sheet.locked,combined:runOut(combined),run:runOut(run),employees:lines.length,toPay,missing}),employees:lines.length,toPay,missing,noBank:lines.filter(l=>l.bankProblem).length};
   }
   const noScheme=sheet.problems.filter(p=>p.scheme==='NONE');
-  return {site:at.site,month,monthLabel:monthLabel(month),locked:Boolean(sheet.locked),schemes,combined:runOut(combined),
+  return {site:at.site,month,monthLabel:monthLabel(month),locked:Boolean(sheet.locked),schemes,combined:runOut(combined),hrHeadcount:sheet.hrHeadcount,
    noScheme:{withDays:noScheme.length,people:noScheme.slice(0,50).map(p=>({employeeId:p.employeeId,name:p.name,designation:p.designation,payableDays:p.payableDays}))}};
  }
  // Office HR saves the calculation of one scheme: only from a roster locked for salary, with every working person of the
@@ -703,6 +712,9 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   if(sheet.combined)throw fail(409,`${sheet.combined.calcNo} holds the salary of both schemes for ${monthLabel(month)} (saved before the split by scheme). ${OFFICE_MAY_SAVE.includes(sheet.combined.status)?'Delete it first, then save HPC and Non-HPC separately.':'It is with '+(sheet.combined.stage||sheet.combined.status)+'; the month is paid from it.'}`);
   if(sheet.problems.length)throw fail(409,`${sheet.problems.length} ${name} employee${sheet.problems.length===1?' has':'s have'} payable days but no usable salary master line. Complete the salary master first.`);
   if(!sheet.lines.length)throw fail(409,`No ${name} employee has payable days in this roster.`);
+  // The headcount stop (owner, 30 Dec 2026): no sheet of a site is saved until its headcount is passed in HR Pulse.
+  if(sheet.hrHeadcount.problem)throw fail(503,`${sheet.hrHeadcount.problem} Save again in a minute.`);
+  if(sheet.hrHeadcount.stop)throw fail(409,sheet.hrHeadcount.stop);
   // A sheet saved without HR Pulse's loans would miss their deductions: it waits until HR Pulse answers.
   if(sheet.hrLoans.problem)throw fail(503,`${sheet.hrLoans.problem} Save again in a minute.`);
   // Nor without HR Pulse's increment arrears, which would go unpaid.
