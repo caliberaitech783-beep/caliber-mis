@@ -525,3 +525,37 @@ test('a late zero-hour preview cannot hide manual entry after a BD save refusal'
  nodes(tree,n=>n.type==='button'&&n.props.children==='Retry Pulse lookup')[0].props.onClick();
  assert.equal(ui.autoSaveFailures.current.has('bd:1'),false);
 });
+
+scope.LogBookForm=()=>null;
+for(const kind of ['vehicle','equipment'])test(kind+' edits beside the original and advances only through automatic saves',()=>{
+ const app=harness('',kind);app.render();
+ const row=(id,mode='automatic-validation')=>({id,batch_id:'batch',ordinal:Number(id),status:'posted',revision:2,
+  draft:{scanSaveMode:mode},raw_fields:{},logbook_id:'book'+id,saved_revision:4,saved_data:{remark:'saved '+id}});
+ const c=app.testCapture;
+ c.setBatch({id:'batch'});c.activeRef.current='batch';
+ c.setCards([row('1'),row('2','manual'),row('3')]);c.setSelected('1');
+ c.setOptions({assets:[],employees:[],shifts:[],workOrders:[],sites:[]});
+ const button=(tree,label)=>nodes(tree,n=>n.type==='button'&&React.Children.toArray(n.props.children)[0]===label)[0];
+ button(app.render(),'Auto-saved cards').props.onClick();
+ button(app.render(),'Edit saved card').props.onClick();
+ const editor=()=>{
+  const tree=app.render();
+  assert.equal(nodes(tree,n=>n.props.className==='scan-source').length,1);
+  return nodes(tree,n=>n.type===scope.LogBookForm)[0].props;
+ };
+ const first=editor();
+ assert.equal(first.initialRecord.data.remark,'saved 1');
+ assert.equal(first.initialRecord.revision,4);
+ assert.equal(first.scanEdit,true);assert.equal(first.canSaveNext,true);
+ first.onSaved({data:{remark:'updated'},revision:5},true);
+ assert.equal(new URL(app.window.location.href).searchParams.get('card'),'3');
+ const last=editor();
+ assert.equal(last.initialRecord.id,'book3');assert.equal(last.canSaveNext,false);
+ last.onExit();
+ assert.ok(button(app.render(),'Edit saved card'));
+ c.setSelected('1');
+ button(app.render(),'Edit saved card').props.onClick();
+ assert.equal(editor().initialRecord.revision,5);
+ editor().onSaved({data:{remark:'again'},revision:6},false);
+ assert.ok(button(app.render(),'Edit saved card'));
+});

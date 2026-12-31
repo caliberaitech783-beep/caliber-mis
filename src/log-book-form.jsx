@@ -77,7 +77,7 @@ function Field({label,children,hint,wide=false,skipEnter=false,enterOrder,issue}
 
 
 
-export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,initialRecord,onSaved,inlineEdit=false,focusField,fleetReconciliation=null,ReportSection}){
+export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,initialRecord,onSaved,inlineEdit=false,scanEdit=false,canSaveNext=false,focusField,fleetReconciliation=null,ReportSection}){
 
  const lmv=kind==='lmv',vehicle=kind==='vehicle'||lmv,title=lmv?'LMV Log Book':vehicle?'Vehicle Log Book':'Equipment Log Book';
 
@@ -87,6 +87,10 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
  const [hoursRefresh,setHoursRefresh]=useState(0);
  const [editing,setEditing]=useState(true),[showDelete,setShowDelete]=useState(false),[showStatus,setShowStatus]=useState(false);
  const initialLocationFocused=useRef(false);
+ const advanceAfterSave=useRef(false);
+ useEffect(()=>{
+  if(scanEdit&&error)formRef.current?.closest('.scan-draft')?.scrollTo({top:0});
+ },[scanEdit,error,working]);
  const [registerOpen,setRegisterOpen]=useState(false);
  const formRef=useRef(null);
  // Manual entry: a machine written on the card that no Pulse door matches is paired to a Pulse record here (same alias rules and OTP as scanning).
@@ -150,8 +154,8 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
    const field=focusField==='trips'?formNode?.querySelector('.logbook-vehicle-trips'):
      [...(formNode?.querySelectorAll('.logbook-field > span[title]')||[])].find(label=>label.title===focusField)?.parentElement;
    const target=field?.querySelector('input:not([readonly]):not([type="hidden"]),select,textarea,[role="combobox"]')||formNode;
-   target?.focus();
- },[inlineEdit,editing,loading,options,focusField]);
+   if(scanEdit)target?.focus({preventScroll:true});else target?.focus();
+ },[inlineEdit,editing,loading,options,focusField,scanEdit]);
 
  const update=(key,value)=>{if(vlbBatch&&['location','bookDate'].includes(key))return;setForm(current=>({...current,[key]:value,...(!lmv&&key==='manualShift'&&['day','night'].includes(value)?{shiftHours:12}:{}),...(key==='bookDate'?{bookDateSource:'manual'}:{}),...(['bookDate','assetId','location','shiftId','shiftHours','manualShift'].includes(key)?{manualBreakdownHours:''}:{})}));setSuccess('');};
 
@@ -265,10 +269,10 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
    if(unconfirmedSave&&retry){const prior=await recover(signal);if(prior)return prior;}
    return api(`/api/log-books/${kind}${saved?'/'+saved.id:''}`,{method:saved?'PUT':'POST',signal,priority:'high',body:JSON.stringify({...equipmentValidation.draft,revision:saved?.revision,...(duplicateReason?{duplicateReason}:{})})});
   },{confirmOnly:unconfirmedSave&&!retry,recover});
-  setUnconfirmedSave(false);setSaved(result);setForm(current=>({...current,manualBreakdownHours:result.data?.manualBreakdownHours??''}));setEditing(false);setSuccess(`${result.book_no} saved successfully.`);if(!initialRecord)void loadRegister().catch(()=>setError('Saved successfully, but the register could not refresh. Reload the register to see the updated record.'));onSaved?.(result);}catch(e){
+  setUnconfirmedSave(false);setSaved(result);setForm(current=>({...current,manualBreakdownHours:result.data?.manualBreakdownHours??''}));setEditing(false);setSuccess(`${result.book_no} saved successfully.`);if(!initialRecord)void loadRegister().catch(()=>setError('Saved successfully, but the register could not refresh. Reload the register to see the updated record.'));if(scanEdit)onSaved?.(result,advanceAfterSave.current);else onSaved?.(result);}catch(e){
   if(e.details?.code==='duplicate_card'&&!duplicateReason){setWorking(false);const reason=window.prompt(e.message+'\n\nTo save an additional card for this tipper, enter the reason (at least 10 characters). Leave empty to cancel.','');if(reason&&reason.trim().length>=10)return submit(reason.trim(),retry);setError(e.message);return;}
   if(e.code==='SAVE_UNCONFIRMED'&&!saved)setUnconfirmedSave(true);setError(e.message)}finally{setWorking(false)}};
- const save=async event=>{event.preventDefault();if(!vehicle&&form.secondOperatorId&&String(form.secondOperatorId)===String(form.employeeId)){setError('Select two different operators.');return;}if(initialRecord&&(!saved||!editing||working||loading||!options))return;if(unconfirmedSave){await submit();return;}if(manualShiftError){setError(manualShiftError);return;}if(vlbBatch&&!sameVlbEntryContext(vlbBatch,form)){setError('This entry must use the selected batch site, date and shift.');return;}if(Object.keys(equipmentValidation.issues).length){setError(Object.values(equipmentValidation.issues).join(' '));return;}if(vehicle){const limits=Object.values(meterIssues);if(limits.length){setError(limits.join(' '));return;}setShowSaveConfirm(true);return;}await submit();};
+ const save=async event=>{event.preventDefault();advanceAfterSave.current=canSaveNext&&event.nativeEvent?.submitter?.value==='save-next';if(!vehicle&&form.secondOperatorId&&String(form.secondOperatorId)===String(form.employeeId)){setError('Select two different operators.');return;}if(initialRecord&&(!saved||!editing||working||loading||!options))return;if(unconfirmedSave){await submit();return;}if(manualShiftError){setError(manualShiftError);return;}if(vlbBatch&&!sameVlbEntryContext(vlbBatch,form)){setError('This entry must use the selected batch site, date and shift.');return;}if(Object.keys(equipmentValidation.issues).length){setError(Object.values(equipmentValidation.issues).join(' '));return;}if(vehicle){const limits=Object.values(meterIssues);if(limits.length){setError(limits.join(' '));return;}setShowSaveConfirm(true);return;}await submit();};
  const confirmSave=async()=>{setShowSaveConfirm(false);await submit();};
 
  const filtered=records.filter(row=>`${row.book_no} ${row.data.door} ${cardOperatorsLabel(row.data)} ${row.data.location} ${row.data.bookDate}`.toLowerCase().includes(query.toLowerCase()));
@@ -282,11 +286,11 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
 
  const printRecord=()=>{document.body.classList.add('printing-logbook');window.addEventListener('afterprint',()=>document.body.classList.remove('printing-logbook'),{once:true});window.print();};
 
- return <section className={`logbook-page logbook-compact logbook-single-sheet${vehicle?' logbook-vehicle':''}`}>
+ return <section className={scanEdit?'logbook-page logbook-scan-edit':`logbook-page logbook-compact logbook-single-sheet${vehicle?' logbook-vehicle':''}`}>
 
 
 
-   <header className="logbook-page-header"><div><span className="logbook-eyebrow">MIS / DAILY OPERATIONS</span><h1><BookOpen size={26}/>{initialRecord?(lmv?"Edit LMV ":vehicle?"Edit VLB ":"Edit ELB ")+initialRecord.book_no:title}</h1><p>{vehicle?'Vehicle readings, driver assignment and trip details.':'Equipment readings, shift and operator assignment.'}</p></div>{!initialRecord&&<div className="logbook-header-actions" role="toolbar" aria-label="Log book actions"><button type="button" onClick={()=>void load()} disabled={working||loading} title="Refresh masters"><RotateCcw size={15}/><span>Refresh</span></button><button type="button" onClick={newEntry} disabled={working}><Plus size={16}/>New entry</button>{onBulkScan&&<button type="button" onClick={onBulkScan}>Bulk scan cards</button>}{saved?.data.scanCardId&&<button type="button" onClick={viewSource}>View source scan</button>}<><button type="button" onClick={findRecords}><ListFilter size={16}/>Query</button><button type="button" onClick={firstRecord} disabled={working}><ChevronsLeft size={16}/>First record</button><button type="button" onClick={lastRecord} disabled={working}><ChevronsRight size={16}/>Last record</button><button type="button" onClick={()=>setEditing(true)} disabled={!saved||editing||working}><Pencil size={16}/>Edit</button><button type="submit" form="logbook-entry-form" disabled={!editing||working||loading}><Save size={16}/>Save</button><button type="button" onClick={()=>setShowDelete(true)} disabled={!saved||working}><Trash2 size={16}/>Delete</button><button type="button" onClick={findRecords}><Search size={16}/>Search</button><button type="button" onClick={printRecord}><Printer size={16}/>Print</button><button type="button" onClick={()=>saved?openEntry(saved):newEntry()} disabled={working}><X size={16}/>Cancel</button><button type="button" onClick={onExit} disabled={working}><LogOut size={16}/>Exit</button><button type="button" onClick={()=>setShowStatus(!showStatus)} aria-expanded={showStatus}><Info size={16}/>Status</button></></div>}</header>
+   {!scanEdit&&<header className="logbook-page-header"><div><span className="logbook-eyebrow">MIS / DAILY OPERATIONS</span><h1><BookOpen size={26}/>{initialRecord?(lmv?"Edit LMV ":vehicle?"Edit VLB ":"Edit ELB ")+initialRecord.book_no:title}</h1><p>{vehicle?'Vehicle readings, driver assignment and trip details.':'Equipment readings, shift and operator assignment.'}</p></div>{!initialRecord&&<div className="logbook-header-actions" role="toolbar" aria-label="Log book actions"><button type="button" onClick={()=>void load()} disabled={working||loading} title="Refresh masters"><RotateCcw size={15}/><span>Refresh</span></button><button type="button" onClick={newEntry} disabled={working}><Plus size={16}/>New entry</button>{onBulkScan&&<button type="button" onClick={onBulkScan}>Bulk scan cards</button>}{saved?.data.scanCardId&&<button type="button" onClick={viewSource}>View source scan</button>}<><button type="button" onClick={findRecords}><ListFilter size={16}/>Query</button><button type="button" onClick={firstRecord} disabled={working}><ChevronsLeft size={16}/>First record</button><button type="button" onClick={lastRecord} disabled={working}><ChevronsRight size={16}/>Last record</button><button type="button" onClick={()=>setEditing(true)} disabled={!saved||editing||working}><Pencil size={16}/>Edit</button><button type="submit" form="logbook-entry-form" disabled={!editing||working||loading}><Save size={16}/>Save</button><button type="button" onClick={()=>setShowDelete(true)} disabled={!saved||working}><Trash2 size={16}/>Delete</button><button type="button" onClick={findRecords}><Search size={16}/>Search</button><button type="button" onClick={printRecord}><Printer size={16}/>Print</button><button type="button" onClick={()=>saved?openEntry(saved):newEntry()} disabled={working}><X size={16}/>Cancel</button><button type="button" onClick={onExit} disabled={working}><LogOut size={16}/>Exit</button><button type="button" onClick={()=>setShowStatus(!showStatus)} aria-expanded={showStatus}><Info size={16}/>Status</button></></div>}</header>}
 
    {loading&&<p role="status">Loading log books and synced masters…</p>}
 
@@ -387,7 +391,7 @@ export default function LogBookForm({kind,session,onExit,onBulkScan,vlbBatch,ini
      {vehicle&&fleetReconciliation&&<details className="scan-fleet-reconciliation"><summary>Site fleet · VLB, breakdown and idle details</summary>{fleetReconciliation}</details>}
 
 
-     </fieldset><footer className="logbook-save-bar"><span>{saved?`${saved.book_no} · Revision ${saved.revision}`:unconfirmedSave?'Save not confirmed. Check its status or retry this same entry.':'Book number will be generated on save.'}</span>{inlineEdit&&<button type="button" disabled={working} onClick={onExit}>Cancel</button>}{unconfirmedSave&&<button type="button" disabled={working} onClick={()=>submit('',true)}>Retry same entry</button>}<button className="primary" data-enter-action="save" type="submit" disabled={!editing||working||loading||!options}><Save size={16}/>{working?unconfirmedSave?'Checking save…':'Saving…':unconfirmedSave?'Check save status':saved?'Save changes':'Save log book'}</button></footer>
+     </fieldset><footer className="logbook-save-bar"><span>{saved?`${saved.book_no} · Revision ${saved.revision}`:unconfirmedSave?'Save not confirmed. Check its status or retry this same entry.':'Book number will be generated on save.'}</span>{inlineEdit&&<button type="button" disabled={working} onClick={onExit}>Cancel</button>}{unconfirmedSave&&<button type="button" disabled={working} onClick={()=>submit('',true)}>Retry same entry</button>}<button className="primary" data-enter-action="save" type="submit" disabled={!editing||working||loading||!options}><Save size={16}/>{working?unconfirmedSave?'Checking save…':'Saving…':unconfirmedSave?'Check save status':saved?'Save changes':'Save log book'}</button>{canSaveNext&&<button type="submit" value="save-next" disabled={!editing||working||loading||!options||!saved}>Save &amp; Next</button>}</footer>
 
    </form>
 
