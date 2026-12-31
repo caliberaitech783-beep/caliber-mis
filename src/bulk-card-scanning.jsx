@@ -252,8 +252,8 @@ export default function BulkCardScanning({kind,session,ReportSection,vlbBatch,lo
  };
  const closeFleetDialog=card=>{setFleetOpenId('');setFleetDismissed(keys=>new Set([...keys,fleetReviewKey(card)]));};
  const reviewFleetCard=card=>{setFleetDismissed(keys=>new Set([...keys,fleetReviewKey(card)]));setFleetOpenId('');setSelected(card.id);if(kind==='vehicle'){const origin=new URL(window.location.href);origin.searchParams.delete('scanEquipment');window.history.replaceState(null,'',origin.pathname+origin.search+origin.hash);navigateReview(true,'all');const url=new URL(window.location.href);url.searchParams.delete('scanEquipment');url.searchParams.set('scanReviewReturn',card.id);window.history.replaceState(null,'',url.pathname+url.search+url.hash);}};
- const backFromReview=()=>{navigateReview(false);const url=new URL(window.location.href);url.searchParams.delete('scanReviewReturn');url.searchParams.delete('scanEquipment');setFleetOpenId('');window.history.replaceState(null,'',url.pathname+url.search+url.hash);};
- useStepBackTarget(reviewPage&&!busy?(savedCardEdit?()=>setSavedCardEdit(null):backFromReview):null);
+ const backFromReview=()=>{if(savedCardEdit){setSavedCardEdit(null);return;}navigateReview(false);const url=new URL(window.location.href);url.searchParams.delete('scanReviewReturn');url.searchParams.delete('scanEquipment');setFleetOpenId('');window.history.replaceState(null,'',url.pathname+url.search+url.hash);};
+ useStepBackTarget(reviewPage&&!busy?backFromReview:null);
  const [expectedContext,setExpectedContext]=useState(()=>vlbBatch?vlbEntryContext(vlbBatch):{bookDate:'',location:'',cardShift:''}),[scannerBusy,setScannerBusy]=useState(false),[contextGate,setContextGate]=useState(null);const addonUploadRef=useRef(false);
  useEffect(()=>{
   if(reviewPage){if(selected&&!fleetDismissed.has(selected))setFleetDismissed(keys=>new Set([...keys,selected]));return;}
@@ -776,7 +776,7 @@ const allocate=()=>allocation=allocation.then(async()=>{if(entryCount>=MAX_SCAN_
  useEffect(()=>{
   if(!options||dirty||busy||fleetBusy||connectionError||savingRef.current||uploadingRef.current||contextBlocked||autoSavingRef.current||autoSavePaused.current===activeRef.current)return;
   const queue=cards.filter(c=>c.batch_id===activeRef.current&&!c.validationPending&&
-   (!reviewPage||kind==='equipment'||(kind==='vehicle'&&!lmv))&&!(showDetails&&c.id===card?.id&&bdFallbackMissing)&&canAutoSaveScanCard(c,kind,options,lmv)&&!awaitsSaveConfirmation(c)&&!autoSaveAttempts.current.has(c.id+':'+c.revision));
+   (!reviewPage||(kind==='vehicle'&&!lmv))&&!(showDetails&&c.id===card?.id&&bdFallbackMissing)&&canAutoSaveScanCard(c,kind,options,lmv)&&!awaitsSaveConfirmation(c)&&!autoSaveAttempts.current.has(c.id+':'+c.revision));
   if(!queue.length)return;
   autoSavingRef.current=queue[0];
   // Three workers keep large batches moving without flooding the database. Every card still
