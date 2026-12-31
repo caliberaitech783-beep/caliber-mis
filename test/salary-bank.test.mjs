@@ -109,7 +109,7 @@ const MASTER=[{employeeId:'CMPL8812',scheme:'FIX',skill:'C',fixedSalary:42270,pt
  {employeeId:'CMPL3301',scheme:'FIX',skill:'D',fixedSalary:60000,ptState:'Maharashtra',bankName:'ICICI Bank',accountNo:'012301508877',ifsc:'ICIC0000123'},
  {employeeId:'CMPL4410',scheme:'FIX',skill:'A',fixedSalary:24000,ptState:'Maharashtra'}];
 const SUNITA={...MASTER[3],bankName:'Bank of India',accountNo:'960110110004455',ifsc:'BKID0009601'};
-const fixture=async()=>{
+const fixture=async(extra={})=>{
  const db=new PGlite();
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
@@ -118,7 +118,7 @@ const fixture=async()=>{
  const roster={waitingCount:async()=>state.waitingFixes||0,monthLocked:async()=>state.lockedAt?'locked':'',siteRoster:async({site,month})=>({site,month,locked:true,lockedAt:state.lockedAt,salary:people})};
  const approvers=async()=>APPROVERS;
  let bank=null;
- const salary=createSalary({pool,roster,approvers,finance:()=>bank.financeList(),now:()=>clock.now,readIndex:async()=>({byNumber:new Map(PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]))})});
+ const salary=createSalary({...extra,pool,roster,approvers,finance:()=>bank.financeList(),now:()=>clock.now,readIndex:async()=>({byNumber:new Map(PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]))})});
  bank=createSalaryBank({pool,salary,approvers,now:()=>clock.now,waitingFixes:place=>roster.waitingCount(place),loginNames:async()=>new Map([['finance.wcl','Finance West'],['cfo','Chief Finance'],['office.hr','Office HR']])});
  const approval=createSalaryApproval({pool,salary,roster,approvers,bank,now:()=>clock.now,deliverOtp:async({logins,message,otp,eventKey})=>{otps.push({logins,message,otp,eventKey});return {sentTo:logins,channels:['telegram'],failures:[]};}});
  const user=(login,name,administrator=false)=>({login,name,administrator});
@@ -201,6 +201,17 @@ test('step 11: at the approval a salary with no bank details is held by the syst
  await refused(approval.requestOtp({...at,calcNo,purpose:'reopen',reason:'One advance was entered twice',user:who.office}),409,/bank file BF-0001 of this sheet was exported by Finance/);
  const trail=(await approval.review({...at,user:who.d1})).trail.filter(step=>step.action.startsWith('bank-'));
  assert.deepEqual(trail.map(step=>[step.action,step.role,step.by,step.details.fileNo,step.details.employees,step.details.total]),[['bank-exported','Finance','Finance West','BF-0001',2,result.bankTotal],['bank-downloaded','Finance','Finance West','BF-0001',2,result.bankTotal]]);
+});
+
+test('an account the RHR approved in HR Pulse just before the Director approves is the one paid; an approved sheet keeps the account it was approved with',async t=>{
+ let banks=[];const {db,approved,clock,salary}=await fixture({hrBanks:async()=>({banks})});t.after(()=>db.close());
+ const paidTo=async()=>(await db.query("SELECT account_no,ifsc FROM mis_salary_payments WHERE employee_number='8812' AND cancelled_at IS NULL")).rows;
+ // The sheet is saved and passed with the old account; the new one is approved in HR Pulse only seconds before the approval.
+ banks=[{number:'8812',bankName:'Canara Bank',accountNo:'705000044561',ifsc:'CNRB0000007',approvedAt:'2026-12-02T06:03:00.000Z'}];
+ await approved();
+ assert.deepEqual(await paidTo(),[{account_no:'705000044561',ifsc:'CNRB0000007'}]);
+ banks=[{number:'8812',bankName:'Union Bank',accountNo:'304000033071',ifsc:'UBIN0530005',approvedAt:'2026-12-04T06:00:00.000Z'}];clock.now+=61_000;await salary.takeApprovedBanks();
+ assert.deepEqual(await paidTo(),[{account_no:'705000044561',ifsc:'CNRB0000007'}]);
 });
 
 test('steps 12 and 13: a held salary is released from the ledger only with a Director\'s OTP, and Finance pays it in a separate bank file',async t=>{
@@ -363,7 +374,7 @@ test('bank file and ledger: the routes, their access and the screen are wired',a
  registerSalaryApproval({get:(path,...steps)=>{ledgerRoutes[path]=steps;},post:()=>{}},{requireSession,approval:{}});
  assert.equal(ledgerRoutes['/api/salary/ledger'][0],requireSession);
  const server=source('server.mjs'),page=source('src/salary-processing.jsx'),bankPage=source('src/salary-bank.jsx');
- assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans,hrIncrements:salaryHrIncrements,hrHeadcount:salaryHrHeadcount,payLists});'));
+ assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans,hrIncrements:salaryHrIncrements,hrHeadcount:salaryHrHeadcount,payLists,hrBanks:hrEmployeeSync.configured()?()=>hrEmployeeSync.approvedBanks():null});'));
  assert.ok(server.includes('const salaryBank=createSalaryBank({pool,salary,approvers:()=>attendanceApproval.approvers(),loginNames:()=>attendanceApproval.loginNames(),waitingFixes:place=>finalRoster.waitingCount(place)});'));
  assert.ok(server.includes('registerSalaryBank(app,{bank:salaryBank,requireSession});'));
  assert.ok(server.includes('deliverOtp:request=>approvalOtpDelivery.send(request),bank:salaryBank,notices:salaryNotices,hrLoans:salaryHrLoans});'),'the approval writes the bank lines');

@@ -1,3 +1,16 @@
+# Salary master: the account approved in HR Pulse with the RHR's OTP is the bank that is paid (31 December 2026)
+
+Owner, 31 December 2026, on HR Pulse's Bank accounts: "after updating in this, it should be directly saved into employee master so that no errors should become while giving salaries or generating salaries in salary processing module", then "Build it in both, with all 16 suggested answers". Point 10 is this half: Pulse-II must accept the RHR-approved bank over one imported or typed here. This narrows "Bank details imported from Excel are never replaced by HR Pulse's": still true of HR Pulse's ordinary copy.
+
+- **Read** (`approvedBanks` of `hr-employee-sync.mjs`, `GET /api/integrations/mis/approved-banks`): a small list, kept 60 seconds. HR Pulse not answering changes nothing and stops nothing.
+- **Taken** (`takeApprovedBanks` in `server/routes/salary.mjs`) when the salary master, a sheet, the review or the hold ledger is opened, and afresh right **before the Director's approval**, outside its transaction. The line gets the bank, `bank_approved_at`, `bank_received_at`; the log line has the source `hr approved bank`.
+- **It stays**: the ordinary copy (up to 10 minutes older) and the start-up repair of imported banks never put another account back. The bank Excel refuses another account for such an employee and says to change it in HR Pulse › Bank accounts; the salary master's save keeps the approved bank and says how many were kept.
+- **It ends** when HR Pulse no longer names the account; the line then keeps its bank and follows the ordinary copy again.
+- **Which month**: a sheet not yet approved takes the new account at the approval (`fillRunBanks`); an approved sheet and its bank file keep the account they were approved with. No amount changes.
+- **For HR Pulse's report**: `GET /api/integrations/hr/salary-hold/approved-banks` (its key): employee number, last 4 digits, when taken.
+- An employee with no salary master line yet gets the approved bank when the line is built.
+- Checked by `test/salary.test.mjs` and `test/salary-bank.test.mjs` on PGlite. Not tried against the live HR Pulse.
+
 # Salary Processing: a site's salary is saved only after its headcount is passed in HR Pulse (30 December 2026)
 
 Owner, 30 December 2026, after HR Pulse got Payroll Management › Salary Headcount Reconciliation (caliber-hr `server/salary-reconciliation.mjs`: last month's paid people matched with this month's roster, the Site HR gives every difference a reason, the RHR of the region passes the site; his words there: "than only should process for new salary"): "now build the stop in Pulse-II salary processing".

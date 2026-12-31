@@ -34,7 +34,7 @@ export function hrSalaryUser(headers,named=SALARY_HOLD_LOGINS){
  return {login,name:name.replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,80)||login,administrator:false};
 }
 
-export function registerSalaryHoldHr(app,{approval,key=()=>process.env.HR_SYNC_KEY}){
+export function registerSalaryHoldHr(app,{approval,salary=null,key=()=>process.env.HR_SYNC_KEY}){
  const base='/api/integrations/hr/salary-hold';
  // Key first, then the login; the rest of the request sees a trusted session of that login at every location.
  const guard=(needUser=true)=>(req,res,next)=>{
@@ -99,5 +99,7 @@ export function registerSalaryHoldHr(app,{approval,key=()=>process.env.HR_SYNC_K
   res.json(result);
  }));
  app.get(base+'/lpc',guard(false),wrap(async(req,res)=>{res.json(await approval.lpcSheet({site:req.query.site,month:String(req.query.month||''),scheme:req.query.scheme}));}));
+ // The approved accounts Salary Processing has taken (HR Pulse's Bank update report; key only, read only): last 4 digits.
+ if(salary?.approvedBankList)app.get(base+'/approved-banks',guard(false),wrap(async(req,res)=>{res.json(await salary.approvedBankList());}));
  app.get(base+'/events',guard(false),wrap(async(req,res)=>{res.json(await approval.events({trailAfter:req.query.trailAfter,runAfter:req.query.runAfter}));}));
 }

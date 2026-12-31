@@ -8383,7 +8383,7 @@ const salaryHrLoans=createSalaryHrLoans({pool,live:isLiveSlot(),hr:{configured:(
 const salaryHrIncrements=createSalaryHrIncrements({hr:{configured:()=>hrEmployeeSync.configured(),incrementArrears:month=>hrEmployeeSync.incrementArrears(month)}});
 // The headcount stop (owner, 30 Dec 2026): a site's salary sheet is saved only once its headcount is passed in HR Pulse.
 const salaryHrHeadcount=createSalaryHrHeadcount({hr:{configured:()=>hrEmployeeSync.configured(),salaryReconciliation:month=>hrEmployeeSync.salaryReconciliation(month)}});
-const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans,hrIncrements:salaryHrIncrements,hrHeadcount:salaryHrHeadcount,payLists});
+const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans,hrIncrements:salaryHrIncrements,hrHeadcount:salaryHrHeadcount,payLists,hrBanks:hrEmployeeSync.configured()?()=>hrEmployeeSync.approvedBanks():null});
 registerSalary(app,{salary,requireSession});
 // Finance bank file and release bank file, payroll steps 11 and 13 (owner, 29 Nov 2026): one line per salary to be paid, written at the
 // Director's approval and at a release from the hold salary ledger; Finance exports them, matched to what was approved (shared/salary-bank.mjs).
@@ -8401,7 +8401,7 @@ registerSalaryRerun(app,{rerun:salaryRerun,requireSession});
 // Its "Waiting with" column is the Salary Tracker's own line of each site (the tracker is made just below).
 const payrollDashboard=registerPayrollDashboard(app,{dashboard:createPayrollDashboard({pool,approval:attendanceApproval,roster:finalRoster,salary,tracker:{places:asked=>salaryTracker.places(asked)},attendanceRead:read=>logBooks.attendanceRead(read)}),requireSession});
 // HR Pulse › Payroll Management › Salary Hold (owner, 1 Dec 2026): the same holds, from HR Pulse, with the shared key.
-registerSalaryHoldHr(app,{approval:salaryApproval});
+registerSalaryHoldHr(app,{approval:salaryApproval,salary});
 // HR Pulse › Payroll Management › Final Attendance Roster: the rights and sites of the person's own Pulse-II sign-in.
 const misSessionOfHrLogin=misSessionOfLogin({pool,sessionStore,validateSession:(token,session)=>misCredentialClient.validateSession(token,session)});
 registerFinalRosterHr(app,{roster:finalRoster,sessionOf:misSessionOfHrLogin,getSiteScope:logBookScope,signInLocationGuard});

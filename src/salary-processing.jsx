@@ -173,6 +173,8 @@ export default function SalaryProcessing({session,ReportSection}){
 // Arrears, as the ERP salary screen: Arrear date, Arrear from / to month, Prepare Arrear, Delete Arrear for Given Month.
 // The arrear (revised salary less what each earlier month paid, same days) is paid with this month's salary.
 const monthBefore=month=>{const [y,m]=month.split('-').map(Number);return m===1?`${y-1}-12`:`${y}-${String(m-1).padStart(2,'0')}`;};
+// An account approved in HR Pulse with the RHR's OTP stays whatever the line held (server/routes/salary.mjs masterSave).
+const bankKeptWords=saved=>saved.bankKept?` ${saved.bankKept} kept the bank approved in HR Pulse; change it there under Bank accounts.`:'';
 function Arrears({ask,site,month,number,onChanged}){
  const [data,setData]=useState(null),[from,setFrom]=useState('2026-11'),[to,setTo]=useState(()=>monthBefore(month)),[date,setDate]=useState(today()),[reason,setReason]=useState(''),[confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  useEffect(()=>{let live=true;ask(`/api/salary/arrears?site=${encodeURIComponent(site.site)}&month=${month}`).then(a=>{if(live)setData(a);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false};},[]);
@@ -366,7 +368,7 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
   const lines=changed.map(p=>quickMasterLine(p,picks[p.number],ptDefault));
   const wrong=lines.map((line,i)=>({line:i+1,employeeId:line.employeeId,problem:checkMasterLine(line).error})).filter(p=>p.problem);
   if(wrong.length){setError(`${wrong.length} line${wrong.length===1?' is':'s are'} not complete. Nothing was saved.`);setProblems(wrong);return;}
-  await send(lines,'edit',saved=>{setPicks({});return `Salary master saved for ${site.site}: ${saved.saved} lines (${saved.added} new, ${saved.changed} changed).`;});
+  await send(lines,'edit',saved=>{setPicks({});return `Salary master saved for ${site.site}: ${saved.saved} lines (${saved.added} new, ${saved.changed} changed).${bankKeptWords(saved)}`;});
  };
  const columns=[{key:'employeeId',label:'Emp. ID',value:r=>r.employeeId},{key:'name',label:'Name',value:r=>r.name,render:r=><span>{r.name}<span className="cr-sub">{r.designation}</span></span>},
   {key:'scheme',label:'Scheme',value:r=>SCHEME_LABEL[current(r,'scheme')]||'',render:r=>edit&&!r.master?.scheme?<select aria-label={`Scheme of ${r.name}`} value={current(r,'scheme')} onClick={stop} onChange={choose(r,'scheme')}><option value="">Choose…</option>{SCHEMES.map(s=><option key={s} value={s}>{SCHEME_LABEL[s]}</option>)}</select>:SCHEME_LABEL[current(r,'scheme')]||''},
@@ -463,7 +465,7 @@ function Master({ask,site,scheme,data,ReportSection,onChanged}){
   </details>}
   {importing&&(()=>{const lines=selectedImportRecords(importing.preview,importSelected);return <div className="am-form"><h3>Import preview · {importing.name}</h3><p className="am-note">Lines of people who already have a salary master line update it; the others are added. Problem lines cannot be saved. Only ticked lines are saved.</p>
    <MasterImportPreview name={`Salary master · ${site.site}`} rowLabel="Excel line" fields={IMPORT_PREVIEW_FIELDS} preview={importing.preview} selected={importSelected} onSelectedChange={setImportSelected} labels={UPDATE_IMPORT_LABELS}/>
-   <div className="am-actions"><button type="button" disabled={busy||!lines.length} onClick={()=>void send(lines,'import',saved=>{setImporting(null);return `Salary master imported for ${site.site}: ${saved.saved} lines (${saved.added} new, ${saved.changed} changed).`;})}>{busy?'Saving…':`Save ${lines.length} ticked line${lines.length===1?'':'s'}`}</button><button type="button" disabled={busy} onClick={()=>setImporting(null)}>Cancel</button></div></div>;})()}
+   <div className="am-actions"><button type="button" disabled={busy||!lines.length} onClick={()=>void send(lines,'import',saved=>{setImporting(null);return `Salary master imported for ${site.site}: ${saved.saved} lines (${saved.added} new, ${saved.changed} changed).${bankKeptWords(saved)}`;})}>{busy?'Saving…':`Save ${lines.length} ticked line${lines.length===1?'':'s'}`}</button><button type="button" disabled={busy} onClick={()=>setImporting(null)}>Cancel</button></div></div>;})()}
   {edit&&changed.length>0&&<div className="am-form">
    <div className="am-actions">
     <button type="button" disabled={busy||!changed.length} onClick={()=>void saveChanged()}>{busy?'Saving…':`Save ${changed.length} changed line${changed.length===1?'':'s'}`}</button>

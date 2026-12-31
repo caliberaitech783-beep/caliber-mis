@@ -200,6 +200,8 @@ export function createHrEmployeeSync({pool,key=process.env.HR_SYNC_KEY,base=proc
   deputations:()=>read('deputations'),
   // Each employee's bank, PAN, UAN and joining salary details, for the salary master only (caliber-hr server/mis-salary-details.mjs).
   salaryDetails:()=>read('salary-details'),
+  // The accounts approved in HR Pulse with the RHR's OTP that are still the bank on record there (owner, 31 Dec 2026): a small list.
+  approvedBanks:()=>read('approved-banks'),
   // The month's loan and salary advance dues by employee number (caliber-hr server/mis-loan-dues.mjs), for Salary Processing.
   loanDues:month=>read('loan-dues?'+new URLSearchParams({month})),
   // The approved salary increment arrears paid in the month (caliber-hr server/salary-increments.mjs), for Salary Processing.

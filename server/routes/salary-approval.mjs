@@ -205,6 +205,8 @@ export function createSalaryApproval({pool,salary,roster,approvers=async()=>[],d
  async function approve({site,month,scheme,calcNo,user}){
   const at=place(site,month,scheme),role=await viewer(user,at.site),by=actor(user),at_=iso();
   await ensure();
+  // The accounts the RHR approved in HR Pulse up to this moment, before the payments are fixed (owner, 31 Dec 2026).
+  await salary?.takeApprovedBanks?.({fresh:true});
   const approved=await transaction(async client=>{
    let run=await current(client,at,calcNo);
    const refusal=approveRefusal({status:run.status,role});

@@ -238,6 +238,41 @@ test('imported bank details stay when HR Pulse holds other ones, and an earlier 
  assert.deepEqual(await held('8812'),imported);
 });
 
+test('an account approved in HR Pulse with the RHR\'s OTP is the bank of the salary, over one imported or typed here',async t=>{
+ const old={bankName:'HR Bank',accountNo:'111111111111',ifsc:'SBIN0000001'},fresh={bankName:'Canara Bank',accountNo:'705000044561',ifsc:'CNRB0000007'};
+ let banks=[],down=false;
+ const {db,salary,clock,office}=await fixture({hrDetails:async()=>({people:[{number:'8812',scheme:'HPC',skill:'C',...old},{number:'2602',scheme:'HPC',skill:'B',...old}]}),hrBanks:async()=>{if(down)throw new Error('down');return {banks};}});t.after(()=>db.close());
+ const held=async n=>{const m=(await salary.masterList({site:'Majri OC',user:office})).people.find(p=>p.number===n).master;return [m.bankName,m.accountNo,m.ifsc];},imported={employeeId:'CMPL8812',bankName:'Axis Bank',accountNo:'001234567890',ifsc:'UTIB0000123'};
+ await held('8812');await salary.bankSave({site:'Majri OC',lines:[imported],user:office});
+ assert.deepEqual(await held('8812'),['Axis Bank','001234567890','UTIB0000123']);
+ // Approved in HR Pulse: a minute later it is here, though the ordinary copy still holds the old bank.
+ banks=[{number:'8812',...fresh,approvedAt:'2026-12-02T06:01:00.000Z'}];clock.now+=61_000;
+ assert.deepEqual(await held('8812'),Object.values(fresh));assert.deepEqual(await held('2602'),Object.values(old),'nobody else moves');
+ assert.equal((await salary.calculate({site:'Majri OC',month:'2026-11',scheme:'HPC',user:office})).lines.find(l=>l.number==='8812').accountNo,fresh.accountNo);
+ clock.now+=11*60_000;assert.deepEqual(await held('8812'),Object.values(fresh),'the ordinary copy does not put the old one back');
+ await db.exec(SALARY_SCHEMA);assert.deepEqual(await held('8812'),Object.values(fresh),'a start of the server does not put the import back');
+ const log=(await db.query("SELECT source,by_name,before->>'accountNo' AS was FROM mis_salary_master_log WHERE employee_number='8812' AND source='hr approved bank'")).rows;
+ assert.deepEqual(log,[{source:'hr approved bank',by_name:'Approved in HR Pulse (RHR OTP)',was:'001234567890'}],'written once');
+ assert.deepEqual((await salary.approvedBankList()).banks.map(b=>[b.number,b.last4,Boolean(b.receivedAt)]),[['8812','4561',true]]);
+ // Another account is no longer imported or typed over it here.
+ await refused(salary.bankSave({site:'Majri OC',lines:[imported],user:office}),400,/problem/);
+ const kept=await salary.masterSave({site:'Majri OC',lines:[{employeeId:'CMPL8812',scheme:'HPC',skill:'D',bankName:'Axis Bank',accountNo:'001234567890',ifsc:'UTIB0000123'}],user:office});
+ assert.equal(kept.bankKept,1);assert.deepEqual(await held('8812'),Object.values(fresh));
+ // HR Pulse not answering changes nothing; a new approval replaces it; no longer named there, the line may be imported again.
+ down=true;clock.now+=61_000;assert.deepEqual(await held('8812'),Object.values(fresh));await refused(salary.approvedBankList(),503);
+ down=false;banks=[{number:'8812',bankName:'Union Bank',accountNo:'304000033071',ifsc:'UBIN0530005',approvedAt:'2026-12-03T06:00:00.000Z'}];
+ clock.now+=6_000;await salary.takeApprovedBanks({fresh:true});assert.equal((await salary.masterBanks(['8812'])).get('8812').accountNo,'304000033071','right before the Director approves it is asked afresh');
+ banks=[];clock.now+=61_000;await held('8812');assert.deepEqual((await salary.approvedBankList()).banks,[]);
+ assert.equal((await salary.bankSave({site:'Majri OC',lines:[imported],user:office})).changed,1);
+});
+
+test('an employee with no salary master line yet gets the approved account with the line itself',async t=>{
+ const {db,salary,office}=await fixture({hrDetails:async()=>({people:[{number:'3301',scheme:'HPC',skill:'A',bankName:'HR Bank',accountNo:'111111111111',ifsc:'SBIN0000001'}]}),
+  hrBanks:async()=>({banks:[{number:'3301',bankName:'Canara Bank',accountNo:'705000044561',ifsc:'CNRB0000007',approvedAt:'2026-12-02T05:00:00.000Z'}]})});t.after(()=>db.close());
+ const {master}=(await salary.masterList({site:'Majri OC',user:office})).people.find(p=>p.number==='3301');
+ assert.deepEqual([master.accountNo,master.ifsc],['705000044561','CNRB0000007']);
+});
+
 test('salary master by dropdown: scheme, category and PT state picked on the line; the rest of the line is kept',()=>{
  // A person with no master yet: the picks and the site's PT state make a whole line.
  const fresh={number:'19880',employeeId:'CMPL19880',name:'AAR MOHAMMAD',designation:'TIPPER DRIVER',master:null};
@@ -293,14 +328,14 @@ const MASTER=[{employeeId:'CMPL8812',scheme:'HPC',skill:'C',ptState:'Maharashtra
  {employeeId:'CMPL3301',scheme:'FIX',skill:'D',fixedSalary:160000,ptState:'Maharashtra',messUnit:'month',messAmount:500,pan:'PQRSX6789K'}];
 const rosterLine=(number,payableDays,more={})=>{const p=PEOPLE.find(x=>x.number===number);return {employeeId:'CMPL'+number,number,name:p.name,designation:p.designation,category:number==='8812'?'driver':'staff',payableDays,otDays:0,phWorkedDays:0,...more};};
 
-const fixture=async({hrDetails=null}={})=>{
+const fixture=async({hrDetails=null,hrBanks=null}={})=>{
  const db=new PGlite();
  const query=(sql,params)=>!params?.length?db.exec(sql).then(results=>results.at(-1)||{rows:[]}):db.query(sql,params);
  const pool={query,connect:async()=>({query,release(){}})};
  const state={locked:false,people:[rosterLine('8812',28,{otDays:2,phWorkedDays:1}),rosterLine('2602',30),rosterLine('3301',30),rosterLine('9999',0)]},clock={now:Date.parse('2026-12-02T06:00:00Z')};
  const roster={monthLocked:async()=>state.locked?'locked':'',
   siteRoster:async({site,month})=>state.locked?{site,month,locked:true,lockedAt:'2026-12-01T10:00:00.000Z',salary:state.people}:{site,month,locked:false,state:{},people:state.people.map(p=>({...p,counts:{P:p.payableDays},phWorkedDays:p.phWorkedDays}))}};
- const salary=createSalary({pool,roster,now:()=>clock.now,hrDetails,
+ const salary=createSalary({pool,roster,now:()=>clock.now,hrDetails,hrBanks,
   approvers:async()=>[{level:1,scope:'Majri OC',login:'site.hr'},{level:2,scope:'Majri OC',login:'office.hr'},{level:3,scope:'WCL',login:'rhr.wcl'},{level:4,scope:'*',login:'director.one'}],
   readIndex:async()=>({byNumber:new Map([...PEOPLE.map(p=>[p.number,[{...p,master:'Employee master',listed:true,siteKeys:['majri ob']}]]),['7002',[{number:'7002',name:'Sasti Person',designation:'Helper',master:'Employee master',listed:true,siteKeys:['sasti ob']}]]])})});
  const office={login:'office.hr',name:'Office HR',administrator:false};
@@ -475,7 +510,7 @@ test('Salary Processing: every login may open the page, the routes check the rol
  assert.deepEqual(await call(classification,{query,logBookScope:{sites:['majri ob']}}),{body:{people:[{number:'42',scheme:'FIX',skill:'B'}]}});
  assert.deepEqual(seen.at(-1),{site:'majri ob',numbers:['42']});
  const server=source('server.mjs'),main=source('src/main.jsx');
- assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans,hrIncrements:salaryHrIncrements,hrHeadcount:salaryHrHeadcount,payLists});'));
+ assert.ok(server.includes('const salary=createSalary({pool,roster:finalRoster,hrDetails:()=>hrEmployeeSync.salaryDetails(),approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),notices:salaryNotices,hrLoans:salaryHrLoans,hrIncrements:salaryHrIncrements,hrHeadcount:salaryHrHeadcount,payLists,hrBanks:hrEmployeeSync.configured()?()=>hrEmployeeSync.approvedBanks():null});'));
  assert.ok(server.includes('registerSalary(app,{salary,requireSession});'));
  assert.doesNotMatch(main.match(/\{name:'Masters',pages:[^\n]*/)[0],/'Final Attendance Roster'|'Salary Processing'/,'moved to HR Pulse › Payroll Management (owner, 30 Nov 2026)');
  assert.match(main,/renderedActive==='Salary Processing' \? \(<SalaryProcessing /);

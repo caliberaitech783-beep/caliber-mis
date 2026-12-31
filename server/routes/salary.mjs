@@ -59,10 +59,14 @@ export const SALARY_SCHEMA=`
  ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'manual';
  ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS monthly_other_income NUMERIC(12,2) NOT NULL DEFAULT 0;
  ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS bank_imported BOOLEAN NOT NULL DEFAULT FALSE;
+ -- The bank of the line is the account approved in HR Pulse with the RHR's OTP at bank_approved_at, taken here at bank_received_at.
+ ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS bank_approved_at TIMESTAMPTZ;
+ ALTER TABLE mis_salary_master ADD COLUMN IF NOT EXISTS bank_received_at TIMESTAMPTZ;
  -- Bank details imported before the line was marked: put them back where HR Pulse's replaced them, and mark the line.
  UPDATE mis_salary_master m SET bank_imported=TRUE,bank_name=l.after->>'bankName',account_no=l.after->>'accountNo',ifsc=l.after->>'ifsc'
-  FROM (SELECT DISTINCT ON (employee_number) employee_number,after FROM mis_salary_master_log WHERE source='bank import' ORDER BY employee_number,id DESC) l
-  WHERE m.employee_number=l.employee_number AND NOT m.bank_imported AND m.origin<>'manual';
+  FROM (SELECT DISTINCT ON (employee_number) employee_number,after,id FROM mis_salary_master_log WHERE source='bank import' ORDER BY employee_number,id DESC) l
+  WHERE m.employee_number=l.employee_number AND NOT m.bank_imported AND m.origin<>'manual'
+   AND NOT EXISTS (SELECT 1 FROM mis_salary_master_log a WHERE a.employee_number=l.employee_number AND a.source='hr approved bank' AND a.id>l.id);
  CREATE TABLE IF NOT EXISTS mis_salary_designation_rules(designation_key TEXT PRIMARY KEY,designation TEXT NOT NULL,scheme TEXT NOT NULL CHECK(scheme IN ('HPC','FIX','SITE')),
   skill TEXT NOT NULL CHECK((scheme='HPC' AND skill IN ('A','B','C','D')) OR (scheme IN ('FIX','SITE') AND skill='')),fixed_salary NUMERIC(12,2) NOT NULL DEFAULT 0,updated_by TEXT NOT NULL,updated_name TEXT NOT NULL DEFAULT '',updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  ALTER TABLE mis_salary_master DROP CONSTRAINT IF EXISTS mis_salary_master_skill_check;
@@ -88,12 +92,14 @@ const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]+/g,' '
 const knownSite=value=>SITES.find(name=>canonicalSiteName(name)===canonicalSiteName(value))||'';
 const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
 const masterOut=row=>row&&{number:row.employee_number,scheme:row.scheme,skill:row.skill,fixedSalary:Number(row.fixed_salary),monthlyOtherIncome:Number(row.monthly_other_income)||0,ptState:row.pt_state,messUnit:row.mess_unit,messAmount:Number(row.mess_amount),
- pfApplicable:row.pf_applicable!==false,pan:row.pan,uan:row.uan,bankName:row.bank_name,accountNo:row.account_no,ifsc:row.ifsc,aadhaarLast4:row.aadhaar_last4,origin:row.origin||'manual',...(row.bank_imported?{bankImported:true}:{}),updatedBy:row.updated_name||row.updated_by,updatedAt:row.updated_at};
+ pfApplicable:row.pf_applicable!==false,pan:row.pan,uan:row.uan,bankName:row.bank_name,accountNo:row.account_no,ifsc:row.ifsc,aadhaarLast4:row.aadhaar_last4,origin:row.origin||'manual',...(row.bank_imported?{bankImported:true}:{}),...(row.bank_approved_at?{bankApprovedAt:row.bank_approved_at}:{}),updatedBy:row.updated_name||row.updated_by,updatedAt:row.updated_at};
 // The counts of a salary master list: one rule for its screen and for the Payroll Dashboard, so the two cannot differ.
 const masterTally=lines=>({schemes:Object.fromEntries([...SCHEMES,'NONE'].map(scheme=>[scheme,lines.filter(line=>line.scheme===scheme).length])),missing:lines.filter(line=>line.problem).length,noBank:lines.filter(line=>!line.problem&&line.bankProblem).length});
 const ruleOut=row=>({designation:row.designation,key:row.designation_key,scheme:row.scheme,skill:row.skill,fixedSalary:Number(row.fixed_salary),updatedBy:row.updated_name||row.updated_by,updatedAt:row.updated_at});
 // HR Pulse's salary details are read at most every 10 minutes; a failed read keeps the last answer.
 const HR_DETAILS_KEEP_MS=10*60_000;
+// The accounts approved in HR Pulse are asked again after a minute; right before a Director's approval after 5 seconds.
+const HR_BANKS_KEEP_MS=60_000,HR_BANKS_FRESH_MS=5_000;
 const adjustOut=row=>({number:row.employee_number,name:row.employee_name,otherIncome:Number(row.other_income),otherDeduction:Number(row.other_deduction),salaryAdvance:Number(row.salary_advance),loanAdvance:Number(row.loan_advance),
  remark:row.remark,by:row.entered_name||row.entered_by,at:row.entered_at,date:row.entry_date_text||''});
 const runSchemeOf=row=>runScheme(row?.scheme)||'ALL';
@@ -114,7 +120,7 @@ const RUN_COLUMNS='id,calc_no,site_key,site,month,scheme,pay_date::text AS pay_d
 // hrIncrements: HR Pulse's salary increment arrears (server/routes/salary-hr-increments.mjs; owner, 9 Dec 2026): arrears(month)
 // gives the month's approved arrears by employee number, paid in the Arrear column (shared/salary-hr-increments.mjs).
 // payLists.forSite(site) → {noPh,messExempt}: the employee numbers on the site's No-PH list and Mess exemption list (server/routes/pay-lists.mjs).
-export function createSalary({pool,roster,approvers=async()=>[],finance=async()=>[],readIndex=readAFormPeople,notices=null,now=()=>Date.now(),hrDetails=null,hrLoans=null,hrIncrements=null,hrHeadcount=null,payLists=null}){
+export function createSalary({pool,roster,approvers=async()=>[],finance=async()=>[],readIndex=readAFormPeople,notices=null,now=()=>Date.now(),hrDetails=null,hrBanks=null,hrLoans=null,hrIncrements=null,hrHeadcount=null,payLists=null}){
  let schema=null;
  const ensure=()=>schema??=pool.query(SALARY_SCHEMA).catch(error=>{schema=null;throw error;});
  const iso=()=>new Date(now()).toISOString();
@@ -183,6 +189,8 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
  // paid to it (server/routes/salary-approval.mjs). → Map(number → {accountNo,ifsc,bankName}).
  async function masterBanks(numbers,db=pool){
   await ensure();
+  // Not inside another's transaction (db): HR Pulse is never asked while a connection is held.
+  if(db===pool)await takeApprovedBanks();
   const masters=await readMasters(db,[...new Set((numbers||[]).map(String))]);
   return new Map([...masters].map(([number,master])=>[number,{accountNo:master.accountNo,ifsc:master.ifsc,bankName:master.bankName}]));
  }
@@ -218,6 +226,51 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    .finally(()=>{hrReading=null;});
   await hrReading;
   return hrKept;
+ }
+ // An account approved in HR Pulse with the RHR's OTP (owner, 31 Dec 2026: "it should be directly saved into employee master so that no
+ // errors should become while ... generating salaries in salary processing"; point 10 of his 16) is the bank of the salary master line,
+ // over a bank imported or typed here. It stays until HR Pulse no longer names it (another approved account, or the bank changed there by
+ // another road); then the line follows HR Pulse's ordinary copy again. HR Pulse not answering changes nothing.
+ let banksKept={at:0,list:null},banksReading=null;
+ async function approvedBanksOf(keepMs){
+  if(!hrBanks)return null;
+  if(now()-banksKept.at<keepMs)return banksKept.list;
+  banksReading??=Promise.resolve().then(hrBanks).then(answer=>{if(!Array.isArray(answer?.banks))throw new Error('no list');
+    banksKept={at:now(),list:answer.banks.map(b=>({number:String(employeeNumber(b.number)||b.number),bankName:clean(b.bankName,80),accountNo:String(b.accountNo||''),ifsc:String(b.ifsc||''),at:String(b.approvedAt||'')})).filter(b=>b.accountNo&&b.ifsc&&!Number.isNaN(Date.parse(b.at)))};},
+   ()=>{banksKept={at:now(),list:null};}).catch(()=>{banksKept={at:now(),list:null};}).finally(()=>{banksReading=null;});
+  await banksReading;
+  return banksKept.list;
+ }
+ async function takeApprovedBanks({fresh=false}={}){
+  const list=await approvedBanksOf(fresh?HR_BANKS_FRESH_MS:HR_BANKS_KEEP_MS);
+  if(!list)return {read:false,taken:0};
+  await ensure();
+  const named=new Map(list.map(b=>[b.number,b])),{rows}=await pool.query('SELECT * FROM mis_salary_master WHERE employee_number=ANY($1::text[]) OR bank_approved_at IS NOT NULL',[[...named.keys()]]);
+  const due=rows.filter(row=>{const b=named.get(row.employee_number);return !b||row.account_no!==b.accountNo||row.ifsc!==b.ifsc||row.bank_name!==b.bankName||new Date(row.bank_approved_at||0).getTime()!==Date.parse(b.at);});
+  if(!due.length)return {read:true,taken:0};
+  let taken=0;
+  await transaction(async client=>{
+   const at_=iso();
+   for(const row of due){
+    const b=named.get(row.employee_number);
+    if(!b){await client.query('UPDATE mis_salary_master SET bank_approved_at=NULL,bank_received_at=NULL WHERE employee_number=$1',[row.employee_number]);continue;}
+    // Only over the line as it was read: a change made meanwhile is looked at again a minute later.
+    const done=await client.query('UPDATE mis_salary_master SET bank_name=$2,account_no=$3,ifsc=$4,bank_imported=FALSE,bank_approved_at=$5,bank_received_at=$6,updated_at=$6 WHERE employee_number=$1 AND account_no=$7 AND ifsc=$8',[row.employee_number,b.bankName,b.accountNo,b.ifsc,b.at,at_,row.account_no,row.ifsc]);
+    if(!done.rowCount)continue;
+    taken++;
+    const {updatedBy,updatedAt,...was}=masterOut(row);
+    await client.query('INSERT INTO mis_salary_master_log(employee_number,before,after,source,by_login,by_name,at) VALUES($1,$2::jsonb,$3::jsonb,$4,$5,$6,$7)',
+     [row.employee_number,JSON.stringify(was),JSON.stringify({...was,bankName:b.bankName,accountNo:b.accountNo,ifsc:b.ifsc,bankImported:undefined,bankApprovedAt:b.at}),'hr approved bank','system','Approved in HR Pulse (RHR OTP)',at_]);
+   }
+  });
+  return {read:true,taken};
+ }
+ // For HR Pulse's Bank update report: the lines that hold an approved account, by its last 4 digits, and when it was taken.
+ async function approvedBankList(){
+  const {read}=await takeApprovedBanks({fresh:true});
+  if(!read)throw fail(503,'The approved accounts could not be read from HR Pulse.');
+  const {rows}=await pool.query('SELECT employee_number,right(account_no,4) AS last4,bank_approved_at,bank_received_at FROM mis_salary_master WHERE bank_approved_at IS NOT NULL ORDER BY employee_number');
+  return {banks:rows.map(row=>({number:row.employee_number,last4:row.last4,approvedAt:row.bank_approved_at,receivedAt:row.bank_received_at}))};
  }
  const readRules=async(db=pool)=>new Map((await db.query('SELECT * FROM mis_salary_designation_rules')).rows.map(row=>[row.designation_key,ruleOut(row)]));
  const ptOf=site=>{const region=REGION_DATA.find(region=>region.sites.includes(site));return sitePtState(region?.state,region?.code);};
@@ -257,6 +310,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
  }
  // Writes what planBuild found changed; a line HR entered keeps its choices.
  async function autoBuild(people,site){
+  await takeApprovedBanks();
   const {writes,partial,hr}=await planBuild(people,site);
   if(writes.length)await transaction(async client=>{
    const at_=iso();
@@ -272,9 +326,9 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'system','Built from masters',$17,$18)
       ON CONFLICT(employee_number) DO UPDATE SET employee_name=EXCLUDED.employee_name,scheme=EXCLUDED.scheme,skill=EXCLUDED.skill,fixed_salary=EXCLUDED.fixed_salary,pt_state=EXCLUDED.pt_state,
        mess_unit=EXCLUDED.mess_unit,mess_amount=EXCLUDED.mess_amount,pf_applicable=EXCLUDED.pf_applicable,pan=EXCLUDED.pan,uan=EXCLUDED.uan,
-       bank_name=CASE WHEN mis_salary_master.bank_imported THEN mis_salary_master.bank_name ELSE EXCLUDED.bank_name END,
-       account_no=CASE WHEN mis_salary_master.bank_imported THEN mis_salary_master.account_no ELSE EXCLUDED.account_no END,
-       ifsc=CASE WHEN mis_salary_master.bank_imported THEN mis_salary_master.ifsc ELSE EXCLUDED.ifsc END,origin=EXCLUDED.origin,monthly_other_income=EXCLUDED.monthly_other_income,updated_by=EXCLUDED.updated_by,updated_name=EXCLUDED.updated_name,updated_at=EXCLUDED.updated_at
+       bank_name=CASE WHEN mis_salary_master.bank_imported OR mis_salary_master.bank_approved_at IS NOT NULL THEN mis_salary_master.bank_name ELSE EXCLUDED.bank_name END,
+       account_no=CASE WHEN mis_salary_master.bank_imported OR mis_salary_master.bank_approved_at IS NOT NULL THEN mis_salary_master.account_no ELSE EXCLUDED.account_no END,
+       ifsc=CASE WHEN mis_salary_master.bank_imported OR mis_salary_master.bank_approved_at IS NOT NULL THEN mis_salary_master.ifsc ELSE EXCLUDED.ifsc END,origin=EXCLUDED.origin,monthly_other_income=EXCLUDED.monthly_other_income,updated_by=EXCLUDED.updated_by,updated_name=EXCLUDED.updated_name,updated_at=EXCLUDED.updated_at
       WHERE mis_salary_master.origin<>'manual'`,
       [number,name||'',line.scheme,line.skill,line.fixedSalary,line.ptState,line.messUnit,line.messAmount,line.pfApplicable,line.pan,line.uan,line.bankName,line.accountNo,line.ifsc,line.aadhaarLast4||'',line.origin,at_,line.monthlyOtherIncome||0]);
     }
@@ -283,6 +337,8 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
      [number,existing?JSON.stringify(before):null,JSON.stringify(line),'auto','system','Built from masters',at_]);
    }
   });
+  // A line built just now from the ordinary copy, which can be minutes older than the approval.
+  if(writes.some(write=>!write.existing))await takeApprovedBanks();
   return {built:writes.length,partial,hr,hrWarning:hr.warning,hrConnected:Boolean(hrDetails)};
  }
 
@@ -387,22 +443,26 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   });
   if(problems.length)throw Object.assign(fail(400,`${problems.length} line${problems.length===1?' has':'s have'} a problem. Nothing was saved.`),{problems:problems.slice(0,200)});
   const who=lower(user.login),label=clean(user.name,80)||who,at_=iso();
-  let added=0;
+  let added=0,bankKept=0;
+  await takeApprovedBanks();
   await transaction(async client=>{
    const before=await readMasters(client,checked.map(l=>l.number));
+   // An account approved in HR Pulse stays, whatever the line sends: it is changed there only.
+   for(const line of checked){const old=before.get(line.number);if(!old?.bankApprovedAt)continue;if((line.accountNo||line.ifsc)&&(line.accountNo!==old.accountNo||line.ifsc!==old.ifsc))bankKept++;Object.assign(line,{bankName:old.bankName,accountNo:old.accountNo,ifsc:old.ifsc});}
    added=checked.filter(line=>!before.has(line.number)).length;
    for(const line of checked){
     await client.query(`INSERT INTO mis_salary_master(employee_number,employee_name,scheme,skill,fixed_salary,pt_state,mess_unit,mess_amount,pf_applicable,pan,uan,bank_name,account_no,ifsc,aadhaar_last4,updated_by,updated_name,updated_at,origin,monthly_other_income)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'manual',$19)
      ON CONFLICT(employee_number) DO UPDATE SET employee_name=EXCLUDED.employee_name,scheme=EXCLUDED.scheme,skill=EXCLUDED.skill,fixed_salary=EXCLUDED.fixed_salary,pt_state=EXCLUDED.pt_state,mess_unit=EXCLUDED.mess_unit,
-      mess_amount=EXCLUDED.mess_amount,pf_applicable=EXCLUDED.pf_applicable,pan=EXCLUDED.pan,uan=EXCLUDED.uan,bank_name=EXCLUDED.bank_name,account_no=EXCLUDED.account_no,ifsc=EXCLUDED.ifsc,
+      mess_amount=EXCLUDED.mess_amount,pf_applicable=EXCLUDED.pf_applicable,pan=EXCLUDED.pan,uan=EXCLUDED.uan,bank_name=CASE WHEN mis_salary_master.bank_approved_at IS NULL THEN EXCLUDED.bank_name ELSE mis_salary_master.bank_name END,
+      account_no=CASE WHEN mis_salary_master.bank_approved_at IS NULL THEN EXCLUDED.account_no ELSE mis_salary_master.account_no END,ifsc=CASE WHEN mis_salary_master.bank_approved_at IS NULL THEN EXCLUDED.ifsc ELSE mis_salary_master.ifsc END,
       aadhaar_last4=CASE WHEN EXCLUDED.aadhaar_last4='' THEN mis_salary_master.aadhaar_last4 ELSE EXCLUDED.aadhaar_last4 END,origin='manual',monthly_other_income=EXCLUDED.monthly_other_income,updated_by=EXCLUDED.updated_by,updated_name=EXCLUDED.updated_name,updated_at=EXCLUDED.updated_at`,
      [line.number,people.get(line.number).name,line.scheme,line.skill,line.fixedSalary,line.ptState,line.messUnit,line.messAmount,line.pfApplicable,line.pan,line.uan,line.bankName,line.accountNo,line.ifsc,line.aadhaarLast4,who,label,at_,line.monthlyOtherIncome||0]);
     const {updatedBy,updatedAt,...old}=before.get(line.number)||{};
     await client.query('INSERT INTO mis_salary_master_log(employee_number,before,after,source,by_login,by_name,at) VALUES($1,$2::jsonb,$3::jsonb,$4,$5,$6,$7)',[line.number,before.has(line.number)?JSON.stringify(old):null,JSON.stringify(line),source==='import'?'import':'edit',who,label,at_]);
    }
   });
-  return {site:at.site,saved:checked.length,added,changed:checked.length-added};
+  return {site:at.site,saved:checked.length,added,changed:checked.length-added,...(bankKept?{bankKept}:{})};
  }
 
  // Bank-only import: Employee ID chooses an existing salary master line. No salary scheme, rate, deduction or
@@ -421,7 +481,9 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
    if(!people.has(line.number))return problems.push({line:where,employeeId:id,problem:`Not an employee of ${at.site} in Employee Master.`});
    seen.add(line.number);checked.push({...line,line:where});
   });
+  await takeApprovedBanks();
   const before=await readMasters(pool,checked.map(line=>line.number));
+  for(const line of checked){const old=before.get(line.number);if(old?.bankApprovedAt&&(old.accountNo!==line.accountNo||old.ifsc!==line.ifsc))problems.push({line:line.line,employeeId:idLabel('CMPL',line.number),problem:'The bank of this employee is approved in HR Pulse with the RHR’s OTP. Change it in HR Pulse › Bank accounts.'});}
   for(const line of checked)if(!before.has(line.number))problems.push({line:line.line,employeeId:idLabel('CMPL',line.number),problem:'Set this employee’s salary master first; the bank import changes bank details only.'});
   if(problems.length)throw Object.assign(fail(400,`${problems.length} line${problems.length===1?' has':'s have'} a problem. Nothing was saved.`),{problems:problems.slice(0,200)});
   const who=lower(user.login),label=clean(user.name,80)||who,at_=iso();let changed=0;
@@ -852,7 +914,7 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
   const note=await settleArrears({site:at.site,month,scheme,ids:[]});
   return note?{...done,hrIncrementsNote:note}:done;
  }
- return {ensure,overview,masterGlance,masterPeek,monthRuns,rolesFor,masterList,masterClassification,masterSave,bankSave,rules,rulesSave,autoBuild,adjustments,adjustmentSave,deleteOtherAdjustment,bulkOtherAdjustments,deleteSiteOtherAdjustments,calculate,sheetOf,writeRun,moveRunLock,claimArrears,settleArrears,releaseArrears,liveRunsFor:liveRuns,readiness,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks,fillRunBanks};
+ return {ensure,overview,masterGlance,masterPeek,monthRuns,rolesFor,masterList,masterClassification,masterSave,bankSave,takeApprovedBanks,approvedBankList,rules,rulesSave,autoBuild,adjustments,adjustmentSave,deleteOtherAdjustment,bulkOtherAdjustments,deleteSiteOtherAdjustments,calculate,sheetOf,writeRun,moveRunLock,claimArrears,settleArrears,releaseArrears,liveRunsFor:liveRuns,readiness,save,remove,arrears,prepareArrear,deleteArrear,run,statutory,masterBank,masterBanks,fillRunBanks};
 }
 
 export function registerSalary(app,{salary,requireSession,isAdministrator=session=>isMisAdministrator(session)}){
