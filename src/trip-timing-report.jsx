@@ -52,7 +52,7 @@ export function delayedColumns(mode,withDriver,exception=false,manySites=false){
  const start=[column('date','Date',e=>day(e.date)),column('shift','Shift'),...(manySites?[column('site','Site')]:[]),column('book','Book no.'),column('door','Door no.'),...who,column('sr','Tr.Sr.No')];
  const band=column('band','Band',e=>BAND_LABELS[e[mode].band],e=>pill(e[mode].band,BAND_LABELS[e[mode].band]));
  const counted=label=>exception
-  ?[column('rawMinutes',label,e=>written(e,mode)),column('excepted','In exception time (min)',e=>e[mode].excepted||0),column('minutes','Counted (min)',e=>minutes(e,mode),e=>pill(e[mode].band,minutes(e,mode)))]
+  ?[column('rawMinutes',label,e=>written(e,mode)),...(mode==='unload-load'?[column('gapReason','Exception reason',e=>(e[mode].stops||[]).map(s=>s.kind==='breakfast'?'Breakfast':s.reason).join(', '))]:[]),column('excepted','In exception time (min)',e=>e[mode].excepted||0),column('minutes','Counted (min)',e=>minutes(e,mode),e=>pill(e[mode].band,minutes(e,mode)))]
   :[column('minutes',label,e=>minutes(e,mode),e=>pill(e[mode].band,minutes(e,mode)))];
  // Shift clock (owner, 17 Nov 2026): a time the card wrote on a 12-hour clock is shown as read, with the written time here.
  const before=[...(exception?[column('rawBand','Band without exception',e=>BAND_LABELS[e[mode].rawBand])]:[]),column('asWritten','As written on card',e=>writtenOnCard(e))];

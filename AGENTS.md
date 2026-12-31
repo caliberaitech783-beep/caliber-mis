@@ -1,3 +1,12 @@
+# Trip Exception Time at final batch closure, from 1 January 2027
+
+MIS, 31 December 2026, after the interactive preview, asked for the popup only on Close batch after ELB. The cutoff is the batch book date for S1, S2 and S3. December batches keep the old path even on reopening.
+
+- The batch list, open batch notice and ELB actions use the same close handler. POST close-preview runs the existing stage and ELB checks, then rolls back the temporary locks. Cancelling saves nothing. POST close repeats the checks and verifies the reviewed version before committing the answer and the lock together.
+- Count distinct vehicles with usable Sr 2 gaps. A shared 45 minutes needs 15% and at least two for review, 25% and at least five for automatic matching. Review any group with breakdowns, missing Pulse coverage or duplicate vehicles. MIS records a reason for a review. No stoppage means zero additional minutes. No new OTP.
+- The server stores each closure revision in mis_batch_trip_decisions. Only the current closed revision supplies matches for the exact card row, vehicle and interval. Approved timing, Performers and the shift summary use the same deduction. A vehicle rule never becomes a site break. The Standard view, original cards and existing breakfast and OTP rules are unchanged.
+- See shared/batch-trip-exceptions.mjs, src/batch-trip-dialog.jsx, test/batch-trip-exceptions.test.mjs, test/batch-action-lock-hold.test.mjs and test/vlb-two-stage-ui.test.mjs.
+
 # Salary master: the account approved in HR Pulse with the RHR's OTP is the bank that is paid (31 December 2026)
 
 Owner, 31 December 2026, on HR Pulse's Bank accounts: "after updating in this, it should be directly saved into employee master so that no errors should become while giving salaries or generating salaries in salary processing module", then "Build it in both, with all 16 suggested answers". Point 10 is this half: Pulse-II must accept the RHR-approved bank over one imported or typed here. This narrows "Bank details imported from Excel are never replaced by HR Pulse's": still true of HR Pulse's ordinary copy.

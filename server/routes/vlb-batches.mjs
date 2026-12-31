@@ -1,3 +1,6 @@
+import {needsTripDecision} from '../../shared/batch-trip-exceptions.mjs';
+import {batchGapPlan,saveTripDecision} from '../rules/batch-trip-exceptions.mjs';
+import {ensureTripSchema,siteExceptionRules} from './trip-exceptions.mjs';
 import {concurrentReads} from '../services/mis-workflow-performance.mjs';
 import {activeBookReader} from '../../shared/active-log-books.mjs';
 import {ACTIVE_VLB_ENTRY_FROM,ACTIVE_VLB_ENTRY_FILTER,readVlbCardCounts,readVlbBatchListCounts} from '../rules/vlb-card-counts.mjs';
@@ -207,6 +210,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
    await batchEvents()?.ensure().catch(()=>{});
    await pool.query(BATCH_MACHINE_ANSWER_SCHEMA);
    await pool.query(BATCH_HR_GATE_SCHEMA);
+   await ensureTripSchema(pool);
   })().catch(e=>{ready=null;throw e}));
  };
  const handle=(fn,allowSiteEditor=false)=>async(req,res,next)=>{try{
@@ -407,9 +411,16 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
  app.post('/api/vlb-batches/hr-gate/otp/verify',...protect,handle(async(req,res)=>{
   res.json(await verifyHrGateOtp(pool,{id:req.body.id,otp:req.body.otp,login:req.batchActor.login,siteAllowed:site=>siteAllowed(req.logBookScope,site)}));
  }));
- app.post('/api/vlb-batches/:id/close',...protect,handle(async(req,res)=>{const [pulseRows,transfers]=await Promise.all([coveragePulseRows(req),req.readVehicleTransfers?.()]);const receipt=await batchTransaction(req,async(client,batch)=>{
+ app.post('/api/vlb-batches/:id/close',...protect,handle(closeBatch));
+ app.post('/api/vlb-batches/:id/close-preview',...protect,handle((req,res)=>closeBatch(req,res,true)));
+ async function closeBatch(req,res,preview=false){
+  const [pulseRows,transfers]=await Promise.all([coveragePulseRows(req),req.readVehicleTransfers?.()]);const receipt=await batchTransaction(req,async(client,batch)=>{
   if(!mayClose(batch,req.batchActor))fail(twoStageEnabled()?'Only the active batch owner or an MIS administrator can close this batch.':'Only the active batch owner can close this batch.',403);
-  if(batch.closed_at)return batch;
+  if(batch.closed_at){
+   if(preview)fail('This batch is already closed.');
+   return batch;
+  }
+  if(preview)await client.query('SAVEPOINT before_close');
   // While locking is paused Close batch does Lock VLB and Lock LMV first, with their own checks.
   // One Close runs up to four steps (Lock VLB, Lock LMV, Lock DLB, the close check) and each read the whole
   // Equipment master again while the batch lock was held. It is read once here, inside the same transaction,
@@ -422,16 +433,32 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
    if(batchStage(batch)==='dlb_open')batch=await lockDlb(client,batch,req.batchActor.login,{assets:assets(),pulseRows,closing:true});
   }
   await assertCloseAllowed(client,batch,{assets:assets(),pulseRows});
+  let tripDecision;
+  if(needsTripDecision(batch)){
+   const date=batch.report_date;
+   const rules=await siteExceptionRules(client,{from:date,to:date,scope:req.logBookScope});
+   const plan=await batchGapPlan(client,batch,{assets:master||[],pulseRows,rules});
+   if(preview){
+    // Composite Close may have advanced all three earlier stages. Never
+    // commit those locks, snapshots or audit entries just to open a dialog.
+    await client.query('ROLLBACK TO SAVEPOINT before_close');
+    return plan;
+   }
+   tripDecision=await saveTripDecision(client,batch,req.batchActor.login,plan,req.body?.tripDecision);
+  }else if(preview)fail('This batch does not require Trip Exception Time.');
   const closed=(await client.query("UPDATE mis_vlb_batches SET closed_at=NOW(),amendment_by=NULL,closure_revision=closure_revision+1,stage='closed' WHERE id=$1 RETURNING *,book_date::text AS report_date",[batch.id])).rows[0];
-  await auditVlbBatch(client,batch,req.batchActor.login,'saved_and_locked',{closureRevision:closed.closure_revision,savedWithoutChanges:true,twoStage:twoStageEnabled()});
+  await auditVlbBatch(client,batch,req.batchActor.login,'saved_and_locked',{closureRevision:closed.closure_revision,savedWithoutChanges:true,twoStage:twoStageEnabled(),tripDecision});
   await batchEvents()?.queueClosed(client,closed,{actor:req.batchActor.login,lmvRecords:batchLmvRecords});
   return closed;
- });tellHr();
+ });
+ if(preview)return res.json(receipt);
+ tellHr();
  if(req.body?.response==='receipt'){
   const {id,closed_at,closure_revision,stage}=receipt;
   return res.json({id,closed_at,closure_revision,stage,committed:true});
  }
- res.json(await actionAnswer(req));}));
+ res.json(await actionAnswer(req));
+ }
  // Owner, 7 Dec 2026 (Sl. No. 7): which card of a vehicle was first and which second in this shift (shared/shift-card-order.mjs).
  app.post('/api/vlb-batches/:id/card-order',...protect,handle(async(req,res)=>{await batchTransaction(req,async(client,batch)=>{
   if(batch.closed_at)fail('Batch '+batch.name+' is closed. Reopen it before marking the order of its cards.',409);

@@ -1,3 +1,4 @@
+import {needsTripDecision} from '../shared/batch-trip-exceptions.mjs';
 import {lmvExcludedFromBatch} from '../shared/duty-shift.mjs';
 import {cardOperatorsLabel} from '../shared/one-elb-card-per-person.mjs';
 import {SortableHeader,sortRowsBlanksLast} from './helpers/sortable-table-stub.mjs';
@@ -22,7 +23,7 @@ import {misPageAllowed,misRequestAllowed} from '../shared/mis-application-access
 import {formatDisplayDateTime} from '../shared/date-time-format.mjs';
 
 async function compile(file,scope,names){
- scope={lmvExcludedFromBatch,StepBackButton:()=>null,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,WaitingScans:()=>null,ShiftCardOrder:()=>null,BatchHrGate:()=>null,SmartSearchReport:()=>null,...(file==='vlb-create-batch.jsx'?{DlbSavedCardsReport:()=>null,DlbCardDetails:()=>null,DrillLogBook:()=>null}:{}),...scope};
+ scope={needsTripDecision,BatchTripDialog:()=>null,lmvExcludedFromBatch,StepBackButton:()=>null,TableSmartPrint,ActionsTable,SortableHeader,sortRowsBlanksLast,WaitingScans:()=>null,ShiftCardOrder:()=>null,BatchHrGate:()=>null,SmartSearchReport:()=>null,...(file==='vlb-create-batch.jsx'?{DlbSavedCardsReport:()=>null,DlbCardDetails:()=>null,DrillLogBook:()=>null}:{}),...scope};
  scope={activeWorkOrders,WorkOrderJobSelect:()=>null,...scope};
  const source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function').replaceAll('export const','const');
  const {code}=await transformWithOxc(source,file,{jsx:{runtime:'classic'}});
@@ -44,6 +45,7 @@ test('VLB and ELB show three entry options and both permissions can open the sha
  assert.equal(misRequestAllowed(elbSession,{path:'/api/vlb-batches',method:'GET'}),true);
  assert.equal(misRequestAllowed(elbSession,{path:'/api/vlb-batches/00000000-0000-4000-8000-000000000001/fleet/7',method:'POST'}),true);
  assert.equal(misRequestAllowed(elbSession,{path:'/api/vlb-batches/00000000-0000-4000-8000-000000000001/close',method:'POST'}),true);
+ assert.equal(misRequestAllowed(elbSession,{path:'/api/vlb-batches/00000000-0000-4000-8000-000000000001/close-preview',method:'POST'}),true);
  assert.equal(misRequestAllowed(elbSession,{path:'/api/vlb-batches',method:'POST'}),false,'ELB-only access cannot create or lock the VLB stage');
 });
 

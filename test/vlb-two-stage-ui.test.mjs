@@ -1,3 +1,4 @@
+import {needsTripDecision} from '../shared/batch-trip-exceptions.mjs';
 import {lmvExcludedFromBatch} from '../shared/duty-shift.mjs';
 import {columnSortRequest,columnFilterRequest,sortLevels,tableColumnValues} from '../src/sort-rows.mjs';
 import {SortableHeader,sortRows,sortRowsBlanksLast,nextSort} from './helpers/sortable-table-stub.mjs';
@@ -27,7 +28,7 @@ const fleetReport=tree=>nodes(tree,n=>n.type===SmartSearchReport&&String(n.props
 const cells=(report,row)=>report.columns.map(column=>String(column.value(row)??''));
 
 async function compile(file,scope,names){
- scope={lmvExcludedFromBatch,StepBackButton:()=>null,TableSmartPrint,ActionsTable,SortableHeader,sortRows,sortRowsBlanksLast,nextSort,WaitingScans:()=>null,ShiftCardOrder:()=>null,BatchHrGate:()=>null,SmartSearchReport,...(file==='vlb-create-batch.jsx'?{DlbSavedCardsReport:({batch})=>React.createElement('div',null,'Saved DLB entries ('+(batch.dlbRecords||[]).length+') '+(batch.dlbRecords||[]).map(row=>row.book_no).join(' ')),DlbCardDetails:()=>null,DrillLogBook:()=>null}:{}),...scope};
+ scope={needsTripDecision,BatchTripDialog:()=>null,lmvExcludedFromBatch,StepBackButton:()=>null,TableSmartPrint,ActionsTable,SortableHeader,sortRows,sortRowsBlanksLast,nextSort,WaitingScans:()=>null,ShiftCardOrder:()=>null,BatchHrGate:()=>null,SmartSearchReport,...(file==='vlb-create-batch.jsx'?{DlbSavedCardsReport:({batch})=>React.createElement('div',null,'Saved DLB entries ('+(batch.dlbRecords||[]).length+') '+(batch.dlbRecords||[]).map(row=>row.book_no).join(' ')),DlbCardDetails:()=>null,DrillLogBook:()=>null}:{}),...scope};
  scope={activeWorkOrders,WorkOrderJobSelect:()=>null,PreviousReadings:()=>null,usePreviousReadings:()=>({loading:false,error:'',cards:[],previous:{},key:''}),useOpeningFromPrevious:()=>{},useGapReasons:()=>({reasons:[],other:'Other',limit:{hours:10,km:50}}),...scope};
  scope={isJayantSite,newRulesApplyOn,manualEntryShiftIssue,employeeAtLocation,matchesSmartSearch,splitEquipmentOperatorHmr,RELIEF_CARD_HINT,secondOperatorOf,...scope};
  const source=readFileSync(new URL('../src/'+file,import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replaceAll('export default function','function').replaceAll('export function','function').replaceAll('export const','const');
@@ -261,6 +262,21 @@ test('create batch shows the stage indicator and Close batch only for two-stage 
  await button(tree,'Unlock VLB').props.onClick();assert.equal(calls.at(-1).url,'/api/vlb-batches/batch1/unlock-vlb');assert.deepEqual(calls.at(-1).body,{reason:'Correct VLB card V07'});
  h.slots[14]={login:'admin',admin:true};h.slots[3]=[{...base,stage:'elb_open',created_by:'bob',canClose:true}];
  h.slots[5]={...elbStage,canClose:true,closeBlockers:[],fleetProgress:{...elbStage.fleetProgress,saved:2,remaining:0}};tree=render();assert.equal(button(tree,'Close batch').props.disabled,false);assert.match(renderToStaticMarkup(tree),/ELBs saved: 2 · Required remaining: 0 · 1 optional with no saved ELB/);await nodes(tree,n=>n.type==='button'&&React.Children.toArray(n.props.children).join('')==='Close & lock ELB'&&!n.props.disabled)[0].props.onClick();assert.equal(calls.at(-1).url,'/api/vlb-batches/batch1/close');
+ const january={...elbStage,canClose:true,closeBlockers:[],report_date:'2027-01-01'};
+ h.slots[3]=[january];h.slots[4]=january;h.slots[5]=january;
+ const popup=()=>nodes(render(),n=>n.props.onConfirm&&n.props.plan)[0];
+ assert.equal(popup(),undefined);
+ const buttons=nodes(render(),n=>n.type==='button'&&n.props.children==='Close batch');
+ assert.equal(buttons.length,3,'notice, list and ELB panel');
+ for(const close of buttons){
+  await close.props.onClick();
+  assert.equal(calls.at(-1).url,'/api/vlb-batches/batch1/close-preview');
+  popup().props.onCancel();assert.equal(popup(),undefined);
+ }
+ await buttons[0].props.onClick();
+ await popup().props.onConfirm({answer:'no',stamp:'checked'});
+ assert.equal(calls.at(-1).url,'/api/vlb-batches/batch1/close');
+ assert.deepEqual(calls.at(-1).body.tripDecision,{answer:'no',stamp:'checked'});
  h.slots[5]={...elbStage,stage:'closed',closed_at:'2026-11-03T12:00:00Z'};tree=render();assert.match(renderToStaticMarkup(tree),/Saved DLB entries \(1\)/);
  const source=readFileSync(new URL('../src/main.jsx',import.meta.url),'utf8');assert.ok(source.includes("onElbEntry={batch=>{rememberVlbEntryBatch(session,batch);selectMenu('Equipment Log Book Options')}}"),'main.jsx routes ELB entry choices from the batch');assert.ok(source.includes("onEquipmentElb={batch=>{rememberVlbEntryBatch(session,batch);selectMenu('Equipment Log Book')}}"),'main.jsx routes equipment processing directly to the contextual ELB report');
 });

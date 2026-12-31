@@ -1,3 +1,4 @@
+import {TRIP_CLOSE_FROM} from '../../shared/batch-trip-exceptions.mjs';
 // Trip Timing exception time: breakfast sets and day sheets of stops, approved by OTP (spec 2026-12-03, 5.2, 5.3, 5.8).
 //   GET  /api/log-books/trip-exceptions/site?site=&date=   the site's breakfast versions, the date's day sheet, a waiting request, windows, history
 //   POST /api/log-books/trip-exceptions                    send a request: one OTP per approver (Dhruv, Mohit), Telegram only
@@ -19,7 +20,9 @@ export const TRIP_EXCEPTION_SCHEMA=`CREATE TABLE IF NOT EXISTS mis_trip_exceptio
  sent_to TEXT[] NOT NULL DEFAULT '{}',channels TEXT[] NOT NULL DEFAULT '{}',otp_hashes JSONB NOT NULL,expires_at TIMESTAMPTZ NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,
  status TEXT NOT NULL DEFAULT 'sent',requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),verified_at TIMESTAMPTZ,verified_by TEXT);
  CREATE INDEX IF NOT EXISTS mis_trip_exception_requests_day ON mis_trip_exception_requests(site,kind,book_date,status);
- CREATE INDEX IF NOT EXISTS mis_trip_exception_requests_from ON mis_trip_exception_requests(site,kind,effective_from,status);`;
+ CREATE INDEX IF NOT EXISTS mis_trip_exception_requests_from ON mis_trip_exception_requests(site,kind,effective_from,status);
+ CREATE TABLE IF NOT EXISTS mis_batch_trip_decisions(batch_id UUID NOT NULL,revision INTEGER NOT NULL,site TEXT NOT NULL,book_date DATE NOT NULL,shift TEXT NOT NULL,actor TEXT NOT NULL,decided_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),review JSONB NOT NULL,rule JSONB NOT NULL,PRIMARY KEY(batch_id,revision));
+ CREATE INDEX IF NOT EXISTS mis_batch_trip_dates ON mis_batch_trip_decisions(book_date,site);`;
 
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const clean=(value,max=500)=>String(value??'').trim().slice(0,max);
@@ -43,7 +46,7 @@ const slotLockKey=(site,kind,date)=>kind==='breakfast'?`trip-exception|${site}|b
 
 // One schema create per database object, so the report read can use the table before any route has run.
 const schemaReady=new WeakMap();
-const ensureSchema=db=>{
+export const ensureTripSchema=db=>{
  // One statement per query: the report may hand in a bare PGlite or pg client, neither takes several in one prepared query.
  if(!schemaReady.has(db))schemaReady.set(db,(async()=>{for(const statement of TRIP_EXCEPTION_SCHEMA.split(';').map(part=>part.trim()).filter(Boolean))await db.query(statement);})().catch(error=>{schemaReady.delete(db);throw error;}));
  return schemaReady.get(db);
@@ -52,7 +55,15 @@ const ensureSchema=db=>{
 // Approved exception rules for the report: day sheets dated from..to, and every approved breakfast version in force on
 // any date up to `to`, kept only for sites the login's scope allows ({sites:null} = all).
 export async function approvedExceptionRules(db,{from,to,scope}={}){
- await ensureSchema(db);
+ await ensureTripSchema(db);
+ const rules=await siteExceptionRules(db,{from,to,scope});
+ if(to<TRIP_CLOSE_FROM)return rules;
+ const saved=await db.query(`SELECT d.site,d.rule FROM mis_batch_trip_decisions d JOIN mis_vlb_batches b ON b.id=d.batch_id AND b.closure_revision=d.revision WHERE d.book_date BETWEEN $1::date AND $2::date AND b.closed_at IS NOT NULL AND b.archived_at IS NULL AND b.deleted_at IS NULL`,[from,to]);
+ for(const row of saved.rows)if(siteAllowed(scope,row.site)&&row.rule.matches.length)rules.push(row.rule);
+ return rules;
+}
+
+export async function siteExceptionRules(db,{from,to,scope}){
  const days=(await db.query(`SELECT site,book_date::text AS date,items,verified_by,verified_at FROM mis_trip_exception_requests
   WHERE kind='day' AND status='approved' AND book_date>=$1::date AND book_date<=$2::date`,[from,to])).rows;
  const breakfasts=(await db.query(`SELECT site,effective_from::text AS effective_from,items,verified_by,verified_at FROM mis_trip_exception_requests
@@ -66,7 +77,7 @@ export async function approvedExceptionRules(db,{from,to,scope}={}){
 }
 
 export function registerTripExceptions(app,{pool,protect,deliver,switchOn=()=>automationOnForEventKey(TRIP_EXCEPTION_EVENT),now=()=>Date.now(),today=()=>systemBookDate()}){
- const ensure=()=>ensureSchema(pool);
+ const ensure=()=>ensureTripSchema(pool);
  const wrap=fn=>async(req,res,next)=>{try{await ensure();await fn(req,res);}catch(error){next(error);}};
  const shiftRows=async()=>(await pool.query("SELECT record_data FROM master_records WHERE master_name='Shift Master'")).rows.map(row=>row.record_data||{});
  const expireWaiting=(db,where,params)=>db.query(`UPDATE mis_trip_exception_requests SET status='expired' WHERE status='sent' AND expires_at<=$1 AND ${where}`,[new Date(now()).toISOString(),...params]);

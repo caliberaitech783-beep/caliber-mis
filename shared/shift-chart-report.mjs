@@ -23,7 +23,7 @@ const clock=value=>{const m=/^(\d{1,2}):(\d{2})/.exec(text(value));return m&&Num
 export function exceptionPeriods(rules,{site='',date='',shiftCode=''}={}){
  const key=canonicalSiteName(site),out=[],code=normalizeCardShift(shiftCode)||shiftCode;
  for(const r of Array.isArray(rules)?rules:[]){
-  if(!r||typeof r!=='object'||canonicalSiteName(r.site)!==key||!key)continue;
+  if(!r||r.kind==='vehicle'||typeof r!=='object'||canonicalSiteName(r.site)!==key||!key)continue;
   if(!(text(r.date)?r.date===date:text(r.since)&&r.since<=date&&(!text(r.until)||date<r.until)))continue;
   if(!(code==='Day'||code==='Night'||r.shift===code))continue;
   const from=clock(r.from),to=clock(r.to);if(from===null||to===null||from===to)continue;
