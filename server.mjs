@@ -8276,6 +8276,9 @@ registerHrCardBatches(app,{pool,guard:requireHrAttendance(),filterSites:sharedLo
 // After every production release the workflow reports what it deployed; the owner gets it on Telegram.
 registerReleaseReport(app,{verifyIdentity:releaseIdentity,ownerLogins:()=>ownerTelegramLogins(pool),
  telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),audit:releaseAudit});
+import {repairDriverHandler} from './server/routes/pulse-repair-drivers.mjs';
+app.post('/api/integrations/pulse/repair-drivers',
+  createLoginLimiter({limit:240,windowMs:60000,key:req=>req.ip}),repairDriverHandler({pool}));
 app.post('/api/integrations/pulse/performance',
   createLoginLimiter({limit:240,windowMs:60000,key:req=>req.ip}),pulsePerformanceHandler({pool}));
 // One request asks for its site scope more than once (row security, then the route). Answer the
