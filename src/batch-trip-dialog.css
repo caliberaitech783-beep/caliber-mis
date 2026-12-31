@@ -1,0 +1,26 @@
+dialog.batch-trip-dialog{position:fixed;inset:0;margin:auto;border:0;border-radius:16px;padding:0;width:min(630px,95vw);max-width:95vw;max-height:92dvh;overflow:auto;overscroll-behavior:contain;background:var(--panel,#fff);color:var(--text,#37234c);font:14px/1.45 system-ui;box-shadow:0 20px 80px #17092855}
+dialog.batch-trip-dialog.expanded{width:min(1080px,95vw)}
+.batch-trip-dialog::backdrop{background:#21153199}
+.batch-trip-dialog .trip-close-head,.batch-trip-dialog .trip-fields{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:14px 0}
+.batch-trip-dialog .trip-close-head{padding:18px 22px 0;justify-content:space-between;margin:0}
+.batch-trip-dialog h2{font-size:20px;color:var(--brand-purple,#60369b);margin:0}
+.batch-trip-dialog fieldset{min-width:0;margin:0;padding:12px 22px;border:0}
+.batch-trip-dialog .trip-fields label{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-weight:600}
+.batch-trip-dialog .trip-fields label:has(input[type=radio]){border:1px solid #cfc1df;border-radius:8px;padding:10px;cursor:pointer}
+.batch-trip-dialog :is(button,input,select){padding:8px 11px;border-radius:8px;border:1px solid #cfc1df;background:var(--panel,#fff);color:inherit;font:inherit;max-width:100%}
+.batch-trip-dialog :is(input[type=radio],input[type=checkbox]){accent-color:#60369b;width:17px;height:17px;margin:0}
+.batch-trip-dialog input[type=number]{width:90px}
+.batch-trip-dialog button{font-weight:650;cursor:pointer}
+.batch-trip-dialog button.trip-primary{color:white;background:linear-gradient(115deg,#592e91,#cc3164);border-color:transparent}
+.batch-trip-dialog button:disabled{opacity:.45;cursor:not-allowed}
+.batch-trip-dialog .trip-group{border-top:1px solid #dfd5eb}
+.batch-trip-dialog .trip-grid{overflow:auto;max-height:32vh;margin:10px 0}
+.batch-trip-dialog table{font-size:13px;width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}
+.batch-trip-dialog :is(th,td){padding:8px;text-align:left;border-bottom:1px solid #dfd5eb}
+.batch-trip-dialog th{position:sticky;top:0;background:#f3eef9;color:#522d83}
+.batch-trip-dialog .trip-complete,.batch-trip-dialog .trip-done,.batch-trip-dialog .trip-pending{background:#dff7ec;color:#14694c;padding:6px 9px;border-radius:6px}
+.batch-trip-dialog .trip-complete{margin:12px 0;font-size:13px}
+.batch-trip-dialog .trip-pending{color:#855000;background:#fff0cc}
+.batch-trip-dialog .trip-close-bottom{position:sticky;bottom:0;padding:14px 22px 0;background:var(--panel,#fff);border-top:1px solid #dfd5eb;display:flow-root}
+.batch-trip-dialog .trip-close-bottom .trip-fields{justify-content:flex-end}
+.batch-trip-dialog [role=alert]{color:#b92b41}

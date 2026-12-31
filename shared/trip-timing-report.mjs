@@ -1,3 +1,4 @@
+import {gapClock} from './batch-trip-exceptions.mjs';
 // Trip Timing & Gap Report: delay bands for the two timings of a Vehicle Log Book trip row.
 //   load-unload : loading time to unloading time of the same trip row
 //   unload-load : unloading time of the row above to loading time of this row, on the same card
@@ -268,7 +269,7 @@ export function entryRemark(e){
   if(m.bd>0)notes.push((m.bdStops||[]).map(s=>`Breakdown in Pulse${s.ref?' '+s.ref:''} ${s.from}–${s.to}: ${s.minutes} of ${m.rawMinutes} min not counted (${what})`).join(' + '));
   if(!(m.excepted>0))continue;
   // One part per approved rule that took minutes: "Blasting 06:00–07:00 (approved by Dhruv): 45 of 55 min not counted (…)".
-  notes.push((m.stops||[]).map(s=>`${s.kind==='breakfast'?`Breakfast ${s.from}–${s.to} (fixed)`:`${reasonText(s)} ${s.from}–${s.to} (approved by ${s.approverName})`}: ${s.minutes} of ${m.rawMinutes} min not counted (${what})`).join(' + '));}
+  notes.push((m.stops||[]).map(s=>`${s.kind==='breakfast'?`Breakfast ${s.from}–${s.to} (fixed)`:`${reasonText(s)} ${s.from}–${s.to} (${s.kind==='vehicle'?'batch closed by':'approved by'} ${s.approverName})`}: ${s.minutes} of ${m.rawMinutes} min not counted (${what})`).join(' + '));}
  return notes.join(' · ');
 }
 
@@ -280,9 +281,13 @@ export function entryRemark(e){
 const hhmm=value=>{const s=seconds(value);return s===null?'':String(Math.floor(s/3600)).padStart(2,'0')+':'+String(Math.floor(s%3600/60)).padStart(2,'0');};
 const periodLength=(from,to)=>(minuteOfDay(to)-minuteOfDay(from)+1440)%1440;
 // Minutes of [start, start+length] that fall inside any of the periods, on a 24-hour clock; overlapping periods count once.
-function minutesInside(start,length,periods){
+function partsInside(start,length,periods){
  const end=start+length,parts=[];
  for(const p of periods)for(const turn of [-1440,0,1440]){const a=Math.max(start,p.start+turn),b=Math.min(end,p.start+p.length+turn);if(b>a)parts.push([a,b]);}
+ return parts;
+}
+function minutesInside(start,length,periods){
+ const parts=partsInside(start,length,periods);
  parts.sort((x,y)=>x[0]-y[0]);let total=0,reach=-Infinity;
  for(const [a,b] of parts){if(b<=reach)continue;total+=b-Math.max(a,reach);reach=b;}
  return total;
@@ -296,31 +301,47 @@ function minutesInside(start,length,periods){
 // What is left of [0, length] outside the parts [[from, to]] (minutes from the start of the timing), in order.
 function freeParts(length,parts){const out=[];let at=0;for(const [a,b] of [...parts].sort((x,y)=>x[0]-y[0])){if(a>at)out.push([at,Math.min(a,length)]);at=Math.max(at,b);}if(at<length)out.push([at,length]);return out.filter(([a,b])=>b>a);}
 const ruleApplies=(r,e)=>(r.date?r.date===e.date:r.since<=e.date&&(!r.until||e.date<r.until))&&(e.shiftCode==='Day'||e.shiftCode==='Night'||r.shift===e.shiftCode);
-export function withExceptionTime(entries,rules){
- const bySite=new Map();
+export function withExceptionTime(entries,rules,{keepParts=false}={}){
+ const bySite=new Map(),byGap=new Map();
  for(const r of Array.isArray(rules)?rules:[]){
+  if(r?.kind==='vehicle'){
+   for(const match of r.matches){
+    if(!byGap.has(match.id))byGap.set(match.id,[]);
+    byGap.get(match.id).push({rule:r,match});
+   }
+   continue;
+  }
   if(!r||typeof r!=='object'||!text(r.site)||!['I','II','III'].includes(r.shift)||!(text(r.date)||text(r.since)))continue;
   const from=hhmm(r.from),to=hhmm(r.to);if(!from||!to||from===to)continue;
   if(!bySite.has(r.site))bySite.set(r.site,[]);
   bySite.get(r.site).push({rule:{...r,date:text(r.date),since:text(r.since),until:text(r.until)},stop:{reason:text(r.reason),note:text(r.note),from,to,approverName:text(r.approverName),kind:r.kind==='breakfast'?'breakfast':'stop'},start:minuteOfDay(from),length:periodLength(from,to)});
  }
- if(!bySite.size)return entries;
+ if(!bySite.size&&!byGap.size)return entries;
  const siteKeys=new Map(),siteKey=name=>{if(!siteKeys.has(name))siteKeys.set(name,canonicalSiteName(name));return siteKeys.get(name);};
  return entries.map(e=>{
   const mine=(bySite.get(siteKey(e.site))||[]).filter(p=>ruleApplies(p.rule,e));
-  if(!mine.length)return e;
+  const gap=e['unload-load'],specific=[];
+  for(const {rule,match:m} of byGap.get(e.id)||[]){
+   if(rule.site!==siteKey(e.site)||rule.date!==e.date||rule.shift!==e.shiftCode||m.vehicle!==e.vehicleKey||
+      gap.at!==m.from*60000||gap.rawMinutes!==m.to-m.from)continue;
+   const event=rule.events[m.event];
+   specific.push({start:gap.start+m.start-m.from,length:m.until-m.start,stop:{kind:'vehicle',reason:event.reason,note:event.note,
+    from:gapClock(m.start),to:gapClock(m.until),approverName:rule.approverName}});
+  }
+  if(!mine.length&&!specific.length)return e;
   let next=null;
   for(const mode of Object.keys(MODES)){
    const m=e[mode];if(!m.counted||!m.rawBand||m.start===null)continue;
    // Minutes already taken out as the vehicle's breakdown (withBreakdownTime) are not taken out a second time.
    const free=m.bdParts?.length?freeParts(m.rawMinutes,m.bdParts):[[0,m.rawMinutes]],left=round1(m.rawMinutes-(m.bd||0));
    const inside=periods=>round1(free.reduce((sum,[a,b])=>sum+minutesInside(m.start+a,b-a,periods),0));
-   const out=Math.min(left,inside(mine));if(!(out>0))continue;
+   const applicable=mode==='unload-load'&&specific.length?mine.concat(specific):mine;
+   const out=Math.min(left,inside(applicable));if(!(out>0))continue;
    // Each rule is credited with the minutes it adds to those of the rules before it, so overlapping rules count once.
    const stops=[];let before=0;
-   mine.forEach((p,i)=>{const upTo=Math.min(left,inside(mine.slice(0,i+1))),added=round1(upTo-before);before=upTo;if(added>0)stops.push({...p.stop,minutes:added});});
+   applicable.forEach((p,i)=>{const upTo=Math.min(left,inside(applicable.slice(0,i+1))),added=round1(upTo-before);before=upTo;if(added>0)stops.push({...p.stop,minutes:added});});
    const minutes=round1(left-out);
-   (next||(next={...e}))[mode]={...m,minutes,band:bandOf(minutes),excepted:out,stops};
+   (next||(next={...e}))[mode]={...m,minutes,band:bandOf(minutes),excepted:out,stops,...(keepParts?{exceptionParts:partsInside(m.start,m.rawMinutes,applicable).map(([a,b])=>[a-m.start,b-m.start])}:{})};
   }
   return next||e;
  });
@@ -367,7 +388,7 @@ export function exceptionsTouching(rules,{site='',slot=null}={}){
 // The reason with the site's note after it when there is one: "Other (pump check)". A breakfast is just "Breakfast".
 function reasonText(r){const note=r.kind==='breakfast'?'':text(r.note);return (r.kind==='breakfast'?'Breakfast':text(r.reason))+(note?` (${note})`:'');}
 // "Blasting 13:10–13:40 · approved by Dhruv"; a breakfast reads "Breakfast 09:00–09:30 · approved by Mohit".
-export const exceptionStopText=r=>`${reasonText(r)} ${hhmm(r.from)}–${hhmm(r.to)} · approved by ${text(r.approverName)}`;
+export const exceptionStopText=r=>r.kind==='vehicle'?`${r.events.map(e=>e.reason).join(', ')} · ${r.matches.length} vehicle gaps · closed by ${r.approverName}`:`${reasonText(r)} ${hhmm(r.from)}–${hhmm(r.to)} · approved by ${text(r.approverName)}`;
 const SHIFT_LABEL={I:'Shift A',II:'Shift B',III:'Shift C'};
 const shortDate=d=>/^\d{4}-\d{2}-\d{2}/.test(String(d))?d.slice(8,10)+'-'+d.slice(5,7)+'-'+d.slice(2,4):text(d);
 // Where it applies and when it was approved (IST), for the second half of a panel line.

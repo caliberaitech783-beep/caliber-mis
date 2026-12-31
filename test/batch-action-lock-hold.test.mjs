@@ -17,7 +17,7 @@ process.env.VLB_BATCH_ORDER_FROM='off';
 const PAGE_ONLY=[/FROM mis_vlb_batch_audit WHERE batch_id=\$1 ORDER BY id DESC LIMIT 200/,/FROM mis_vlb_reopen_requests WHERE batch_id=\$1 AND withdrawn_at IS NULL/];
 const FLEET_PAGE=/FROM mis_vlb_batch_fleet f LEFT JOIN (?:mis_log_books l|\(SELECT mis_log_books\.\* FROM mis_log_books WHERE)/;
 
-async function harness(t){
+async function harness(t,date='2026-12-18'){
  const previous=process.env.VLB_TWO_STAGE_BATCHES;delete process.env.VLB_TWO_STAGE_BATCHES;
  t.after(()=>{if(previous===undefined)delete process.env.VLB_TWO_STAGE_BATCHES;else process.env.VLB_TWO_STAGE_BATCHES=previous;});
  const db=new PGlite();t.after(()=>db.close());
@@ -47,10 +47,10 @@ async function harness(t){
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.on('listening',resolve));t.after(()=>{server.closeAllConnections();server.close();});
  const base='http://127.0.0.1:'+server.address().port;
  const call=async(route,method='GET',body)=>{const response=await fetch(base+route,{method,headers:{Authorization:'alice','Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:response.status,data:await response.json()};};
- const created=await call('/api/vlb-batches','POST',{site:'Sasti OC',date:'2026-12-18',shift:'S1',requestKey:randomUUID()});
+ const created=await call('/api/vlb-batches','POST',{site:'Sasti OC',date,shift:'S1',requestKey:randomUUID()});
  assert.equal(created.status,201,JSON.stringify(created.data));
  const batch='/api/vlb-batches/'+created.data.id;
- const card=await call('/api/log-books/vehicle','POST',{bookDate:'2026-12-18',location:'Sasti OC',assetId:ids.V1,employeeId:ids.alice,shiftId:ids['Shift A'],shiftHours:8,cardShift:'I',openingKmr:1000,closingKmr:1050,openingHmr:100,closingHmr:106,timeMode:'without',trips:[{equipmentName:'VPC 019',tripCount:6}],requestKey:randomUUID()});
+ const card=await call('/api/log-books/vehicle','POST',{bookDate:date,location:'Sasti OC',assetId:ids.V1,employeeId:ids.alice,shiftId:ids['Shift A'],shiftHours:8,cardShift:'I',openingKmr:1000,closingKmr:1050,openingHmr:100,closingHmr:106,timeMode:'without',trips:[{equipmentName:'VPC 019',tripCount:6}],requestKey:randomUUID()});
  assert.equal(card.status,201,JSON.stringify(card.data));
  // One batch action: what it answered, and what its transaction ran while it held the lock.
  const act=async(route,body={})=>{
@@ -159,4 +159,31 @@ test('when the page cannot be read back the action is still done and says so',as
  assert.equal((await db.query('SELECT stage FROM mis_vlb_batches')).rows[0].stage,'lmv_open','VLB is locked');
  state.failPage=false;
  assert.equal((await call(batch)).data.stage,'lmv_open','and the page shows it on its next read');
+});
+
+test('January closure checks ELB first, rolls back preview locks, requires an answer and commits once',async t=>{
+ const {db,ids,call,batch,act}=await harness(t,'2027-01-01');
+ const blocked=await act('/close-preview');
+ assert.equal(blocked.answer.status,409,JSON.stringify(blocked.answer.data));
+ assert.equal((await call(batch)).data.stage,'vlb_open');
+ for(const step of ['/lock-vlb','/lock-lmv','/lock-dlb'])assert.equal((await act(step)).answer.status,200);
+ const entry=await act('/fleet/'+ids['VPC-019'],{manualShift:'batch',shiftHours:8,shiftStatus:'working',employeeId:ids.alice,openingHmr:100,closingHmr:105});
+ assert.equal(entry.answer.status,200,JSON.stringify(entry.answer.data));
+ const preview=await act('/close-preview');
+ assert.equal(preview.answer.status,200,JSON.stringify(preview.answer.data));
+ assert.equal(preview.answer.data.total,0);
+ assert.equal((await call(batch)).data.stage,'elb_open');
+ assert.equal((await act('/close')).answer.status,409);
+ const stamp=preview.answer.data.stamp;
+ assert.equal((await act('/close',{tripDecision:{stamp,answer:''}})).answer.status,409);
+ assert.equal((await act('/close',{tripDecision:{stamp:'stale',answer:'no'}})).answer.status,409);
+ const body={response:'receipt',tripDecision:{stamp,answer:'no'}};
+ const closed=await act('/close',body);
+ assert.equal(closed.answer.status,200,JSON.stringify(closed.answer.data));
+ assert.equal(closed.answer.data.committed,true);
+ assert.equal((await act('/close',body)).answer.status,200);
+ const saved=(await db.query('SELECT * FROM mis_batch_trip_decisions')).rows;
+ assert.equal(saved.length,1);
+ assert.equal(saved[0].review.answer,'no');
+ assert.equal(saved[0].actor,'alice');
 });

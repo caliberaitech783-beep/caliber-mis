@@ -301,7 +301,7 @@ export function misRequestAllowed(session,req){
  if(/^\/api\/vlb-batches(?:\/|$)/.test(route)){
   if(allowed('Batch reopening approvals')&&(read&&route==='/api/vlb-batches/approvals'||req.method==='POST'&&/^\/api\/vlb-batches\/[0-9a-f-]{36}\/reopen-decision$/i.test(route)))return true;
   if(read)return allowed('Vehicle Log Book')||allowed('Equipment Log Book');
-  if(/^\/api\/vlb-batches\/[0-9a-f-]{36}\/(?:fleet(?:\/|$)|close$)/i.test(route))return allowed('Equipment Log Book')||allowed('Vehicle Log Book');
+  if(/^\/api\/vlb-batches\/[0-9a-f-]{36}\/(?:fleet(?:\/|$)|close(?:-preview)?$)/i.test(route))return allowed('Equipment Log Book')||allowed('Vehicle Log Book');
   return allowed('Vehicle Log Book');
  }
  if(/^\/api\/vehicle-transfers\/express(?:\/|$)/.test(route))return allowed('Vehicle Log Book')||allowed('Equipment Log Book');
