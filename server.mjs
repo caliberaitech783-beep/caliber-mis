@@ -8377,8 +8377,10 @@ const salaryNoticeTelegram=telegramOutboxSender(pool,{drain:()=>misTelegram.drai
 const salaryNotices=createSalaryNotices({pool,approvers:()=>attendanceApproval.approvers(),finance:()=>salaryBank.financeList(),live:isLiveSlot(),
  send:(login,message,eventKey)=>salaryNoticeTelegram.send(login,message,eventKey,{html:true})});
 salaryNotices.start();
+// Salary setup checks the HR bank connection immediately, before background sync starts.
+const hrEmployeeSync=createHrEmployeeSync({pool});
 // HR Pulse's loans and salary advances in Salary Processing (owner, 1 Dec 2026): the month's dues come from HR Pulse, and what the
-// Director's approval deducted goes back to it through a queue (server/routes/salary-hr-loans.mjs). Started once HR's connection exists below.
+// Director's approval deducted goes back to it through a queue (server/routes/salary-hr-loans.mjs). The recovery queue starts below.
 const salaryHrLoans=createSalaryHrLoans({pool,live:isLiveSlot(),hr:{configured:()=>hrEmployeeSync.configured(),loanDues:month=>hrEmployeeSync.loanDues(month),sendLoanRecoveries:body=>hrEmployeeSync.sendLoanRecoveries(body)}});
 const salaryHrIncrements=createSalaryHrIncrements({hr:{configured:()=>hrEmployeeSync.configured(),incrementArrears:month=>hrEmployeeSync.incrementArrears(month)}});
 // The headcount stop (owner, 30 Dec 2026): a site's salary sheet is saved only once its headcount is passed in HR Pulse.
@@ -8548,7 +8550,6 @@ app.post('/api/master-sync/connections',requireSession,requireAdministrator,asyn
 const erpMasters=registerErpMasters(app,{pool,config:savedOracleConfig,requireSession,requireAdministrator});
 // Employee Master is copied from HR Pulse every minute (owner, 23 Nov 2026; server/services/hr-employee-minute-copy.mjs).
 // When it stops, holds a change or cannot copy, the release approvers (the owner's logins and Mr Mohit Chadda) are told on Telegram.
-const hrEmployeeSync=createHrEmployeeSync({pool});
 // Working at another site (HR Pulse, owner 8 Dec 2026): the entries in force, read every minute for the card checks and the roster.
 const hrDeputationWatch=createHrDeputationWatch({hr:hrEmployeeSync});
 scheduleBackgroundStart(()=>hrDeputationWatch.start(),15000);
