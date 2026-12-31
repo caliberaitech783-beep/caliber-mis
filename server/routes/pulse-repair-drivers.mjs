@@ -1,4 +1,4 @@
-import {activeBookReader} from '../../shared/active-log-books.mjs';
+import {fewCardsReader} from '../../shared/active-log-books.mjs';
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {normalizedSiteSql,siteSqlSpellings} from '../../shared/site-location-sql.mjs';
 import {cardDutyShift} from '../../shared/duty-shift.mjs';
@@ -7,13 +7,15 @@ import {reportLane} from '../services/report-lane.mjs';
 // Read just the most recent duty day with a name per linked machine. Include all
 // shifts that day so a late entry for shift I cannot displace shift III.
 export async function latestRepairDrivers(pool,ids,sites){
- const {rows}=await activeBookReader(pool).query(`
-   SELECT p.source_id AS id,c.*
+ // Each lateral probe stops at one machine's latest named day. Check the
+ // indexed batch links of those cards instead of building all historical
+ // ownership sets. Expand shift fields only for the winning day's cards.
+ const {rows}=await fewCardsReader(pool).query(`
+   SELECT p.source_id AS id,c.card,c.day,c.name,s.*
    FROM pulse_master_links p
    CROSS JOIN LATERAL (
      SELECT l.id AS card,l.book_date::text AS day,trim(l.data->>'employeeName') AS name,
-       l.data->>'bookShiftCode' AS "bookShiftCode",l.data->>'cardShift' AS "cardShift",
-       l.data->>'manualShift' AS "manualShift",l.data->>'shiftName' AS "shiftName"
+       l.data
      FROM mis_log_books l
      WHERE l.asset_id=p.local_id AND l.deleted_at IS NULL AND l.book_type IN ('vehicle','equipment')
        AND l.book_date <= (now() AT TIME ZONE 'Asia/Kolkata')::date
@@ -21,6 +23,7 @@ export async function latestRepairDrivers(pool,ids,sites){
        AND ${normalizedSiteSql('l.site')}=ANY($2::text[])
      ORDER BY l.book_date DESC FETCH FIRST 1 ROW WITH TIES
    ) c
+   CROSS JOIN LATERAL jsonb_to_record(c.data) AS s("bookShiftCode" text,"cardShift" text,"manualShift" text,"shiftName" text)
    WHERE p.master_name='Equipment master' AND p.source_id=ANY($1::text[])`,[ids,siteSqlSpellings(sites)]);
  const best=new Map();
  for(const row of rows){
