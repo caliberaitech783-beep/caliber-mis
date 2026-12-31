@@ -210,7 +210,6 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
    await batchEvents()?.ensure().catch(()=>{});
    await pool.query(BATCH_MACHINE_ANSWER_SCHEMA);
    await pool.query(BATCH_HR_GATE_SCHEMA);
-   await ensureTripSchema(pool);
   })().catch(e=>{ready=null;throw e}));
  };
  const handle=(fn,allowSiteEditor=false)=>async(req,res,next)=>{try{
@@ -241,8 +240,12 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
  const batchScope=batch=>({site:batch.site,bookDate:batch.report_date,shift:batch.shift});
  // After the commit: what a close or a reopening wrote for HR Pulse is sent at once (and again every minute until it answers).
  const tellHr=()=>void Promise.resolve().then(()=>batchEvents()?.flush()).catch(()=>{});
- const batchTransaction=async(req,fn,{exclusive=false}={})=>{
-  const scope=exclusive?null:batchScope(await visible(pool,req.params.id,req));
+ const batchTransaction=async(req,fn,{exclusive=false,closing=false}={})=>{
+  const target=exclusive?null:await visible(pool,req.params.id,req);
+  // Only an eligible close needs the trip tables. Use the existing scope read
+  // before the lock, so board reads and historical closes do no extra work.
+  if(closing&&needsTripDecision(target))await ensureTripSchema(pool);
+  const scope=target?batchScope(target):null;
   return transaction(async client=>fn(client,await visible(client,req.params.id,req)),scope);
  };
  // The batch as its page reads it, on one pooled connection outside any transaction.
@@ -414,7 +417,8 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
  app.post('/api/vlb-batches/:id/close',...protect,handle(closeBatch));
  app.post('/api/vlb-batches/:id/close-preview',...protect,handle((req,res)=>closeBatch(req,res,true)));
  async function closeBatch(req,res,preview=false){
-  const [pulseRows,transfers]=await Promise.all([coveragePulseRows(req),req.readVehicleTransfers?.()]);const receipt=await batchTransaction(req,async(client,batch)=>{
+  const [pulseRows,transfers]=await Promise.all([coveragePulseRows(req),req.readVehicleTransfers?.()]);
+  const receipt=await batchTransaction(req,async(client,batch)=>{
   if(!mayClose(batch,req.batchActor))fail(twoStageEnabled()?'Only the active batch owner or an MIS administrator can close this batch.':'Only the active batch owner can close this batch.',403);
   if(batch.closed_at){
    if(preview)fail('This batch is already closed.');
@@ -450,7 +454,7 @@ export function registerVlbBatches(app,{pool,protect,recoveryProtect=protect,ens
   await auditVlbBatch(client,batch,req.batchActor.login,'saved_and_locked',{closureRevision:closed.closure_revision,savedWithoutChanges:true,twoStage:twoStageEnabled(),tripDecision});
   await batchEvents()?.queueClosed(client,closed,{actor:req.batchActor.login,lmvRecords:batchLmvRecords});
   return closed;
- });
+ },{closing:true});
  if(preview)return res.json(receipt);
  tellHr();
  if(req.body?.response==='receipt'){
