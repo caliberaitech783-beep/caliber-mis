@@ -474,3 +474,24 @@
 
 /* A refused save is said beside Save, not only at the top of the page. */
 .scan-page .scan-draft-sheet .scan-entry-footer .scan-save-refusal{flex:1 0 100%;max-height:22dvh;overflow:auto}
+
+/* Saved trip and job cards share the review preview and the log book's update form. */
+.scan-saved-edit .scan-draft { min-width:0; }
+.scan-saved-edit .logbook-scan-edit .logbook-save-bar {
+ position:sticky; bottom:0; z-index:2; flex-wrap:wrap; gap:8px;
+ background:var(--surface,#fff); padding:10px 0; margin:0;
+}
+.scan-saved-edit .logbook-save-bar span { flex:1 0 100%; overflow-wrap:anywhere; }
+.scan-saved-edit .logbook-save-bar button[value="save-next"] { background:#6530a7; color:white; }
+.scan-saved-edit #logbook-entry-form .logbook-section { min-width:0; max-width:100%; box-sizing:border-box; }
+@media screen and (min-width:900px) {
+ .scan-saved-edit .scan-selected-card:not(.scan-source-expanded) {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+ }
+ .scan-saved-edit .scan-selected-card:not(.scan-source-expanded)>.scan-source {
+  grid-column:2; grid-row:1; position:sticky; top:16px;
+ }
+ .scan-saved-edit .scan-selected-card:not(.scan-source-expanded)>.scan-draft {
+  max-height:calc(100dvh - 100px); overflow:auto; box-sizing:border-box;
+ }
+}

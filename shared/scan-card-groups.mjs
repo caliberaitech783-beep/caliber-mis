@@ -75,11 +75,11 @@ export function cardDisplayGroup(card,kind,options=null,context=null){
 }
 export function matchesCardGroup(card,group,kind,options=null,context=null){
  if(group==='all')return true;
- const display=cardDisplayGroup(card,kind,options,context);
  if(group==='auto-saved'){
   const mode=card.draft?.scanSaveMode??(card.saved_data?.scanCardId===card.id?card.saved_data?.scanSaveMode:null);
   return card.status==='posted'&&mode==='automatic-validation'&&!card.raw_fields?.correctionPending&&!card.logbook_deleted_at;
  }
+ const display=cardDisplayGroup(card,kind,options,context);
  if(group==='actionable')return card.status!=='rejected'&&!['pending','orange'].includes(display);
  return display===group;
 }
