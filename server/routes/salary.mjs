@@ -318,14 +318,14 @@ export function createSalary({pool,roster,approvers=async()=>[],finance=async()=
     if(line.origin==='manual'){
      // Only the blanks of HR's own line and HR Pulse's mess, and only while it is still HR's own line as it was read.
      // Only the blanks, HR Pulse's mess and HR Pulse's choice between Non-HPC and Site Staff (builtMaster).
-     await client.query(`UPDATE mis_salary_master SET bank_name=$2,account_no=$3,ifsc=$4,pan=$5,uan=$6,updated_at=$7,mess_unit=$11,mess_amount=$12,scheme=$15
-      WHERE employee_number=$1 AND origin='manual' AND account_no=$8 AND pan=$9 AND uan=$10 AND mess_unit=$13 AND mess_amount=$14 AND scheme=$16`,
-      [number,line.bankName,line.accountNo,line.ifsc,line.pan,line.uan,at_,existing.accountNo,existing.pan,existing.uan,line.messUnit,line.messAmount,existing.messUnit,existing.messAmount,line.scheme,existing.scheme]);
+     await client.query(`UPDATE mis_salary_master SET bank_name=$2,account_no=$3,ifsc=$4,pan=$5,uan=$6,updated_at=$7,mess_unit=$11,mess_amount=$12,scheme=$15,aadhaar_last4=$17
+      WHERE employee_number=$1 AND origin='manual' AND account_no=$8 AND pan=$9 AND uan=$10 AND mess_unit=$13 AND mess_amount=$14 AND scheme=$16 AND aadhaar_last4=$18`,
+      [number,line.bankName,line.accountNo,line.ifsc,line.pan,line.uan,at_,existing.accountNo,existing.pan,existing.uan,line.messUnit,line.messAmount,existing.messUnit,existing.messAmount,line.scheme,existing.scheme,line.aadhaarLast4||'',existing.aadhaarLast4||'']);
     }else{
      await client.query(`INSERT INTO mis_salary_master(employee_number,employee_name,scheme,skill,fixed_salary,pt_state,mess_unit,mess_amount,pf_applicable,pan,uan,bank_name,account_no,ifsc,aadhaar_last4,origin,updated_by,updated_name,updated_at,monthly_other_income)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'system','Built from masters',$17,$18)
       ON CONFLICT(employee_number) DO UPDATE SET employee_name=EXCLUDED.employee_name,scheme=EXCLUDED.scheme,skill=EXCLUDED.skill,fixed_salary=EXCLUDED.fixed_salary,pt_state=EXCLUDED.pt_state,
-       mess_unit=EXCLUDED.mess_unit,mess_amount=EXCLUDED.mess_amount,pf_applicable=EXCLUDED.pf_applicable,pan=EXCLUDED.pan,uan=EXCLUDED.uan,
+       mess_unit=EXCLUDED.mess_unit,mess_amount=EXCLUDED.mess_amount,pf_applicable=EXCLUDED.pf_applicable,pan=EXCLUDED.pan,uan=EXCLUDED.uan,aadhaar_last4=EXCLUDED.aadhaar_last4,
        bank_name=CASE WHEN mis_salary_master.bank_imported OR mis_salary_master.bank_approved_at IS NOT NULL THEN mis_salary_master.bank_name ELSE EXCLUDED.bank_name END,
        account_no=CASE WHEN mis_salary_master.bank_imported OR mis_salary_master.bank_approved_at IS NOT NULL THEN mis_salary_master.account_no ELSE EXCLUDED.account_no END,
        ifsc=CASE WHEN mis_salary_master.bank_imported OR mis_salary_master.bank_approved_at IS NOT NULL THEN mis_salary_master.ifsc ELSE EXCLUDED.ifsc END,origin=EXCLUDED.origin,monthly_other_income=EXCLUDED.monthly_other_income,updated_by=EXCLUDED.updated_by,updated_name=EXCLUDED.updated_name,updated_at=EXCLUDED.updated_at

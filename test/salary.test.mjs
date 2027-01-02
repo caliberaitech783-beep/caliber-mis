@@ -597,6 +597,30 @@ test('the mess comes from the HR Pulse Mess Master when it sends one, on built l
  assert.ok(line.payableDays>0,'the fixture pays some days');assert.equal(line.mess,Math.round(220*line.payableDays));
 });
 
+// Owner, 2 Jan 2027: the salary sheet's Aadhaar column was blank although Employee Master holds the numbers.
+test('the last 4 digits of Aadhaar come from HR Pulse, on built lines and in the blank of a line HR entered',async t=>{
+ const rule={scheme:'HPC',skill:'B'};
+ assert.equal(builtMaster({rule,hr:{aadhaarLast4:'3381'}}).aadhaarLast4,'3381');
+ assert.equal(builtMaster({rule,hr:{},existing:{origin:'rule',aadhaarLast4:'3381'}}).aadhaarLast4,'3381','none sent: the saved digits stay');
+ assert.equal(builtMaster({rule,hr:{aadhaarLast4:'123456783381'}}).aadhaarLast4,'','a full number is never taken');
+ let hrAnswer={people:[{number:'8812',scheme:'HPC',skill:'C'},{number:'2602',scheme:'HPC',skill:'B'}]};
+ const {db,salary,clock,office}=await fixture({hrDetails:async()=>hrAnswer});
+ t.after(()=>db.close());
+ const master=async n=>(await salary.masterList({site:'Majri OC',user:office})).people.find(p=>p.number===n).master;
+ assert.equal((await master('8812')).aadhaarLast4,'');
+ await salary.masterSave({site:'Majri OC',lines:[{employeeId:'CMPL2602',scheme:'HPC',skill:'B',ptState:'Maharashtra'}],user:office});
+ const before=await salary.calculate({site:'Majri OC',month:'2026-11',user:office});
+ hrAnswer={people:[{number:'8812',scheme:'HPC',skill:'C',aadhaarLast4:'3381'},{number:'2602',scheme:'HPC',skill:'B',aadhaarLast4:'0042'}]};clock.now+=11*60_000;
+ assert.deepEqual([(await master('8812')).aadhaarLast4,(await master('2602')).aadhaarLast4,(await master('2602')).origin],['3381','0042','manual'],'lines already in the master are filled too');
+ const sheet=await salary.calculate({site:'Majri OC',month:'2026-11',user:office});
+ assert.equal(sheet.lines.find(l=>l.number==='8812').aadhaar,'XXXX XXXX 3381');
+ assert.deepEqual(sheet.totals,before.totals,'no salary figure changes');
+ assert.equal((await salary.masterList({site:'Majri OC',user:office})).built,0,'a second read writes nothing');
+ // Digits Office HR typed on the line stay.
+ await salary.masterSave({site:'Majri OC',lines:[{employeeId:'CMPL2602',scheme:'HPC',skill:'B',ptState:'Maharashtra',aadhaar:'123456787777'}],user:office});
+ assert.equal((await master('2602')).aadhaarLast4,'7777');
+});
+
 test('an incomplete HR salary is shown in the master and blocks just that employee in calculation',async t=>{
  const {db,salary,office}=await fixture({hrDetails:async()=>({people:[
   {number:'8812',scheme:'FIX',skill:'C'},

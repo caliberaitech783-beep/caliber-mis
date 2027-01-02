@@ -401,8 +401,8 @@ export function sitePtState(regionState,regionCode=''){return regionState==='MH'
 // ---- The salary master builds itself (owner, 30 Nov 2026: "i need not need the excel file to generate and upload ...
 // take the details of every employee from masters and build the salary generation form") ----
 // Scheme and category come from the person's own joining record in HR Pulse when it has them, else from the Designation
-// Salary Rule; bank, PAN and UAN from HR Pulse (caliber-hr server/mis-salary-details.mjs). A line Office HR entered or
-// imported (origin 'manual') is never changed by this, except that its blank bank, PAN or UAN is filled from HR Pulse.
+// Salary Rule; bank, PAN, UAN and the last 4 digits of Aadhaar from HR Pulse (caliber-hr server/mis-salary-details.mjs). A line
+// Office HR entered or imported (origin 'manual') is never changed by this, except that its blank bank, PAN, UAN or Aadhaar is filled from HR Pulse.
 export const ORIGINS=Object.freeze(['manual','rule','hr']);
 export const ORIGIN_LABEL={manual:'Entered by HR',rule:'Designation rule',hr:'HR Pulse (Employee Master category or joining form)'};
 // "ASST. MECHANIC TIPPER" and "ASST MECHANIC TIPPER" are one designation.
@@ -421,7 +421,7 @@ export function checkRule(row={}){
  if(fixedScheme(scheme)&&!(fixedSalary>0&&fixedSalary<=10000000))return {error:`${designation}: a fixed-salary rule needs the fixed monthly salary.`};
  return {designation,key,scheme,skill:scheme==='HPC'?skill:'',fixedSalary:fixedScheme(scheme)?Math.round(fixedSalary):0};
 }
-const BUILT_FIELDS=['scheme','skill','fixedSalary','monthlyOtherIncome','ptState','messUnit','messAmount','pfApplicable','pan','uan','bankName','accountNo','ifsc','origin'];
+const BUILT_FIELDS=['scheme','skill','fixedSalary','monthlyOtherIncome','ptState','messUnit','messAmount','pfApplicable','pan','uan','bankName','accountNo','ifsc','aadhaarLast4','origin'];
 export const sameMaster=(a,b)=>Boolean(a&&b)&&BUILT_FIELDS.every(key=>String(a[key]??'')===String(b[key]??''));
 // person: {number, designation}; rule: the designation's rule or null; hr: the person's HR Pulse details or null;
 // existing: the saved master line or null; ptState: the site's default. Returns the line to keep, or null (nothing to build).
@@ -435,6 +435,8 @@ export function hrMess(h){
 }
 // Bank details imported from Excel (existing.bankImported) are never replaced by HR Pulse's ordinary copy, nor is an account approved
 // there with the RHR's OTP (existing.bankApprovedAt; server/routes/salary.mjs takeApprovedBanks writes that one, over an import too).
+// The last 4 digits of Aadhaar HR Pulse sends (owner, 2 Jan 2027), or ''. Anything else, a full number too, is not taken.
+const hrAadhaar=h=>/^\d{4}$/.test(text(h?.aadhaarLast4))?text(h.aadhaarLast4):'';
 export function builtMaster({rule=null,hr=null,existing=null,ptState='None'}={}){
  const h=hr||{},bank=h.accountNo&&h.ifsc?{bankName:text(h.bankName),accountNo:text(h.accountNo),ifsc:text(h.ifsc)}:null,mess=hrMess(h);
  if(existing&&(existing.origin||'manual')==='manual'){
@@ -443,6 +445,7 @@ export function builtMaster({rule=null,hr=null,existing=null,ptState='None'}={})
   if(!existing.accountNo&&!existing.ifsc&&bank)Object.assign(fill,bank);
   if(!existing.pan&&h.pan)fill.pan=h.pan;
   if(!existing.uan&&h.uan)fill.uan=h.uan;
+  if(!existing.aadhaarLast4&&hrAadhaar(h))fill.aadhaarLast4=hrAadhaar(h);
   if(mess)Object.assign(fill,mess);
   // Non-HPC or Site Staff on a fixed salary: HR Pulse's Salary Type decides which (SITE_STAFF sends phPaid false).
   if(hr&&h.scheme==='FIX'&&fixedScheme(existing.scheme))fill.scheme=h.phPaid===false?'SITE':'FIX';
@@ -461,7 +464,7 @@ export function builtMaster({rule=null,hr=null,existing=null,ptState='None'}={})
  const old=existing||{};
  return {...pay,monthlyOtherIncome:Number(old.monthlyOtherIncome)||0,ptState:PT_STATES.includes(h.ptState)&&h.ptState!=='None'?h.ptState:old.ptState&&old.ptState!=='None'?old.ptState:ptState,...(mess||{messUnit:old.messUnit||'none',messAmount:Number(old.messAmount)||0}),
   pfApplicable:old.pfApplicable!==false,pan:h.pan||old.pan||'',uan:h.uan||old.uan||'',...((!old.bankImported&&!old.bankApprovedAt&&bank)||{bankName:old.bankName||'',accountNo:old.accountNo||'',ifsc:old.ifsc||''}),
-  aadhaarLast4:old.aadhaarLast4||''};
+  aadhaarLast4:hrAadhaar(h)||old.aadhaarLast4||''};
 }
 // What stops a person's salary from being worked out, or '' when the master line is complete enough to pay.
 export function masterProblem(master){

@@ -1,3 +1,11 @@
+# Salary master: the last 4 digits of Aadhaar come from HR Pulse (2 January 2027)
+
+Owner, 2 January 2027, with the Non-HPC salary sheet of Sasti OC showing no Aadhaar: "most of them have addhar in employee master plz discuss and solve it".
+
+- HR Pulse's salary-details feed now sends `aadhaarLast4` (caliber-hr `server/mis-salary-details.mjs`). `builtMaster` takes it on a built line, and on a line Office HR entered only when its Aadhaar is blank; none sent = the saved digits stay. Anything but 4 digits is not taken: **the full number is never kept here**, as before.
+- The sheet is worked out from the salary master each time it is opened, so the column fills within about 10 minutes of both releases. The copy kept with a salary already saved is not changed. No salary figure changes.
+- Checked by `test/salary.test.mjs` on PGlite; not opened on the live data.
+
 # Lock deadline A39: 10 hours in place of 4 (2 January 2027)
 
 Owner, 2 January 2027, from a photo of the Gauri Pauni channel ("SHIFT REPORT NOT ARRIVED · 01-01-27 · Shift C · The 4-hour deadline completed at 9:00 AM"): "We had given the deadline time of 4 hours, change that deadline time to 10 hours. If somebody crosses 10 hours, then the message should come."
