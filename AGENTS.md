@@ -1,3 +1,12 @@
+# Lock deadline A39: 10 hours in place of 4 (2 January 2027)
+
+Owner, 2 January 2027, from a photo of the Gauri Pauni channel ("SHIFT REPORT NOT ARRIVED · 01-01-27 · Shift C · The 4-hour deadline completed at 9:00 AM"): "We had given the deadline time of 4 hours, change that deadline time to 10 hours. If somebody crosses 10 hours, then the message should come."
+
+- `LOCK_DEADLINE_HOURS` in `shared/shift-lock-deadline.mjs` is 10. It is the one figure: when a shift is due (shift end in the Shift Master + 10 hours), the words of the message ("The 10-hour deadline completed at …"), the LATE target of the lock message A37 for a shift dated from 1 January 2027 ("target 10 h"), the heading of the marks table and the A39 line of the Automation Centre.
+- Default clock: Shift A is due 11:00 PM, Shift B 7:00 AM of the next day, Shift C 3:00 PM of the next day.
+- **Marks already recorded under 4 hours stay as they are** (1 and 2 January 2027): a mark is never removed, and the owner cancels one with a reason on the Shift report people tab. Not asked, so none was cancelled by the release. A shift already marked gets no second message at 10 hours (one row per site, date and shift).
+- `test/shift-lock-deadline.test.mjs` checks it. Not tried on the live Telegram.
+
 # Trip Exception Time at final batch closure, from 1 January 2027
 
 MIS, 31 December 2026, after the interactive preview, asked for the popup only on Close batch after ELB. The cutoff is the batch book date for S1, S2 and S3. December batches keep the old path even on reopening.

@@ -8524,7 +8524,7 @@ if(aliasOtpEnabled())scheduleBackgroundStart(()=>demoteUnapprovedAliases(pool).c
 if(process.env.VLB_BATCH_ALERTS!=='0')scheduleBackgroundStart(()=>{const tick=()=>sendAliasWeeklySummary(pool,{telegram:telegramOutboxSender(pool,{drain:()=>misTelegram.drain(),inChannel:(channel,person)=>misTelegram.inChannel(channel,person)}),recipients:aliasAlertLogins}).catch(e=>console.error('Alias weekly summary failed:',e?.message||e));void tick();const timer=setInterval(tick,30*60000);timer.unref?.();},120000);
 if(scanBatchReportEnabled())scheduleBackgroundStart(()=>scanBatchReporter.start(),90000);
 if(shiftReportEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>shiftReporter.start(),95000);
-// A39: the 4-hour lock deadline (marks nothing before 1 January 2027).
+// A39: the 10-hour lock deadline (marks nothing before 1 January 2027).
 if(shiftReportEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>lockDeadline.start(),105000);
 if(healthReportEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>healthReporter.start(),100000);
 if(speedAlarmEnabled()&&isLiveSlot())scheduleBackgroundStart(()=>speedAlarm.start(),110000);

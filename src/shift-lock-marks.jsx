@@ -1,7 +1,7 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {lockDeadlineCsv,lockDeadlineDate,indiaClock,LOCK_DEADLINE_HOURS} from '../shared/shift-lock-deadline.mjs';
 
-// A39 4-hour lock deadline (owner, 28 Dec 2026): the negative marks of a month, a total per MIS Head, the list as a
+// A39 10-hour lock deadline (owner, 28 Dec 2026): the negative marks of a month, a total per MIS Head, the list as a
 // file for Excel, and the owner cancelling a mark with a reason.
 const thisMonth=()=>new Date(Date.now()+5.5*3600000).toISOString().slice(0,7);
 

@@ -216,16 +216,16 @@ export function registerAutomationCentre(app,{pool,currentUserRecord,requireSess
   req.audit={eventType:'Administration',module:'Automation Centre',action:'Unlink Telegram channel of A37 Shift wise report summary, '+site,targetReference:siteChannelKey(site),details:{site,channel:removed?.title||''}};
   res.json({channels:await shiftReportChannels(pool,{joined:joinedBy(req)})});
  }));
- // A39 4-hour lock deadline (28 Dec 2026): the negative marks of a month, and the owner cancelling one with a reason.
+ // A39 10-hour lock deadline (28 Dec 2026): the negative marks of a month, and the owner cancelling one with a reason.
  app.get('/api/automation-centre/shift-report/marks',...guard,channelRoute(async(req,res)=>{req.audit=false;
-  if(!lockDeadline)return res.status(503).json({error:'The 4-hour lock deadline is not running on this server.'});
+  if(!lockDeadline)return res.status(503).json({error:'The 10-hour lock deadline is not running on this server.'});
   const card=await lockDeadline.scorecard(req.query?.month);
   if(req.query?.format==='csv')return res.set('Content-Type','text/csv; charset=utf-8').set('Content-Disposition',`attachment; filename="Lock deadline marks ${card.month}.csv"`).send('\ufeff'+lockDeadlineCsv(card));
   const owners=ownerLogins?(await ownerLogins().catch(()=>[])).map(login=>String(login).trim().toLowerCase()):[];
   res.json({...card,canCancel:owners.includes(String(req.session?.login||'').trim().toLowerCase())});
  }));
  app.post('/api/automation-centre/shift-report/marks/cancel',...guard,channelRoute(async(req,res)=>{
-  if(!lockDeadline)return res.status(503).json({error:'The 4-hour lock deadline is not running on this server.'});
+  if(!lockDeadline)return res.status(503).json({error:'The 10-hour lock deadline is not running on this server.'});
   const login=String(req.session?.login||'').trim().toLowerCase(),owners=ownerLogins?(await ownerLogins()).map(value=>String(value).trim().toLowerCase()):[];
   if(!login||!owners.includes(login))return res.status(403).json({error:'Only the owner can cancel a negative mark.'});
   const mark=await lockDeadline.cancel({site:req.body?.site,date:req.body?.date,shift:req.body?.shift,reason:req.body?.reason,login});

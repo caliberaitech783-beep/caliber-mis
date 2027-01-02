@@ -16,7 +16,7 @@ export const SHIFT_DAILY_EVENT='shift-daily';
 export const SHIFT_DAILY_TITLE='DAILY LOCK SUMMARY · ALL SITES';
 export const SHIFT_REPORT_TITLE='SHIFT WISE REPORT SUMMARY';
 export const SHIFT_REPORT_PEOPLE_KEY='shift_report_people';
-// The late target of a locking: 24 hours, and 4 hours for a shift dated from 1 January 2027 (shift-lock-deadline.mjs).
+// The late target of a locking: 24 hours, and 10 hours for a shift dated from 1 January 2027 (shift-lock-deadline.mjs).
 export const LATE_HOURS=24;
 export const SHIFT_REPORT_REGIONS=['WCL','NCL','Both'];
 const MAX_PEOPLE=400;
