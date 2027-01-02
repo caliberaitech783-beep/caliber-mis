@@ -1,3 +1,12 @@
+# Lock deadline A39: the marks made under 4 hours are reviewed once (2 January 2027)
+
+Owner, 2 January 2027, after the 10-hour release below went live at 2:36 pm: "cancel the old 4-hour negative marks of 1 and 2 January". Asked which (a shift marked under 4 hours may have missed 10 hours too), he chose: only those locked within 10 hours.
+
+- `reviewOldRule` in `server/services/shift-lock-deadline.mjs`, run once at the first use after a start: the rows of `mis_shift_lock_marks` written before `OLD_RULE_UNTIL` (2 Jan 2027, 2:36 pm IST) that have no `deadline_hours` (new column; a mark made from now on carries 10).
+- Each such mark: its deadline moves from 4 to 10 hours after the shift end. First locked by then (the batch's first `saved_and_locked`, else `closed_at`, read from the batches, because the 10-hour checker no longer writes the lock time on such a mark): cancelled by `system` with the reason "Locked within 10 hours of the shift end: the deadline was changed from 4 to 10 hours on 2 Jan 2027". Locked later, not locked, or no batch: the mark stays, and its hours late are counted from the 10-hour deadline.
+- No Telegram message. A mark the owner had already cancelled keeps his name and reason. A second start changes nothing (`deadline_hours IS NULL` is the claim).
+- `test/shift-lock-deadline.test.mjs` checks it on PGlite. Not read on the live marks from this session.
+
 # Lock deadline A39: 10 hours in place of 4 (2 January 2027)
 
 Owner, 2 January 2027, from a photo of the Gauri Pauni channel ("SHIFT REPORT NOT ARRIVED · 01-01-27 · Shift C · The 4-hour deadline completed at 9:00 AM"): "We had given the deadline time of 4 hours, change that deadline time to 10 hours. If somebody crosses 10 hours, then the message should come."

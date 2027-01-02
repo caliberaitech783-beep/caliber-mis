@@ -1,8 +1,9 @@
 import {canonicalSiteName} from '../../shared/site-location.mjs';
 import {OPERATIONAL_START} from '../../shared/operational-start.mjs';
 import {SHIFT_LABELS} from '../../shared/batch-status-report.mjs';
+import {bookShiftCode} from '../../shared/trip-card-rules.mjs';
 import {siteChannelKey} from '../../shared/shift-report-summary.mjs';
-import {LOCK_DEADLINE_KEY,LOCK_DEADLINE_EVENT,LOCK_DEADLINE_FROM,LOCK_DEADLINE_LOOKBACK_DAYS,missedLockDeadlines,misHeadsOf,lockDeadlineMessage,lockDeadlineScorecard} from '../../shared/shift-lock-deadline.mjs';
+import {LOCK_DEADLINE_HOURS,LOCK_DEADLINE_KEY,LOCK_DEADLINE_EVENT,LOCK_DEADLINE_FROM,LOCK_DEADLINE_LOOKBACK_DAYS,missedLockDeadlines,misHeadsOf,lockDeadlineMessage,lockDeadlineScorecard} from '../../shared/shift-lock-deadline.mjs';
 import {automationOn} from './automation-switches.mjs';
 import {automationChannelFor} from './automation-channels.mjs';
 import {ownerTelegramLogins} from './release-otp-delivery.mjs';
@@ -19,7 +20,15 @@ export const LOCK_DEADLINE_SCHEMA=`
  CREATE TABLE IF NOT EXISTS mis_shift_lock_marks(site_key TEXT NOT NULL,book_date DATE NOT NULL,shift TEXT NOT NULL,site TEXT NOT NULL,deadline_at TIMESTAMPTZ NOT NULL,
   mis_head TEXT NOT NULL DEFAULT '',mis_head_login TEXT NOT NULL DEFAULT '',batch_name TEXT NOT NULL DEFAULT '',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),locked_at TIMESTAMPTZ,
   sent INTEGER NOT NULL DEFAULT 0,note TEXT NOT NULL DEFAULT '',cancelled_at TIMESTAMPTZ,cancelled_by TEXT NOT NULL DEFAULT '',cancel_reason TEXT NOT NULL DEFAULT '',
-  PRIMARY KEY(site_key,book_date,shift));`;
+  PRIMARY KEY(site_key,book_date,shift));
+ ALTER TABLE mis_shift_lock_marks ADD COLUMN IF NOT EXISTS deadline_hours INTEGER;`;
+// The marks made while the deadline was 4 hours (owner, 2 Jan 2027, after the change to 10 hours: "cancel the old
+// 4-hour negative marks of 1 and 2 January"; asked which, he chose only those locked within 10 hours). They are the
+// rows written before the 10-hour release went live (2 Jan 2027, 2:36 pm IST) that carry no deadline_hours. Each is
+// looked at once: its deadline moves from 4 to 10 hours after the shift end; a shift first locked by then has its mark
+// cancelled with the reason below, a shift locked later or not locked keeps its mark. No message is sent.
+export const OLD_RULE_UNTIL='2027-01-02T09:06:00Z',OLD_RULE_HOURS=4,OLD_RULE_CANCELLED_BY='system',
+ OLD_RULE_REASON='Locked within 10 hours of the shift end: the deadline was changed from 4 to 10 hours on 2 Jan 2027';
 const loginOf=value=>String(value??'').trim().toLowerCase();
 // A site is looked at while it has a batch dated in the last 14 days: a site that stopped work is not marked for ever.
 const IST_MS=5.5*3600000,ACTIVE_SITE_DAYS=14;
@@ -31,7 +40,33 @@ const MARK_COLUMNS='site_key,book_date::text AS date,shift,site,deadline_at,mis_
 
 export function createLockDeadline({pool,drain=()=>{},inChannel=async()=>false,owners=()=>ownerTelegramLogins(pool),switchOn=()=>automationOn(LOCK_DEADLINE_KEY),people=()=>readShiftReportPeople(pool),resolve=null,now=()=>Date.now(),log=console}){
  let ready=null,running=false,last={at:null,marked:0,error:''};
- const ensure=()=>ready||=pool.query(LOCK_DEADLINE_SCHEMA).catch(error=>{ready=null;throw error;});
+ async function reviewOldRule(){
+  const {rows}=await pool.query('SELECT site_key,book_date::text AS date,shift,deadline_at FROM mis_shift_lock_marks WHERE deadline_hours IS NULL AND created_at<$1 LIMIT 2000',[new Date(OLD_RULE_UNTIL)]);
+  if(!rows.length)return 0;
+  const dates=[...new Set(rows.map(row=>row.date))];
+  const batches=(await pool.query(`SELECT v.site,v.book_date::text AS date,v.shift,v.closed_at,
+    (SELECT min(a.occurred_at) FROM mis_vlb_batch_audit a WHERE a.batch_id=v.id AND a.action='saved_and_locked') AS "firstLockedAt"
+   FROM mis_vlb_batches v WHERE v.deleted_at IS NULL AND v.archived_at IS NULL AND v.book_date=ANY($1::date[])`,[dates])).rows;
+  let cancelled=0;
+  for(const row of rows){
+   const deadline=new Date(new Date(row.deadline_at).getTime()+(LOCK_DEADLINE_HOURS-OLD_RULE_HOURS)*3600000);
+   const batch=batches.find(item=>item.date===row.date&&canonicalSiteName(item.site)===row.site_key&&(bookShiftCode(item.shift)||item.shift)===row.shift);
+   const first=batch?.firstLockedAt||batch?.closed_at||null,inTime=!!first&&new Date(first).getTime()<=deadline.getTime();
+   // deadline_hours IS NULL is the claim: two servers never both move a deadline.
+   cancelled+=(await pool.query(`UPDATE mis_shift_lock_marks SET deadline_hours=$4,deadline_at=$5,locked_at=COALESCE(locked_at,$6),
+     cancelled_at=CASE WHEN $7::boolean AND cancelled_at IS NULL THEN NOW() ELSE cancelled_at END,
+     cancelled_by=CASE WHEN $7::boolean AND cancelled_at IS NULL THEN $8 ELSE cancelled_by END,
+     cancel_reason=CASE WHEN $7::boolean AND cancelled_at IS NULL THEN $9 ELSE cancel_reason END
+    WHERE site_key=$1 AND book_date=$2::date AND shift=$3 AND deadline_hours IS NULL RETURNING ($7::boolean) AS done`,
+    [row.site_key,row.date,row.shift,LOCK_DEADLINE_HOURS,deadline,first?new Date(first):null,inTime,OLD_RULE_CANCELLED_BY,OLD_RULE_REASON])).rows.filter(done=>done.done).length;
+  }
+  log.info?.(`Lock deadline: ${rows.length} mark(s) of the 4-hour rule looked at, ${cancelled} cancelled (locked within ${LOCK_DEADLINE_HOURS} hours).`);
+  return cancelled;
+ }
+ // The schema, then the one review of the 4-hour marks; a review that fails is tried again at the next start or tick.
+ let reviewed=false;
+ const schema=()=>ready||=pool.query(LOCK_DEADLINE_SCHEMA).catch(error=>{ready=null;throw error;});
+ const ensure=async()=>{await schema();if(!reviewed){try{await reviewOldRule();reviewed=true;}catch(error){log.error?.('Lock deadline: the 4-hour marks were not reviewed:',error?.message||error);}}};
  const queue=(eventKey,chatId,message)=>pool.query("INSERT INTO mis_telegram_outbox(event_key,chat_id,message,parse_mode) VALUES($1,$2,$3,'HTML') ON CONFLICT(event_key) DO NOTHING RETURNING id",
   [eventKey,String(chatId),String(message).slice(0,4000)]).then(result=>result.rows.length);
  const chatsOf=async logins=>{const list=[...new Set(logins.map(loginOf).filter(Boolean))];if(!list.length)return [];
@@ -69,8 +104,8 @@ export function createLockDeadline({pool,drain=()=>{},inChannel=async()=>false,o
   for(const miss of found){
    const heads=misHeadsOf(list,miss.site).map(person=>person.name||person.login).filter(Boolean).join(', ');
    // The row is the claim: one mark and one message per shift, and two servers never both send.
-   const claimed=(await pool.query(`INSERT INTO mis_shift_lock_marks(site_key,book_date,shift,site,deadline_at,mis_head,batch_name,locked_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-    ON CONFLICT DO NOTHING RETURNING site_key`,[miss.siteKey,miss.date,miss.shift,miss.site,new Date(miss.deadline),heads,miss.batchName,miss.lockedAt?new Date(miss.lockedAt):null])).rows.length;
+   const claimed=(await pool.query(`INSERT INTO mis_shift_lock_marks(site_key,book_date,shift,site,deadline_at,mis_head,batch_name,locked_at,deadline_hours) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+    ON CONFLICT DO NOTHING RETURNING site_key`,[miss.siteKey,miss.date,miss.shift,miss.site,new Date(miss.deadline),heads,miss.batchName,miss.lockedAt?new Date(miss.lockedAt):null,LOCK_DEADLINE_HOURS])).rows.length;
    if(!claimed){
     if(miss.lockedAt)await pool.query('UPDATE mis_shift_lock_marks SET locked_at=$4 WHERE site_key=$1 AND book_date=$2 AND shift=$3 AND locked_at IS NULL',[miss.siteKey,miss.date,miss.shift,new Date(miss.lockedAt)]).catch(()=>{});
     continue;
