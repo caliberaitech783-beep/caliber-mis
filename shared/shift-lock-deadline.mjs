@@ -4,23 +4,25 @@ import {bookShiftCode} from './trip-card-rules.mjs';
 import {SHIFT_LABELS,shiftEndTime,dueShifts} from './batch-status-report.mjs';
 const escapeHtml=value=>String(value??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 
-// The 4-hour lock deadline, Automation Centre line A39 (owner, 28 Dec 2026: "to be implemented from 1st of jan-27, a
+// The 10-hour lock deadline (4 hours until 2 Jan 2027), Automation Centre line A39 (owner, 28 Dec 2026: "to be implemented from 1st of jan-27, a
 // batch has to be closed within 4 hrs of shift closure, otherwise negative marking to be given to the mis head of the
 // site, post 4 hrs, one message has to come to the channel that the shift report has not arrived and 4 hr deadline has
 // completed"; then "Plz build it", on the plan's suggestions).
+// Owner, 2 Jan 2027, from a photo of the Gauri Pauni channel: "We had given the deadline time of 4 hours, change that
+// deadline time to 10 hours. If somebody crosses 10 hours, then the message should come."
 //
-// A shift of a site is due 4 hours after its end in the Shift Master. A shift whose batch was not locked by then, or
+// A shift of a site is due 10 hours after its end in the Shift Master. A shift whose batch was not locked by then, or
 // has no batch at all, gets one negative mark against the site's MIS Head and one message. A batch locked in time and
 // reopened later gets none: its first locking met the deadline. Shifts dated before 1 January 2027 are never marked.
 export const LOCK_DEADLINE_KEY='shift-lock-deadline',LOCK_DEADLINE_EVENT='shift-deadline';
-export const LOCK_DEADLINE_HOURS=4,LOCK_DEADLINE_FROM='2027-01-01',LOCK_DEADLINE_LOOKBACK_DAYS=3;
+export const LOCK_DEADLINE_HOURS=10,LOCK_DEADLINE_FROM='2027-01-01',LOCK_DEADLINE_LOOKBACK_DAYS=3;
 const IST_MS=5.5*3600000,HOUR=3600000;
 const indiaDay=ms=>new Date(ms+IST_MS).toISOString().slice(0,10);
 const nextDay=date=>new Date(Date.parse(date+'T00:00:00Z')+86400000).toISOString().slice(0,10);
 const ddmmyy=date=>/^\d{4}-\d{2}-\d{2}$/.test(date||'')?date.slice(8)+'-'+date.slice(5,7)+'-'+date.slice(2,4):date||'';
 const text=(value,max=120)=>String(value??'').replace(/\s+/g,' ').trim().slice(0,max);
 
-// The hours a locking may take before it is late: 4 for a shift dated from 1 January 2027, 24 before.
+// The hours a locking may take before it is late: 10 for a shift dated from 1 January 2027, 24 before.
 export const lateTargetHours=date=>String(date||'')>=LOCK_DEADLINE_FROM?LOCK_DEADLINE_HOURS:24;
 export const lockDeadlineOf=(shifts,site,code,date)=>{const end=shiftEndTime(shifts,site,code,date);return end===null?null:end+LOCK_DEADLINE_HOURS*HOUR;};
 

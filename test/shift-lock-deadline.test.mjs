@@ -8,35 +8,38 @@ import {MIS_TELEGRAM_SCHEMA} from '../server/routes/mis-telegram.mjs';
 import {AUTOMATIONS} from '../server/rules/automation-catalogue.mjs';
 
 // Owner, 28 Dec 2026: from 1 Jan 2027 a batch is closed within 4 hours of the shift closure, otherwise a negative mark
-// to the site's MIS Head and one message to the channel. Invented names only.
+// to the site's MIS Head and one message to the channel. Owner, 2 Jan 2027: 10 hours in place of 4. Invented names only.
 const ist=text=>Date.parse(text+'+05:30');
 // Default shift clock: Shift A 5:00 am to 1:00 pm, Shift B to 9:00 pm, Shift C to 5:00 am of the next day.
 const starts=[{site:'Jayant OC',firstDate:'2026-11-01'}];
 const batch=(date,shift,extra={})=>({id:date+shift,name:'B-'+date+shift,site:'Jayant OC',date,shift,closed_at:null,firstLockedAt:null,...extra});
 
-test('a shift is marked only after 4 hours from its end, and never for a date before 1 January 2027',()=>{
+test('a shift is marked only after 10 hours from its end, and never for a date before 1 January 2027',()=>{
  assert.equal(LOCK_DEADLINE_FROM,'2027-01-01');
- assert.equal(lateTargetHours('2026-12-31'),24);assert.equal(lateTargetHours('2027-01-01'),4);
+ assert.equal(lateTargetHours('2026-12-31'),24);assert.equal(lateTargetHours('2027-01-01'),10);
  // 31 Dec 2026, days late: nothing is marked.
  assert.deepEqual(missedLockDeadlines({now:ist('2026-12-31T23:00:00'),siteStarts:starts,batches:[batch('2026-12-30','S1')]}),[]);
- // 1 Jan 2027, 4:59 pm: Shift A (ended 1:00 pm) is not due yet. At 5:00 pm it is.
+ // 1 Jan 2027, 10:59 pm: Shift A (ended 1:00 pm) is not due yet, and was not at the old 5:00 pm. At 11:00 pm it is.
  const open=[batch('2027-01-01','S1')];
- assert.deepEqual(missedLockDeadlines({now:ist('2027-01-01T16:59:00'),siteStarts:starts,batches:open}),[]);
- const due=missedLockDeadlines({now:ist('2027-01-01T17:00:00'),siteStarts:starts,batches:open});
- assert.equal(due.length,1);assert.equal(due[0].shift,'S1');assert.equal(due[0].date,'2027-01-01');assert.equal(due[0].deadline,ist('2027-01-01T17:00:00'));assert.equal(due[0].lockedAt,null);
+ assert.deepEqual(missedLockDeadlines({now:ist('2027-01-01T17:00:00'),siteStarts:starts,batches:open}),[]);
+ assert.deepEqual(missedLockDeadlines({now:ist('2027-01-01T22:59:00'),siteStarts:starts,batches:open}),[]);
+ const due=missedLockDeadlines({now:ist('2027-01-01T23:00:00'),siteStarts:starts,batches:open});
+ assert.equal(due.length,1);assert.equal(due[0].shift,'S1');assert.equal(due[0].date,'2027-01-01');assert.equal(due[0].deadline,ist('2027-01-01T23:00:00'));assert.equal(due[0].lockedAt,null);
  // The shifts of 31 December are not looked at on 1 January.
  assert.ok(due.every(miss=>miss.date>='2027-01-01'));
 });
 
 test('locked in time is not marked, even when reopened later; locked late or no batch at all is marked',()=>{
- const now=ist('2027-01-02T04:00:00');
- const inTime=batch('2027-01-01','S1',{closed_at:null,firstLockedAt:new Date(ist('2027-01-01T16:30:00'))});// reopened since
- const late=batch('2027-01-01','S2',{closed_at:new Date(ist('2027-01-02T03:00:00')),firstLockedAt:new Date(ist('2027-01-02T03:00:00'))});
+ const now=ist('2027-01-02T09:00:00');
+ // Shift A locked 9 h 30 min after its end: late by the old 4 hours, in time by the 10.
+ const inTime=batch('2027-01-01','S1',{closed_at:null,firstLockedAt:new Date(ist('2027-01-01T22:30:00'))});// reopened since
+ const late=batch('2027-01-01','S2',{closed_at:new Date(ist('2027-01-02T08:00:00')),firstLockedAt:new Date(ist('2027-01-02T08:00:00'))});
  const missed=missedLockDeadlines({now,siteStarts:starts,batches:[inTime,late]});
  assert.deepEqual(missed.map(miss=>miss.date+miss.shift),['2027-01-01S2']);
- assert.equal(missed[0].lockedAt,ist('2027-01-02T03:00:00'));
- // Shift C of 1 Jan ends 5:00 am on 2 Jan and is due at 9:00 am: no batch at all is a miss then.
- const morning=missedLockDeadlines({now:ist('2027-01-02T09:00:00'),siteStarts:starts,batches:[inTime,late]});
+ assert.equal(missed[0].lockedAt,ist('2027-01-02T08:00:00'));
+ // Shift C of 1 Jan ends 5:00 am on 2 Jan and is due at 3:00 pm: no batch at all is a miss then, and not before.
+ assert.equal(missedLockDeadlines({now:ist('2027-01-02T14:59:00'),siteStarts:starts,batches:[inTime,late]}).some(miss=>miss.shift==='S3'),false);
+ const morning=missedLockDeadlines({now:ist('2027-01-02T15:00:00'),siteStarts:starts,batches:[inTime,late]});
  const shiftC=morning.find(miss=>miss.date==='2027-01-01'&&miss.shift==='S3');
  assert.ok(shiftC);assert.equal(shiftC.batchId,null);
  assert.match(lockDeadlineMessage({...shiftC,misHead:''}),/No batch has been created/);
@@ -45,15 +48,17 @@ test('locked in time is not marked, even when reopened later; locked late or no 
 test('the MIS Head is the person written as MIS Head for the site; the message names the mark',()=>{
  const people={siteHeads:[{site:'Jayant OC',role:'MIS Head',name:'Asha Test',login:'asha'},{site:'Jayant OC',role:'HR Head',name:'Ravi Test',login:'ravi'},{site:'Sasti OC',role:'MIS Head',name:'Other Test',login:'other'}]};
  assert.deepEqual(misHeadsOf(people,'Jayant OC').map(person=>person.name),['Asha Test']);
- const message=lockDeadlineMessage({site:'Jayant OC',date:'2027-01-01',shiftLabel:'Shift A',deadline:ist('2027-01-01T17:00:00'),batchName:'B1',misHead:'Asha Test'});
- assert.match(message,/JAYANT OC · SHIFT REPORT NOT ARRIVED/);assert.match(message,/01-01-27 · Shift A/);assert.match(message,/4-hour deadline completed at <b>5:00 PM, 01-01-27<\/b>/);assert.match(message,/Negative mark recorded: <b>Asha Test<\/b>/);
+ const message=lockDeadlineMessage({site:'Jayant OC',date:'2027-01-01',shiftLabel:'Shift A',deadline:ist('2027-01-01T23:00:00'),batchName:'B1',misHead:'Asha Test'});
+ assert.match(message,/JAYANT OC · SHIFT REPORT NOT ARRIVED/);assert.match(message,/01-01-27 · Shift A/);assert.match(message,/10-hour deadline completed at <b>11:00 PM, 01-01-27<\/b>/);assert.match(message,/Negative mark recorded: <b>Asha Test<\/b>/);
 });
 
-test('the lock message says LATE against 4 hours from 1 January 2027 and against 24 hours before',()=>{
+test('the lock message says LATE against 10 hours from 1 January 2027 and against 24 hours before',()=>{
  const figures={cards:1,trips:1,changed:0,ot:{drivers:0,red:0,orange:0,review:0,list:[]},late:{trips:0,gaps:0,longest:0,list:[]}};
- const of=date=>buildShiftSummary({batch:{site:'Jayant OC',date,shiftLabel:'Shift A',lockHours:9},current:figures}).lock;
+ const of=(date,lockHours=11)=>buildShiftSummary({batch:{site:'Jayant OC',date,shiftLabel:'Shift A',lockHours},current:figures}).lock;
  assert.equal(of('2026-12-31').late,false);assert.match(of('2026-12-31').text,/ON TIME \(target 24 h\)/);
- assert.equal(of('2027-01-01').late,true);assert.match(of('2027-01-01').text,/LOCKED 9 h AFTER SHIFT END · LATE \(target 4 h\)/);
+ assert.equal(of('2027-01-01').late,true);assert.match(of('2027-01-01').text,/LOCKED 11 h AFTER SHIFT END · LATE \(target 10 h\)/);
+ // 9 hours was late against 4 and is in time against 10.
+ assert.equal(of('2027-01-01',9).late,false);assert.match(of('2027-01-01',9).text,/ON TIME \(target 10 h\)/);
 });
 
 test('the scorecard counts a mark per MIS Head and lists a cancelled mark without counting it',()=>{
@@ -75,11 +80,11 @@ test('the checker marks a missed shift once, tells the channel-less site through
   INSERT INTO mis_telegram_links(login_name,chat_id) VALUES('owner','100'),('asha','200');
   INSERT INTO mis_vlb_batches(id,name,site,book_date,shift) VALUES('old','Old','Jayant OC','2026-11-05','S1'),('b1','B1','Jayant OC','2027-01-01','S1'),('gone','Gone','Sasti OC','2026-11-20','S1');`);
  const pool={query:(text,values)=>/CREATE TABLE/.test(text)?db.exec(text):db.query(text,values)};
- let clock=ist('2027-01-01T16:00:00');
+ let clock=ist('2027-01-01T17:01:00');// past the old 4 hours: nothing yet
  const people={siteHeads:[{site:'Jayant OC',role:'MIS Head',name:'Asha Test',login:'asha',mobile:''}],hods:[]};
  const checker=createLockDeadline({pool,owners:async()=>['owner'],switchOn:async()=>true,people:async()=>people,resolve:async person=>({login:person.login}),now:()=>clock,log:{}});
  assert.deepEqual(await checker.tick(),{marked:0});
- clock=ist('2027-01-01T17:01:00');
+ clock=ist('2027-01-01T23:01:00');
  assert.deepEqual(await checker.tick(),{marked:1});
  assert.deepEqual(await checker.tick(),{marked:0});
  const outbox=(await db.query('SELECT event_key,chat_id,message FROM mis_telegram_outbox ORDER BY chat_id')).rows;
@@ -87,13 +92,13 @@ test('the checker marks a missed shift once, tells the channel-less site through
  assert.match(outbox[0].message,/SHIFT REPORT NOT ARRIVED/);assert.match(outbox[0].event_key,/^shift-deadline:/);
  let card=await checker.scorecard('2027-01');
  assert.equal(card.marks,1);assert.equal(card.rows[0].misHead,'Asha Test');assert.equal(card.rows[0].lockedAt,null);
- // Locked at last, five hours after the deadline: the time goes on the mark and no second message is sent.
- await db.query("INSERT INTO mis_vlb_batch_audit(batch_id,action,occurred_at) VALUES('b1','saved_and_locked',$1)",[new Date(ist('2027-01-01T22:00:00'))]);
- await db.query("UPDATE mis_vlb_batches SET closed_at=$1 WHERE id='b1'",[new Date(ist('2027-01-01T22:00:00'))]);
- clock=ist('2027-01-01T22:05:00');await checker.tick();
+ // Locked at last, three hours after the deadline: the time goes on the mark and no second message is sent.
+ await db.query("INSERT INTO mis_vlb_batch_audit(batch_id,action,occurred_at) VALUES('b1','saved_and_locked',$1)",[new Date(ist('2027-01-02T02:00:00'))]);
+ await db.query("UPDATE mis_vlb_batches SET closed_at=$1 WHERE id='b1'",[new Date(ist('2027-01-02T02:00:00'))]);
+ clock=ist('2027-01-02T02:05:00');await checker.tick();
  card=await checker.scorecard('2027-01');
- assert.equal(card.rows.find(row=>row.shift==='S1').hoursLate,5);
- assert.equal((await db.query('SELECT count(*)::int AS n FROM mis_telegram_outbox')).rows[0].n,2);// Shift B (ended 9:00 pm) is due at 1:00 am, not yet
+ assert.equal(card.rows.find(row=>row.shift==='S1').hoursLate,3);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM mis_telegram_outbox')).rows[0].n,2);// Shift B (ended 9:00 pm) is due at 7:00 am, not yet
  await assert.rejects(checker.cancel({site:'Jayant OC',date:'2027-01-01',shift:'S1',reason:'x',login:'owner'}),/reason/);
  const cancelled=await checker.cancel({site:'Jayant OC',date:'2027-01-01',shift:'S1',reason:'Server was down',login:'owner'});
  assert.equal(cancelled.cancelledBy,'owner');
@@ -103,5 +108,5 @@ test('the checker marks a missed shift once, tells the channel-less site through
 
 test('A39 is a line of the Automation Centre',()=>{
  const line=AUTOMATIONS.find(item=>item.key==='shift-lock-deadline');
- assert.equal(line.code,'A39');assert.match(line.rule,/4 hours/);
+ assert.equal(line.code,'A39');assert.match(line.rule,/10 hours/);assert.match(line.name,/^10-hour/);
 });

@@ -8,7 +8,7 @@ import {automationChannelFor} from './automation-channels.mjs';
 import {ownerTelegramLogins} from './release-otp-delivery.mjs';
 import {readShiftReportPeople,resolvePerson,userIndex} from './shift-report-summary.mjs';
 
-// The 4-hour lock deadline, Automation Centre line A39 (shared/shift-lock-deadline.mjs holds the rule and the owner's
+// The 10-hour lock deadline, Automation Centre line A39 (shared/shift-lock-deadline.mjs holds the rule and the owner's
 // words). Once a minute: the shifts whose deadline has passed without a locking in time are found; each gets one row in
 // mis_shift_lock_marks (site, date and shift, so one mark and one message per shift whatever happens after) and one
 // Telegram message to the site's channel, to the site's MIS Head and to the owner. A mark is never removed: the owner
